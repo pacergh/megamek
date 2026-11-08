@@ -244,3 +244,32 @@ ul.attacks li.hit .res { color: #ff9a76; }
 @media (prefers-reduced-motion: reduce) {
   .guide.flash, .guide.tone-act .guide-chip, .log .new { animation: none; }
 }
+
+/* UX U2: help & controls panel (non-modal, over the board) */
+main { position: relative; }
+.guide-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.guide .help-btn { font-weight: 600; }
+.guide .help-btn[aria-expanded="true"] { border-color: #8fb4ff; color: #cfe0ff; }
+.help { position: absolute; top: 8px; right: 8px; bottom: 8px; width: min(460px, calc(100% - 16px)); z-index: 20;
+  display: flex; flex-direction: column; background: var(--panel); color: var(--text); border: 1px solid #4a535d;
+  border-radius: 8px; box-shadow: 0 12px 32px rgba(0, 0, 0, .55); }
+.help > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px;
+  border-bottom: 1px solid var(--line); }
+.help h2 { margin: 0; font-size: 15px; }
+.help h2:focus { outline: none; }
+.help-body { overflow: auto; padding: 2px 14px 14px; position: relative; }
+.help-group h3 { margin: 14px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent);
+  display: flex; align-items: center; gap: 8px; }
+.help-group.now h3::after { content: "now"; font-size: 10px; letter-spacing: .04em; padding: 0 6px; border-radius: 8px;
+  background: #ffd75e; color: #15181c; }
+.help .purpose { margin: 0 0 6px; font-size: 12.5px; color: #b9c3cd; }
+.help ul.controls { list-style: none; margin: 0; padding: 0; }
+.help ul.controls li { display: grid; grid-template-columns: minmax(0, 12em) minmax(0, 1fr); gap: 10px; padding: 4px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, .06); font-size: 12.5px; }
+.help .does { color: #c9d1d9; }
+.help-foot { margin-top: 14px; font-size: 12px; color: #b9c3cd; }
+.help-foot p { margin: 0 0 8px; }
+@media (max-width: 900px) {
+  .help { position: fixed; inset: 8px; width: auto; }
+  .help ul.controls li { grid-template-columns: 1fr; gap: 0; }
+}

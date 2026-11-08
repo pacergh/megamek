@@ -25,6 +25,11 @@ export class GuideStrip {
       h("p", { class: "guide-line", role: "status", "aria-live": "polite", "aria-atomic": "true" }, this.chip, " ", this.text),
       this.actions,
     );
+    // Toolbar buttons don't take focus on a mouse click (keyboard users still Tab to them), so a later Enter
+    // confirms the plan rather than pressing the last button clicked.
+    this.actions.addEventListener("mousedown", (e) => {
+      if ((e.target as Element).closest("button")) e.preventDefault();
+    });
   }
 
   get current(): { tone: Tone | null; text: string } {

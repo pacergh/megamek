@@ -393,3 +393,27 @@ accessibility and docs. Presentation only: no engine, gateway or wire change (`p
   strip flashes once when the turn starts (no audio). `prefers-reduced-motion` turns the animations off.
 - Tests (`test/guidance.test.ts`): the markup, every phase/step message, waiting/spectator/replay/connection/victory
   lines, and a sweep over every phase × mode × step × role that no message is empty or has an unfilled `{var}`.
+
+## U2 — help & controls panel
+- **One registry** (`src/guide/controls.ts`): every control as `{id, groups, keys?, sameKeys?, mouse?, does}`, plus
+  `GROUPS` (section titles and "what each phase is for"). The help panel renders it, and **main.ts binds the keyboard
+  from it**: `keyAction(e)` maps a press to a control id, and the handler table is typed
+  `Record<KeyAction, …>` where `KeyAction` is derived from the registry's keyed entries — a key with no handler, or a
+  handler with no registry entry, fails `tsc`. The old if/else key chain is gone; every key it handled maps the same
+  (a test pins each one).
+- `sameKeys` lets a phase show its commit/undo keys ("Enter or **Done** or **Move**") by pointing at `confirm` /
+  `cancel`, without a second binding. The array order is the order rows appear in each section, so deployment and
+  movement entries are interleaved to read in play order in both (pinned by a test).
+- Key notation: "R", "Shift+R", "Esc", "Space", "←"… Shift+letter tries a `Shift+X` binding first, then the plain
+  letter (Shift+L is still L); shift is ignored for symbols, so `?` works on any layout that types it.
+- **Panel** (`src/guide/helpPanel.ts`): non-modal (`role="dialog"`, `aria-modal="false"`) over the right of the board,
+  so a player can try a key while reading. "? Help" in the strip, or `?` / `H`; Esc closes it before it would drop a
+  plan. Opens at the current phase's section, marked "now". Full-screen at phone width.
+- **Focus, found live:** after Esc the focus returned to the ? button, so the next Enter reopened help instead of
+  confirming the move. Now focus goes back to whatever opened the panel (nothing, when a key did); strip buttons don't
+  take focus on a mouse click (toolbar pattern); clicking the board blurs any focused button; and Enter/Space are left
+  to a button only when it was reached by keyboard (`:focus-visible`). Enter handled by the game also
+  `preventDefault`s, so a mouse-focused header button (zoom, Live…) is no longer clicked by the same Enter.
+- Tests: `test/controls.test.ts` (unique ids and keys, sections, borrowed keys, every old key, `?`/H, phase→section)
+  and `test/helpPanel.test.ts` (happy-dom: every section and row with its key caps, play order, toggle + aria-expanded
+  + focus, "now" marker, tour button). `happy-dom` is a dev dependency only (vitest environment for these files).

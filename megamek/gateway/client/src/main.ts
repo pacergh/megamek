@@ -28,7 +28,9 @@ import { UnitPanel } from "./unitPanel";
 import { KnownPlayers, victoryText } from "./victory";
 import { ReplayBuffer } from "./history";
 import { returnLabel, returnUrl } from "./returnLink";
+import { keyAction, type KeyAction } from "./guide/controls";
 import { guidanceFor } from "./guide/guidance";
+import { HelpPanel } from "./guide/helpPanel";
 import { GuideStrip } from "./guide/strip";
 
 const params = new URLSearchParams(location.search);
@@ -124,7 +126,10 @@ const side = h("aside", { class: "side" });
 const toast = h("div", { class: "toast", role: "status" });
 // What to do now: always under the header, driven by the live phase, whose turn it is and this connection's role.
 const strip = new GuideStrip();
-document.getElementById("app")!.append(header, strip.el, h("main", {}, boardWrap, side), toast);
+// Every control, by phase, rendered from the controls registry (guide/controls.ts); ? / H or the strip's button.
+const help = new HelpPanel();
+strip.actions.append(help.button);
+document.getElementById("app")!.append(header, strip.el, h("main", {}, boardWrap, side, help.el), toast);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Board, units, panels
@@ -148,6 +153,11 @@ const board = new BoardCanvas(canvas, {
     if (play.click(hex, unit && !here.includes(unit) ? [unit, ...here] : here)) return;
     select(unit ? unit.id : null);
   },
+});
+// Clicking the board puts the keyboard back on the game: a button focused earlier must not catch Enter / Space.
+canvas.addEventListener("pointerdown", () => {
+  const focused = document.activeElement;
+  if (focused instanceof HTMLButtonElement || focused instanceof HTMLAnchorElement) focused.blur();
 });
 const overlay = new OverlayLayer(() => board.requestDraw());
 board.addLayer(overlay);
@@ -263,6 +273,7 @@ function refreshGuide(): void {
   });
   strip.show(guidance);
   boardWrap.classList.toggle("my-turn", guidance.tone === "act");
+  help.setPhase(live?.phase ?? null);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -415,30 +426,56 @@ function toggleFire(): void {
 }
 fireBtn.addEventListener("click", toggleFire);
 
-window.addEventListener("keydown", (e) => {
-  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.metaKey || e.ctrlKey) return;
-  if (e.key === "+" || e.key === "=") board.zoomBy(1.25);
-  else if (e.key === "-") board.zoomBy(0.8);
-  else if (e.key === "0") board.fit();
-  else if (e.key === "Escape") {
-    if (!play.cancel()) select(null);
-  } else if (e.key === "r" || e.key === "R") play.rotate(e.shiftKey ? -1 : 1);
-  else if (e.key === "Enter") play.confirm();
-  else if (e.key === " ") {
-    e.preventDefault();
-    playback.setPaused(!playback.paused);
-  } else if (e.key === "ArrowRight") {
-    if (replayIndex !== null) {
-      if (replayIndex + 1 >= replayBuffer.indexOfSeq(liveFrame?.seq ?? Infinity)) backToLive();
-      else replayAt(replayIndex + 1);
-    } else playback.next();
-  } else if (e.key === "ArrowLeft") {
-    replayAt((replayIndex ?? (liveFrame ? replayBuffer.indexOfSeq(liveFrame.seq) : replayBuffer.length)) - 1);
-  } else if (e.key === "l" || e.key === "L") {
+// Keys come from the controls registry: keyAction() maps a press to a control id, and this table must handle exactly
+// the ids that have keys (the compiler checks), so the help panel can't drift from what the keys do.
+const keyHandlers: Record<KeyAction, (e: KeyboardEvent) => void> = {
+  help: () => help.toggle(),
+  confirm: (e) => {
+    e.preventDefault(); // a mouse-focused button must not also be clicked by this Enter
+    play.confirm();
+  },
+  cancel: () => {
+    if (help.open) help.toggle(false);
+    else if (!play.cancel()) select(null);
+  },
+  "rotate-right": () => play.rotate(1),
+  "rotate-left": () => play.rotate(-1),
+  "zoom-in": () => board.zoomBy(1.25),
+  "zoom-out": () => board.zoomBy(0.8),
+  "zoom-fit": () => board.fit(),
+  "fire-lines": () => toggleFire(),
+  "replay-back": () =>
+    replayAt((replayIndex ?? (liveFrame ? replayBuffer.indexOfSeq(liveFrame.seq) : replayBuffer.length)) - 1),
+  "replay-forward": () => {
+    if (replayIndex === null) playback.next();
+    else if (replayIndex + 1 >= replayBuffer.indexOfSeq(liveFrame?.seq ?? Infinity)) backToLive();
+    else replayAt(replayIndex + 1);
+  },
+  live: () => {
     if (replayIndex !== null) backToLive();
     playback.flush();
+  },
+  pause: (e) => {
+    e.preventDefault();
+    playback.setPaused(!playback.paused);
+  },
+};
+
+/** A button or link the user reached with the keyboard: Enter / Space activate it, not a game control. */
+function keyboardFocused(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLButtonElement || target instanceof HTMLAnchorElement)) return false;
+  try {
+    return target.matches(":focus-visible");
+  } catch {
+    return true;
   }
-  else if (e.key === "f" || e.key === "F") toggleFire();
+}
+
+window.addEventListener("keydown", (e) => {
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.metaKey || e.ctrlKey) return;
+  if ((e.key === "Enter" || e.key === " ") && keyboardFocused(e.target)) return;
+  const action = keyAction(e);
+  if (action) keyHandlers[action](e);
 });
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
