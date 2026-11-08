@@ -85,7 +85,12 @@ public final class S7ResultReporter implements AutoCloseable {
     private final @Nullable String secret;
     private final @Nullable File file;
     private final long[] backoffMillis;
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+    // HTTP/1.1: the JDK client otherwise opens plain-http requests with an "Upgrade: h2c" offer, and Node's HTTP
+    // server (the manager is a Next.js app) drops upgrade requests it has no handler for, without a response.
+    private final HttpClient http = HttpClient.newBuilder()
+          .version(HttpClient.Version.HTTP_1_1)
+          .connectTimeout(Duration.ofSeconds(10))
+          .build();
     private final ExecutorService executor = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "S7 result delivery");
         thread.setDaemon(true);

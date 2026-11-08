@@ -157,9 +157,14 @@ def gatewayMmDataRoot = file(project.findProperty('gatewayMmData') ?: "${rootDir
 def gatewayExcludedLibs = ['flatlaf-', 'jsvg-', 'batik-', 'xmlgraphics-commons-', 'xml-apis-ext-', 'pdfbox-', 'fontbox-',
                            'gifencoder-', 'commonmark-', 'jakarta.mail-']
 
-// Unit files shipped in the slim image: enough for the spike scenario and small experiments.
+// Unit files shipped in the slim image: enough for the spike scenario, the Solaris VII campaign manager's demo seed
+// (Wolverine, Centurion, Shadow Hawk, Hunchback, Griffin, Enforcer) and small experiments. A campaign uses whatever
+// 'Mechs its GM enters, so -PgatewayAllUnits ships every unit file instead (about 90 MB).
 def gatewayUnitFiles = ['Rifleman RFL-3N', 'Marauder MAD-3R', 'Atlas AS7-D', 'Locust LCT-1M', 'Archer ARC-2R',
-                        'Wolverine WVR-6R', 'Hunchback HBK-4G', 'Commando COM-2D']
+                        'Wolverine WVR-6R', 'Hunchback HBK-4G', 'Commando COM-2D', 'Centurion CN9-A',
+                        'Shadow Hawk SHD-2H', 'Griffin GRF-1N', 'Enforcer ENF-4R']
+def gatewayUnitPatterns = project.hasProperty('gatewayAllUnits') ? ['mekfiles/**'] :
+      gatewayUnitFiles.collect { "mekfiles/meks/**/${it}.mtf" }
 def gatewayBoardPacks = ['AGoAC Maps', 'Solaris VII Maps', 'solaris']
 
 def gatewayServerLibs = {
@@ -203,10 +208,12 @@ tasks.register('gatewayServerDist', Sync) {
     }
     into('scenarios') {
         from 'gateway/scenarios'
+        // results a local run of the sample bout wrote next to it
+        exclude '**/bout-result.json'
     }
     into('data') {
         from(new File(gatewayMmDataRoot, 'data')) {
-            include gatewayUnitFiles.collect { "mekfiles/meks/**/${it}.mtf" }
+            include gatewayUnitPatterns
             include 'mekfiles/*.txt', 'mekfiles/*.xml'
             include gatewayBoardPacks.collect { "boards/${it}/**" }
             include 'names/**'

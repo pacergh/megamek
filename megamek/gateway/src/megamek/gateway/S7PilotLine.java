@@ -62,7 +62,8 @@ import megamek.logging.MMLogger;
  *   starts the bout unconscious, which the engine then resolves as it does any knocked-out pilot.</li>
  * </ul>
  *
- * <p>The engine stays the rules authority: these are only the crew values and game options a lobby could set.</p>
+ * <p>It also turns on the engine's "ejected pilots flee" option (see {@link #GAME_OPTIONS}). The engine stays the
+ * rules authority: these are only the crew values and game options a lobby could set.</p>
  */
 public final class S7PilotLine {
     private static final MMLogger LOGGER = MMLogger.create(S7PilotLine.class);
@@ -73,9 +74,14 @@ public final class S7PilotLine {
      */
     public static final int UNCONSCIOUS_WOUND_PENALTY = 3;
 
-    /** The game options the pilot line needs, turned on for every campaign bout. */
+    /**
+     * The game options a campaign bout turns on: the three the pilot line needs, and the arena's ejection rule. An
+     * ejected MekWarrior leaves the field (the engine's "ejected pilots flee"): in a Solaris duel ejecting concedes
+     * the bout, while a pilot left on the map keeps their side in the game, which can stall it until the turn limit
+     * (seen in the first real bouts), and later hits on the pilot would not reach the result.
+     */
     static final List<String> GAME_OPTIONS = List.of(OptionsConstants.EDGE, OptionsConstants.RPG_TOUGHNESS,
-          OptionsConstants.RPG_INDIVIDUAL_INITIATIVE);
+          OptionsConstants.RPG_INDIVIDUAL_INITIATIVE, OptionsConstants.ADVANCED_GROUND_MOVEMENT_EJECTED_PILOTS_FLEE);
 
     private S7PilotLine() {}
 

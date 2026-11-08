@@ -35,6 +35,7 @@
 package megamek.gateway;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -97,11 +98,25 @@ class S7ResultReporterTest {
             assertEquals(S7ResultReporter.Delivery.POSTED, reporter.submit(json).get(10, TimeUnit.SECONDS));
         }
         assertEquals(1, endpoint.received.size());
+        assertEquals(0, endpoint.upgradeRequests.get(), "plain HTTP/1.1, no h2c upgrade offer");
         MockEndpoint.Request request = endpoint.received.getFirst();
         assertTrue(request.signatureValid(), "the mock verifier accepts the signature");
         assertEquals(json, request.body());
         assertEquals("application/json", request.contentType());
         assertEquals(json, Files.readString(file));
+    }
+
+    @Test
+    void theMockDropsUpgradeOffersLikeNode() throws Exception {
+        // The JDK client's default (HTTP/2) offers "Upgrade: h2c" on plain http, which Node drops: the regression the
+        // reporter's HTTP/1.1 client avoids.
+        endpoint = new MockEndpoint(SECRET, () -> 200);
+        java.net.http.HttpClient defaultClient = java.net.http.HttpClient.newHttpClient();
+        java.net.http.HttpRequest request = java.net.http.HttpRequest.newBuilder(endpoint.uri())
+              .POST(java.net.http.HttpRequest.BodyPublishers.ofString("{}")).build();
+        assertThrows(IOException.class,
+              () -> defaultClient.send(request, java.net.http.HttpResponse.BodyHandlers.ofString()));
+        assertEquals(1, endpoint.upgradeRequests.get());
     }
 
     @Test
@@ -161,12 +176,15 @@ class S7ResultReporterTest {
 
     /**
      * A stand-in for the manager's POST /api/gateway/bout-results: checks the signature (401 when wrong, like the
-     * manager) and otherwise answers with the given status.
+     * manager) and otherwise answers with the given status. Like Node's HTTP server under Next.js, it drops a request
+     * that asks for a protocol upgrade (the JDK client's default "Upgrade: h2c") without answering: found when the
+     * first real bout's POST never arrived.
      */
     static final class MockEndpoint implements AutoCloseable {
         record Request(String body, String signature, String contentType, boolean signatureValid) {}
 
         final List<Request> received = new CopyOnWriteArrayList<>();
+        final AtomicInteger upgradeRequests = new AtomicInteger();
         private final HttpServer server;
 
         MockEndpoint(String secret, IntSupplier status) throws IOException {
@@ -176,6 +194,11 @@ class S7ResultReporterTest {
         }
 
         private void handle(HttpExchange exchange, String secret, IntSupplier status) throws IOException {
+            if (exchange.getRequestHeaders().containsKey("Upgrade")) {
+                upgradeRequests.incrementAndGet();
+                exchange.close();
+                return;
+            }
             byte[] body = exchange.getRequestBody().readAllBytes();
             String signature = exchange.getRequestHeaders().getFirst(S7ResultReporter.SIGNATURE_HEADER);
             boolean valid = S7ResultReporter.sign(secret, body).equals(signature);

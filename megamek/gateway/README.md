@@ -86,12 +86,14 @@ bout through its local orchestrator. It writes the generated `scenario.mms` and,
   document fails the launch (exit 2).
 - **Play**: humans take the two seats by faction name in the web client, or `--bots` gives both factions to Princess
   (no retreat in the arena). `--rounds N` is the engine's game turn limit: still undecided after N rounds = a draw.
+  An ejected pilot leaves the field (the engine's "ejected pilots flee"), so ejecting concedes the bout.
 - **Result out** (`S7Bout`, `S7BoutResult`, `S7ResultReporter`): when the engine enters the victory phase, the
   gateway builds `s7.bout-result/1` (winner and reason, each unit's armor/internal remaining and max, its state, pilot
   hits / dead / ejected, the log tail), writes it to `bout-result.json` beside the document, and POSTs it to
   `MEGAMEK_RESULTS_URL` (or `--results-url`) with `X-S7-Signature: sha256=<hex HMAC-SHA256(body,
   MEGAMEK_GATEWAY_SECRET)>`. Both come from the server process's environment, which the orchestrator passes on.
   Network errors and 5xx are retried with back-off; a 4xx refusal is final (the file stays for a manual paste).
+  The POST is plain HTTP/1.1 (Node, under the manager's Next.js, drops the JDK client's default `h2c` upgrade offer).
 - `--ws-port-offset N` puts the gateway on the server's port + N, so each bout's web client has its own port.
 
 `scenarios/s7-sample-bout/` is a real manager-generated bout (also the tests' contract fixture):
