@@ -40,6 +40,37 @@ export interface StateFrame {
   victory?: VictoryView;
   /** Previous and current round's reports as plain text lines, at most 150. */
   log: LogEntry[];
+  /**
+   * 0.8: the engine's turn list for the current phase, in order (played turns stay in it); in report phases, the last
+   * turn phase's list. Absent from older gateways.
+   */
+  turns?: TurnView[];
+  /** 0.8: the index in `turns` of the turn being played; absent before the first turn. */
+  turnIndex?: number;
+  /** 0.8: each team's initiative roll this round, highest (rank 1, the winner) first. */
+  initiative?: InitiativeView[];
+}
+
+/** ViewModel.TurnView (0.8): a turn of the phase; `unitId` when the turn belongs to one unit. */
+export interface TurnView {
+  playerId: number;
+  unitId: number | null;
+}
+
+/**
+ * ViewModel.InitiativeView (0.8): a team's roll, or one unit's under individual initiative (the Solaris VII bouts).
+ * The highest roll wins (rank 1); turns go to the lowest roll first.
+ */
+export interface InitiativeView {
+  teamId: number;
+  playerIds: number[];
+  /** The unit, for individual initiative; null for a team roll. */
+  unitId: number | null;
+  /** Dice plus bonus, one per roll (ties add rolls). */
+  rolls: number[];
+  /** The engine's rendering, e.g. "8[6+2] / 11[9+2]". */
+  text: string;
+  rank: number;
 }
 
 /** ViewModel.Boards: the `board` frame, every map with all hexes. */
@@ -525,7 +556,19 @@ export const RECORDS = {
     attacks: "AttackView[]",
     victory: "VictoryView?",
     log: "LogEntry[]",
+    turns: "TurnView[]?",
+    turnIndex: "number?",
+    initiative: "InitiativeView[]?",
   } satisfies Descriptor<StateFrame>,
+  TurnView: { playerId: "number", unitId: "number|null" } satisfies Descriptor<TurnView>,
+  InitiativeView: {
+    teamId: "number",
+    playerIds: "number[]",
+    unitId: "number|null",
+    rolls: "number[]",
+    text: "string",
+    rank: "number",
+  } satisfies Descriptor<InitiativeView>,
   Boards: {
     type: "string",
     schemaVersion: "number",

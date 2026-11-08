@@ -231,6 +231,53 @@ class ViewModelBuilderTest {
     }
 
     @Test
+    void theTurnListAndInitiativeComeFromTheEngine() {
+        State state = ViewModelBuilder.build(game, 1);
+        // The fixture's movement phase: Alice's turn, then Bob's; the first is being played.
+        assertEquals(List.of(new ViewModel.TurnView(0, null), new ViewModel.TurnView(1, null)), state.turns());
+        assertEquals(0, state.turnIndex());
+        assertEquals(List.of(), state.initiative(), "no initiative rolled yet");
+
+        game.setupTeams();
+        List<megamek.common.Team> teams = game.getTeams();
+        teams.forEach(team -> team.getInitiative().addRoll(0, ""));
+        // Break any tie the dice made, as the engine does, by rolling again.
+        while (teams.get(0).getInitiative().compareTo(teams.get(1).getInitiative()) == 0) {
+            teams.forEach(team -> team.getInitiative().addRoll(0, ""));
+        }
+        List<ViewModel.InitiativeView> initiative = ViewModelBuilder.build(game, 1).initiative();
+        assertEquals(2, initiative.size());
+        assertEquals(List.of(1, 2), initiative.stream().map(ViewModel.InitiativeView::rank).toList());
+        megamek.common.Team winner = (teams.get(0).getInitiative().compareTo(teams.get(1).getInitiative()) > 0)
+              ? teams.get(0) : teams.get(1);
+        assertEquals(winner.getId(), initiative.get(0).teamId());
+        assertEquals(winner.getInitiative().toString(), initiative.get(0).text());
+        assertEquals(winner.getInitiative().getRoll(0), initiative.get(0).rolls().get(0));
+        assertEquals(1, initiative.get(0).playerIds().size());
+        assertNull(initiative.get(0).unitId());
+    }
+
+    @Test
+    void individualInitiativeIsPerUnit() {
+        game.getOptions().getOption(megamek.common.options.OptionsConstants.RPG_INDIVIDUAL_INITIATIVE).setValue(true);
+        Entity archer = game.getEntity(101);
+        Entity atlas = game.getEntity(202);
+        archer.getInitiative().addRoll(0, "");
+        atlas.getInitiative().addRoll(0, "");
+        while (archer.getInitiative().compareTo(atlas.getInitiative()) == 0) {
+            archer.getInitiative().addRoll(0, "");
+            atlas.getInitiative().addRoll(0, "");
+        }
+        List<ViewModel.InitiativeView> initiative = ViewModelBuilder.build(game, 1).initiative();
+        assertEquals(2, initiative.size());
+        Entity winner = (archer.getInitiative().compareTo(atlas.getInitiative()) > 0) ? archer : atlas;
+        assertEquals(winner.getId(), initiative.get(0).unitId());
+        assertEquals(List.of(winner.getOwnerId()), initiative.get(0).playerIds());
+        assertEquals(winner.getOwner().getTeam(), initiative.get(0).teamId());
+        assertEquals(List.of(1, 2), initiative.stream().map(ViewModel.InitiativeView::rank).toList());
+    }
+
+    @Test
     void aDestroyedLocationReadsZeroAndDestroyed() {
         Entity atlas = game.getEntity(202);
         atlas.destroyLocation(Mek.LOC_LEFT_ARM);
@@ -273,11 +320,16 @@ class ViewModelBuilderTest {
     @Test
     void jsonMatchesTheDocumentedSchema() throws Exception {
         game.setPhase(GamePhase.VICTORY);
+        game.setupTeams();
+        game.getTeams().forEach(team -> team.getInitiative().addRoll(0, ""));
         JsonNode root = new ObjectMapper().readTree(ViewModelBuilder.buildJson(game, 7));
         JsonNode boardFrame = new ObjectMapper().readTree(Frames.toJson(ViewModelBuilder.buildBoards(game, 1)));
         assertEquals(Set.of("type", "schemaVersion", "seq", "gameId", "phase", "round", "activePlayerId",
-              "activePlayer", "boardRevision", "boards", "players", "units", "attacks", "victory", "log"),
-              fieldNames(root));
+              "activePlayer", "boardRevision", "boards", "players", "units", "attacks", "victory", "log", "turns",
+              "turnIndex", "initiative"), fieldNames(root));
+        assertEquals(Set.of("playerId", "unitId"), fieldNames(root.get("turns").get(0)));
+        assertEquals(Set.of("teamId", "playerIds", "unitId", "rolls", "text", "rank"),
+              fieldNames(root.get("initiative").get(0)));
         assertEquals("state", root.get("type").asText());
         assertEquals(Set.of("id", "name", "width", "height"), fieldNames(root.get("boards").get(0)));
         assertEquals(Set.of("id", "name", "team", "colour", "bot", "observer", "ghost", "done"),

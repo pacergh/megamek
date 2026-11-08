@@ -43,12 +43,16 @@ import jakarta.annotation.Nullable;
 import megamek.common.Hex;
 import megamek.common.Player;
 import megamek.common.Report;
+import megamek.common.Team;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.equipment.IArmorState;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
 import megamek.common.game.GameTurn;
+import megamek.common.game.InitiativeRoll;
+import megamek.common.options.OptionsConstants;
+import megamek.common.turns.SpecificEntityTurn;
 import megamek.common.units.Crew;
 import megamek.common.units.Entity;
 import megamek.common.units.Terrains;
@@ -59,6 +63,7 @@ import megamek.gateway.ViewModel.BoardSummary;
 import megamek.gateway.ViewModel.BoardView;
 import megamek.gateway.ViewModel.Boards;
 import megamek.gateway.ViewModel.HexView;
+import megamek.gateway.ViewModel.InitiativeView;
 import megamek.gateway.ViewModel.LocationView;
 import megamek.gateway.ViewModel.LogEntry;
 import megamek.gateway.ViewModel.Movement;
@@ -66,6 +71,7 @@ import megamek.gateway.ViewModel.Pilot;
 import megamek.gateway.ViewModel.PlayerView;
 import megamek.gateway.ViewModel.Position;
 import megamek.gateway.ViewModel.State;
+import megamek.gateway.ViewModel.TurnView;
 import megamek.gateway.ViewModel.UnitView;
 import megamek.gateway.ViewModel.VictoryView;
 
@@ -123,7 +129,82 @@ public final class ViewModelBuilder {
               units(game),
               attacks(game, rounds),
               victory(game),
-              log(rounds));
+              log(rounds),
+              turns(game),
+              (game.getTurnIndex() >= 0) ? game.getTurnIndex() : null,
+              initiative(game));
+    }
+
+    /** The engine's turn list of the current phase, as the server sent it to every client. */
+    static List<TurnView> turns(Game game) {
+        List<TurnView> turns = new ArrayList<>();
+        for (GameTurn turn : game.getTurnsList()) {
+            turns.add(new TurnView(turn.playerId(),
+                  (turn instanceof SpecificEntityTurn specific) ? specific.getEntityNum() : null));
+        }
+        return turns;
+    }
+
+    /**
+     * The initiative rolls of this round, highest first (rank 1 won): each team's, or each unit's under individual
+     * initiative (the engine then rolls per entity). Observer teams and anything without a roll (lobby, before the
+     * first initiative) are left out. Ties that the rolls do not break share a rank.
+     */
+    static List<InitiativeView> initiative(Game game) {
+        List<InitiativeView> views = new ArrayList<>();
+        if (game.getOptions().booleanOption(OptionsConstants.RPG_INDIVIDUAL_INITIATIVE)) {
+            for (Entity entity : game.getEntitiesVector()) {
+                Player owner = entity.getOwner();
+                if (rolled(entity.getInitiative()) && (owner != null) && !owner.isObserver()) {
+                    views.add(initiativeView(owner.getTeam(), List.of(owner.getId()), entity.getId(),
+                          entity.getInitiative()));
+                }
+            }
+        } else {
+            for (Team team : game.getTeams()) {
+                if (!team.isObserverTeam() && rolled(team.getInitiative())) {
+                    views.add(initiativeView(team.getId(),
+                          team.nonObserverPlayers().stream().map(Player::getId).sorted().toList(), null,
+                          team.getInitiative()));
+                }
+            }
+        }
+        // Highest first; equal rolls (after tie-breaks) share a rank. InitiativeView keeps the roll only as numbers,
+        // so compare them roll by roll, as InitiativeRoll.compareTo does.
+        views.sort((a, b) -> compareRolls(b.rolls(), a.rolls()));
+        List<InitiativeView> ranked = new ArrayList<>();
+        int rank = 0;
+        for (int i = 0; i < views.size(); i++) {
+            InitiativeView v = views.get(i);
+            if ((i == 0) || (compareRolls(v.rolls(), views.get(i - 1).rolls()) != 0)) {
+                rank = i + 1;
+            }
+            ranked.add(new InitiativeView(v.teamId(), v.playerIds(), v.unitId(), v.rolls(), v.text(), rank));
+        }
+        return ranked;
+    }
+
+    private static boolean rolled(@Nullable InitiativeRoll roll) {
+        return (roll != null) && (roll.size() > 0) && (roll.getRoll(0) >= 0);
+    }
+
+    private static InitiativeView initiativeView(int teamId, List<Integer> playerIds, @Nullable Integer unitId,
+          InitiativeRoll roll) {
+        List<Integer> rolls = new ArrayList<>();
+        for (int r = 0; r < roll.size(); r++) {
+            rolls.add(roll.getRoll(r));
+        }
+        return new InitiativeView(teamId, playerIds, unitId, rolls, roll.toString(), 0);
+    }
+
+    private static int compareRolls(List<Integer> a, List<Integer> b) {
+        for (int i = 0; i < Math.min(a.size(), b.size()); i++) {
+            int c = Integer.compare(a.get(i), b.get(i));
+            if (c != 0) {
+                return c;
+            }
+        }
+        return 0;
     }
 
     public static String buildJson(Game game, long seq) {

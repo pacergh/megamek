@@ -14,6 +14,7 @@ export class GuideStrip {
   readonly actions = h("div", { class: "guide-actions", role: "toolbar", "aria-label": "Turn actions" });
   private readonly chip = h("span", { class: "guide-chip" });
   private readonly text = h("span", { class: "guide-text" });
+  private readonly detail = h("span", { class: "guide-detail" });
   private shown = "";
   private tone: Tone | null = null;
 
@@ -22,7 +23,15 @@ export class GuideStrip {
       "section",
       { class: "guide", "aria-label": "What to do now" },
       // Chip and sentence form one live region, so the change is read as "Your turn: Place your 'Mech …".
-      h("p", { class: "guide-line", role: "status", "aria-live": "polite", "aria-atomic": "true" }, this.chip, " ", this.text),
+      h(
+        "p",
+        { class: "guide-line", role: "status", "aria-live": "polite", "aria-atomic": "true" },
+        this.chip,
+        " ",
+        this.text,
+        " ",
+        this.detail,
+      ),
       this.actions,
     );
     // Toolbar buttons don't take focus on a mouse click (keyboard users still Tab to them), so a later Enter
@@ -37,7 +46,8 @@ export class GuideStrip {
   }
 
   show(g: Guidance): void {
-    const key = `${g.tone}|${g.label}|${g.segments.map((s) => `${s.kind}:${s.text}`).join("|")}`;
+    const flat = (segments: readonly { kind: string; text: string }[] = []) => segments.map((s) => `${s.kind}:${s.text}`).join("|");
+    const key = `${g.tone}|${g.label}|${flat(g.segments)}|${flat(g.detail)}`;
     if (key === this.shown) return;
     this.shown = key;
     const turnStarts = g.tone === "act" && this.tone !== "act";
@@ -46,6 +56,7 @@ export class GuideStrip {
     this.tone = g.tone;
     this.chip.textContent = g.label;
     replace(this.text, ...toNodes(g.segments));
+    replace(this.detail, ...toNodes(g.detail ?? []));
     if (turnStarts) {
       // Restart the "your turn" flash (a reflow between remove and add replays the animation).
       this.el.classList.remove("flash");

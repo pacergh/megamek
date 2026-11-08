@@ -158,6 +158,8 @@ describe("Java wire-contract test (ViewModelBuilderTest.jsonMatchesTheDocumented
     "root.players": "PlayerView",
     "root.units": "UnitView",
     "root.locations": "LocationView",
+    "root.turns": "TurnView",
+    "root.initiative": "InitiativeView",
     "root.move": "Movement",
     "root.pilot": "Pilot",
     "root.attacks": "AttackView",

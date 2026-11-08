@@ -242,3 +242,20 @@ describe("guidance: complete copy", () => {
     }
   });
 });
+
+describe("guidance: turn-order line (0.8)", () => {
+  it("every turn phase x mode x position in the turn list gives a complete line, or none", () => {
+    let lines = 0;
+    for (const phase of [...TURN_PHASES])
+      for (const mode of ["waiting", ...ACTING_MODES] as OrderMode[])
+        for (let index = 0; index < 4; index++) {
+          const turns = [1, 2, 1, 2].map((playerId) => ({ playerId, unitId: null }));
+          const state = { ...frame(phase, turns[index]?.playerId), turns, turnIndex: index };
+          const g = guidanceFor(input(state, 1, { mode, step: "pick-unit" }));
+          if (!g.detail) continue;
+          lines++;
+          expect(plain(g.detail), `${phase}/${mode}/${index}`).not.toMatch(/\{\w+\}|undefined|null/);
+        }
+    expect(lines).toBeGreaterThan(50);
+  });
+});

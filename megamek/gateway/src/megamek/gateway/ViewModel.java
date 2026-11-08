@@ -50,11 +50,33 @@ public final class ViewModel {
 
     private ViewModel() {}
 
+    /**
+     * 0.8: {@code turns} is the engine's turn list for the current phase, in order (turns already played stay in it),
+     * and {@code turnIndex} the turn being played (absent before the first); in report phases the list is the last
+     * turn phase's. {@code initiative}: each team's roll this round, ranked.
+     */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record State(String type, int schemaVersion, long seq, String gameId, String phase, int round,
           Integer activePlayerId, String activePlayer, long boardRevision, List<BoardSummary> boards,
           List<PlayerView> players, List<UnitView> units, List<AttackView> attacks, VictoryView victory,
-          List<LogEntry> log) {}
+          List<LogEntry> log, List<TurnView> turns, Integer turnIndex, List<InitiativeView> initiative) {}
+
+    /**
+     * One turn of the phase (0.8): whose it is and, for a turn that belongs to one unit (individual initiative, a
+     * counter-grapple, ...), that unit; null when the player picks which of their units acts.
+     */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record TurnView(int playerId, Integer unitId) {}
+
+    /**
+     * An initiative roll this round (0.8): a team's, or with individual initiative (the Solaris VII bouts) one unit's
+     * ({@code unitId}, null for a team roll). {@code rolls} are dice plus bonus (a tie adds rolls), {@code text} the
+     * engine's own rendering ("8[6+2] / 11[9+2]"), {@code rank} 1 for the winner. The highest roll wins; turns go to
+     * the lowest first, so the loser moves first.
+     */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record InitiativeView(int teamId, List<Integer> playerIds, Integer unitId, List<Integer> rolls, String text,
+          int rank) {}
 
     /** The {@code board} frame: every board of the game, with all hexes. */
     public record Boards(String type, int schemaVersion, String gameId, long revision, List<BoardView> boards) {}

@@ -506,3 +506,19 @@ Java client would send, validated by the server.
   uses for aimed shots.
 - Gotcha found live: the placeholder cells were called `.empty`, which the board's "no game state" overlay already
   uses (absolute, full size), so the doll collapsed into a flowing grid. Renamed `.void`.
+
+## B2 — initiative and turn order
+- `State.turns: TurnView[]` (`playerId`, `unitId` for a unit-specific turn) is the engine's turn list for the phase
+  (`Game.getTurnsList()`; the server sends it unfiltered to every client, so a seat's copy has it too), `turnIndex`
+  the turn being played, `initiative: InitiativeView[]` the round's rolls ranked (rank 1 won; the engine gives turns
+  to the lowest roll first). All optional (NON_NULL): older frames lack them and the client shows nothing extra.
+- **Individual initiative, found live:** the Solaris bouts run with `individual_initiative`, so turns are per unit
+  and the team rolls are empty. `InitiativeView.unitId` carries per-unit rolls (`Entity.getInitiative()`), including
+  the pilot-line modifiers the gateway applies ("8[9+-1 (-1 Crew)]").
+- Ranking compares rolls roll by roll (tie-breaks append rolls), as `InitiativeRoll.compareTo` does; the summary
+  shows the deciding roll.
+- Display: a banner over the board at the start of the initiative report and each turn phase ("Round 1 · initiative
+  report — Shadow Hawk SHD-2H (Starlight Racers) won initiative (8 vs 7) — Wolverine WVR-6R (Blackhearts) moves
+  first"), 6 s; `init N ★` tags in the Players panel; a turn-order row of owner-coloured chips (played dimmed, current
+  ringed). The guidance strip gains a second line from `turnOutlook()`: "2 of your units still to move this phase.",
+  "You move next.", "You move after Starlight Racers.", "Your units are done for this phase." (`GUIDE_TEXT.order`).

@@ -6,6 +6,7 @@
 // mode from orders.ts and the controller's planning step. Nothing here decides a rule.
 import { parse, type Segment } from "./markup";
 import { ACTING_MODES, TURN_PHASES, phaseName, type OrderMode, type PlanStep } from "../play/orders";
+import { turnOutlook } from "../readout/turns";
 import type { StateFrame, UnitView } from "../protocol";
 
 export const GUIDE_TEXT = {
@@ -70,6 +71,14 @@ export const GUIDE_TEXT = {
     end_report: "End of the round — heat and damage are applied (see the log). **Done** ([Enter]) starts the next round.",
     default: "{Phase} — read the report in the log, then press **Done** ([Enter]).",
   } as Record<string, string>,
+  /** 0.8 turn order, after the instruction (from the engine's turn list). */
+  order: {
+    unitsLeft: "{n} of your units still to {action} this phase.",
+    lastUnit: "Your last unit to {action} this phase.",
+    youNext: "You {action} next.",
+    youAfter: "You {action} after **{player}**.",
+    noMore: "Your units are done for this phase.",
+  },
   waitingTurn: "Waiting for **{player}** to {action}…",
   waitingNextTurn: "{Phase} — waiting for the next turn…",
   waitingDone: "Waiting for **{players}** to press Done…",
@@ -93,6 +102,8 @@ export interface Guidance {
   /** The short chip before the sentence: "Your turn", "Waiting", ... */
   label: string;
   segments: Segment[];
+  /** A second, quieter line: the turn order (0.8 gateways). */
+  detail?: Segment[];
 }
 
 export interface GuideInput {
@@ -125,6 +136,27 @@ export function unitKind(unitType: string | undefined): string {
 }
 
 export function guidanceFor(input: GuideInput): Guidance {
+  const g = guidanceLine(input);
+  const detail = orderDetail(input, g.tone);
+  return detail ? { ...g, detail } : g;
+}
+
+/** "2 of your units still to move this phase." / "You move after Princess." — only in turn phases, seated, live. */
+function orderDetail(input: GuideInput, tone: Tone): Segment[] | null {
+  const { state, playerId } = input;
+  if (!state || playerId === null || input.replay !== null || (tone !== "act" && tone !== "wait")) return null;
+  const outlook = turnOutlook(state, playerId);
+  if (!outlook) return null;
+  const action = PHASE_ACTION[state.phase] ?? `act in the ${phaseName(state.phase)}`;
+  const o = GUIDE_TEXT.order;
+  if (outlook.current) return parse(outlook.mineLeft > 1 ? o.unitsLeft : o.lastUnit, { n: String(outlook.mineLeft), action });
+  if (outlook.mineLeft === 0) return parse(o.noMore);
+  if (outlook.next) return parse(o.youNext, { action });
+  if (outlook.after) return parse(o.youAfter, { action, player: outlook.after.name });
+  return null;
+}
+
+function guidanceLine(input: GuideInput): Guidance {
   const { state, playerId, mode } = input;
   const g = (tone: Tone, label: string, template: string, vars: Record<string, string> = {}): Guidance => ({
     tone,

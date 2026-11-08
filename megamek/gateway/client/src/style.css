@@ -344,3 +344,16 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
   background: rgba(20, 24, 28, .92); border: 1px solid var(--line); pointer-events: none; }
 .hover-card .hc-title { font-size: 12px; font-weight: 700; margin-bottom: 2px; }
 @media (max-width: 900px) { .hover-card { display: none; } }
+
+/* B2: turn order and initiative */
+.guide-detail { color: #c9d1d9; font-size: 12.5px; }
+.guide-detail:empty { display: none; }
+.banner.turn { top: 8px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-weight: 400;
+  border-color: #8fb4ff; color: #e6edf5; text-align: center; max-width: calc(100% - 40px); }
+.banner.turn b { color: #cfe0ff; text-transform: capitalize; }
+.turn-order { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; font-size: 11px; }
+.turn-order .k { color: #9aa5b1; margin-right: 4px; text-transform: uppercase; letter-spacing: .05em; font-size: 10px; }
+.turn-chip { width: 12px; height: 12px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .6) inset; }
+.turn-chip.played { opacity: .3; }
+.turn-chip.current { outline: 2px solid #ffd75e; outline-offset: 1px; }
+.players .tag.won { border-color: #ffd75e; color: #ffd75e; }

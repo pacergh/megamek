@@ -26,6 +26,7 @@ import { ART_CREDITS_PATH, ART_LICENSE, ART_LICENSE_URL, IconCache, gatewayHttpB
 import { UnitLayer } from "./unitLayer";
 import { UnitPanel } from "./unitPanel";
 import { locationReadout } from "./readout/locations";
+import { initiativeSummary } from "./readout/turns";
 import { KnownPlayers, victoryText } from "./victory";
 import { ReplayBuffer } from "./history";
 import { returnLabel, returnUrl } from "./returnLink";
@@ -106,6 +107,8 @@ const banner = h("div", { class: "banner", hidden: true });
 // Hovering a unit on the board shows its damage by location without selecting it.
 const hoverCard = h("div", { class: "hover-card", hidden: true, "aria-hidden": "true" });
 const replayBanner = h("div", { class: "banner replay", hidden: true });
+// The start of each turn phase: round, phase and who won initiative, for a few seconds (0.8 gateways).
+const turnBanner = h("div", { class: "banner turn", hidden: true, role: "status" });
 const boardWrap = h(
   "div",
   { class: "board-wrap" },
@@ -114,6 +117,7 @@ const boardWrap = h(
   boardTabs,
   banner,
   replayBanner,
+  turnBanner,
   hoverCard,
   empty,
   h("div", { class: "board-hud" }, h("div", { class: "zoom" }, zoomIn, zoomOut, zoomFit, fireBtn), info),
@@ -259,6 +263,7 @@ function render(state: StateFrame, replay = false): void {
   logPanel.update(state);
   const selected = state.units.find((u) => u.id === unitPanel.selected);
   board.setHighlight(selected?.pos ?? null);
+  if (!replay) announcePhase(state);
   framesShown++;
   updateQueue();
   refreshGuide();
@@ -293,6 +298,27 @@ function maybeShowTour(): void {
   if (autoShowTour(location.search, localStore())) setTimeout(() => coach.show(), 700);
 }
 window.addEventListener("resize", () => coach.reposition());
+
+let announced = "";
+let turnBannerTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** When a turn phase (or the initiative report) starts: "Round 3 · Movement — Blackhearts won initiative …". */
+function announcePhase(state: StateFrame): void {
+  const key = `${state.gameId}|${state.round}|${state.phase}`;
+  if (key === announced) return;
+  announced = key;
+  const turnPhase = TURN_PHASES.has(state.phase) || state.phase === "initiative_report";
+  const summary = initiativeSummary(state);
+  if (!turnPhase || state.round < 1) return;
+  replace(
+    turnBanner,
+    h("b", {}, `Round ${state.round} · ${state.phase.replace(/_/g, " ")}`),
+    summary ? h("span", {}, summary) : null,
+  );
+  turnBanner.hidden = false;
+  clearTimeout(turnBannerTimer);
+  turnBannerTimer = setTimeout(() => (turnBanner.hidden = true), 6000);
+}
 
 let connectionState: ConnectionStatus = "connecting";
 let helloSpectators = true;
