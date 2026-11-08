@@ -47,6 +47,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import megamek.common.options.OptionsConstants;
 import megamek.common.planetaryConditions.Light;
 import megamek.gateway.LiveGameHarness.Browser;
+import megamek.gateway.LiveGameHarness.Player;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -84,21 +85,26 @@ class PlayerSeatViewTest {
         JsonNode blueJoined = blue.join("Blue Team");
         assertEquals("joined", blueJoined.get("type").asText(), blueJoined.toString());
         assertEquals(32, redJoined.get("token").asText().length());
-        LiveGameHarness.autoAcknowledge(harness.seat(redJoined.get("playerId").asInt()));
-        LiveGameHarness.autoAcknowledge(harness.seat(blueJoined.get("playerId").asInt()));
 
-        // Play reaches the movement phase (units are already on the map).
+        // Both players acknowledge each phase with the done command until play reaches movement (the units are
+        // already on the map).
+        Player redPlayer = new Player(red, redJoined.get("playerId").asInt(), RED_UNIT);
+        Player bluePlayer = new Player(blue, blueJoined.get("playerId").asInt(), BLUE_UNIT);
+        long deadline = System.currentTimeMillis() + 60_000;
+        while (System.currentTimeMillis() < deadline && !(inMovement(redPlayer) && inMovement(bluePlayer))) {
+            for (Player p : java.util.List.of(redPlayer, bluePlayer)) {
+                p.pump(100);
+                p.acknowledgeIfNeeded();
+            }
+        }
+        JsonNode redState = redPlayer.state;
+        JsonNode blueState = bluePlayer.state;
+        assertTrue(inMovement(redPlayer) && inMovement(bluePlayer), "stuck before movement: red "
+              + phases(red) + " / blue " + phases(blue) + " / spectator " + phases(spectator));
         JsonNode spectatorState = spectator.await(f -> "state".equals(f.path("type").asText())
-              && "movement".equals(f.path("phase").asText()), 60);
+              && "movement".equals(f.path("phase").asText()), 30);
         assertNotNull(spectatorState, "the spectator never saw the movement phase: " + spectator.types());
         assertTrue(hasUnit(spectatorState, RED_UNIT) && hasUnit(spectatorState, BLUE_UNIT), "spectators see all");
-
-        JsonNode redState = red.await(f -> "state".equals(f.path("type").asText())
-              && "movement".equals(f.path("phase").asText()), 30);
-        JsonNode blueState = blue.await(f -> "state".equals(f.path("type").asText())
-              && "movement".equals(f.path("phase").asText()), 30);
-        assertNotNull(redState, "red never saw the movement phase: " + red.types());
-        assertNotNull(blueState, "blue never saw the movement phase: " + blue.types());
 
         assertTrue(hasUnit(redState, RED_UNIT), "red sees its own 'Mek");
         assertFalse(hasUnit(redState, BLUE_UNIT), "red must not see the hidden Marauder: " + redState.get("units"));
@@ -106,6 +112,7 @@ class PlayerSeatViewTest {
         assertFalse(hasUnit(blueState, RED_UNIT), "blue must not see the hidden Rifleman: " + blueState.get("units"));
 
         // Seats report the server's game id, get the map, and see every player and that their seats are taken.
+        // (The seat feeds already moved past whatever the spectator queue shows, but the game id is fixed.)
         assertEquals(spectatorState.get("gameId").asText(), redState.get("gameId").asText());
         assertTrue(red.seen.stream().anyMatch(f -> "board".equals(f.path("type").asText())), "seats get the map");
         for (JsonNode player : redState.get("players")) {
@@ -150,5 +157,24 @@ class PlayerSeatViewTest {
             again = second.join("Red Team");
         }
         assertEquals("joined", again.get("type").asText(), String.valueOf(again));
+    }
+
+    private static boolean inMovement(Player p) {
+        return (p.state != null) && "movement".equals(p.state.path("phase").asText());
+    }
+
+    private static java.util.List<String> phases(Browser b) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (JsonNode f : b.seen) {
+            if ("state".equals(f.path("type").asText())) {
+                StringBuilder done = new StringBuilder();
+                f.get("players").forEach(p -> done.append(p.get("done").asBoolean() ? "D" : "-")
+                      .append(p.get("ghost").asBoolean() ? "g" : ""));
+                out.add(f.path("phase").asText() + "/" + f.path("round").asText() + "/" + done);
+            } else {
+                out.add(f.path("type").asText() + (f.has("command") ? ":" + f.get("command").asText() : ""));
+            }
+        }
+        return out;
     }
 }

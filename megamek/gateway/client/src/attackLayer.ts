@@ -206,7 +206,8 @@ function drawPairLine(
   ctx.fillStyle = ctx.strokeStyle;
   ctx.fill();
 
-  if (labels) {
+  // Between adjacent units the line is too short for a label (it would sit on the tokens); the detail panel has it.
+  if (labels && Math.hypot(b.x - a.x, b.y - a.y) > 60) {
     // Label nearer the attacker, so the labels of fire in both directions don't sit on top of each other.
     const mx = a.x + (b.x - a.x) * 0.35;
     const my = a.y + (b.y - a.y) * 0.35;

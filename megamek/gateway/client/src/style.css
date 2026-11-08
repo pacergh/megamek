@@ -93,13 +93,15 @@ main {
 
 aside.side {
   display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line);
+  overflow-y: auto;
 }
-section.panel { border-bottom: 1px solid var(--line); padding: 8px 12px; min-height: 0; }
+/* Panels keep their content height (shrinking them made the orders panel overlap the next one); the side scrolls. */
+section.panel { border-bottom: 1px solid var(--line); padding: 8px 12px; min-height: 0; flex-shrink: 0; }
 section.panel h2 {
   margin: 0 0 6px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--muted);
   display: flex; justify-content: space-between; align-items: baseline;
 }
-section.panel.grow { flex: 1; display: flex; flex-direction: column; }
+section.panel.grow { flex: 1 0 220px; display: flex; flex-direction: column; }
 
 /* Players */
 .players { list-style: none; margin: 0; padding: 0; }
@@ -177,3 +179,27 @@ ul.attacks li.hit .res { color: #ff9a76; }
 .seat .k { color: var(--muted); }
 .turn-badge { background: #ffd75e; color: #15181c; font-weight: 700; font-size: 12px; padding: 2px 8px; border-radius: 10px; animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .65; } }
+
+/* C4: orders */
+.panel.orders { border-left: 3px solid transparent; }
+.panel.orders.my-turn { border-left-color: #ffd75e; background: rgba(255, 215, 94, 0.06); }
+.orders-headline { font-weight: 700; margin: 2px 0 8px; }
+.panel.orders.my-turn .orders-headline { color: #ffd75e; }
+.orders-body .hint { color: var(--muted); font-size: 12px; margin: 6px 0; }
+.orders-body .actors, .orders-body .gears, .orders-body .actions { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.orders-body button.on { border-color: #ffd75e; color: #ffd75e; }
+.orders-body button.primary { background: #3b6f3b; border-color: #5aa05a; color: #fff; font-weight: 700; }
+.orders-body button.primary:disabled { background: #2a2f35; border-color: #39424c; color: var(--muted); }
+.orders-body .plan { font-size: 12px; margin: 6px 0; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.orders-body .plan.illegal { color: #ff8a7a; }
+.orders-body table.weapons { width: 100%; border-collapse: collapse; font-size: 12px; }
+.orders-body table.weapons td { padding: 2px 4px; border-bottom: 1px solid rgba(255,255,255,.05); }
+.orders-body table.weapons tr.off { color: var(--muted); }
+.orders-body .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.orders-body .loc { color: var(--muted); font-size: 11px; }
+.orders-body .physical { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.orders-body .physical label.off { color: var(--muted); }
+.orders-body ul.done-list { list-style: none; padding: 0; margin: 4px 0; font-size: 12px; }
+.orders-body ul.done-list li { display: flex; align-items: center; gap: 6px; padding: 1px 0; }
+.orders-body ul.done-list .tag { margin-left: auto; color: var(--muted); }
+.orders-body ul.done-list .tag.ok { color: #6cc070; }

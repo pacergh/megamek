@@ -56,6 +56,7 @@ import megamek.common.enums.MoveStepType;
 import megamek.common.moves.MovePath;
 import megamek.common.units.Entity;
 import megamek.gateway.LiveGameHarness.Browser;
+import megamek.gateway.LiveGameHarness.Player;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -67,6 +68,9 @@ import org.junit.jupiter.api.Timeout;
 class SeatCommandTest {
 
     static final File CLOSE_DUEL = new File("gateway/scenarios/GatewayTestCloseDuel.mms");
+    static final File MELEE = new File("gateway/scenarios/GatewayTestMelee.mms");
+    /** Units not placed: both factions deploy (Red north, Blue south). */
+    static final File DEPLOY_DUEL = new File("gateway/scenarios/GatewaySpikeDuel.mms");
 
     private LiveGameHarness harness;
 
@@ -75,77 +79,6 @@ class SeatCommandTest {
         if (harness != null) {
             harness.close();
         }
-    }
-
-    /** A seated browser and the latest state it saw. */
-    private static final class Player {
-        final Browser browser;
-        final int playerId;
-        final int unitId;
-        JsonNode state;
-        final Set<String> acknowledged = new HashSet<>();
-        int requests;
-
-        Player(Browser browser, int playerId, int unitId) {
-            this.browser = browser;
-            this.playerId = playerId;
-            this.unitId = unitId;
-        }
-
-        String nextId() {
-            return "r" + (++requests);
-        }
-
-        boolean myTurn(String phase) {
-            return (state != null) && phase.equals(state.path("phase").asText())
-                  && (state.path("activePlayerId").asInt(-1) == playerId);
-        }
-
-        /** Sends a request and waits for its reply (any other frames are kept as state updates). */
-        JsonNode request(String json) throws Exception {
-            String id = nextId();
-            browser.send(json.replaceFirst("\\{", "{\"requestId\":\"" + id + "\","));
-            JsonNode reply = browser.await(f -> {
-                if ("state".equals(f.path("type").asText())) {
-                    state = f;
-                }
-                return id.equals(f.path("requestId").asText());
-            }, 30);
-            assertNotNull(reply, "no reply to " + json + "; saw " + browser.types());
-            return reply;
-        }
-
-        /** Reads frames for up to {@code millis}, keeping the newest state. */
-        void pump(long millis) throws InterruptedException {
-            long until = System.currentTimeMillis() + millis;
-            while (System.currentTimeMillis() < until) {
-                JsonNode f = browser.frames.poll(50, TimeUnit.MILLISECONDS);
-                if (f != null) {
-                    browser.seen.add(f);
-                    if ("state".equals(f.path("type").asText())) {
-                        state = f;
-                    }
-                }
-            }
-        }
-
-        /** Acknowledges a non-turn phase once, through the gateway's done command. */
-        void acknowledgeIfNeeded() throws Exception {
-            if (state == null) {
-                return;
-            }
-            String phase = state.path("phase").asText();
-            String key = state.path("round").asInt() + ":" + phase;
-            if (!isTurnPhase(phase) && !"lounge".equals(phase) && acknowledged.add(key)) {
-                JsonNode ack = request("{\"type\":\"done\"}");
-                assertTrue(ack.get("sent").asBoolean(), ack.toString());
-            }
-        }
-    }
-
-    static boolean isTurnPhase(String phase) {
-        return List.of("deployment", "movement", "firing", "physical", "targeting", "offboard", "pre_firing",
-              "premovement").contains(phase);
     }
 
     private static JsonNode unit(JsonNode state, int id) {
@@ -242,6 +175,16 @@ class SeatCommandTest {
             resolved.sort(null);
             assertEquals(expected, resolved, "unit " + declared.getKey() + " fired what it declared");
         }
+
+        // A seat's own view of the same attacks names the real attackers too (its report copies carry no subject, so
+        // the ids come from the engine's markup).
+        JsonNode seatReport = red.browser.seen.stream()
+              .filter(s -> "firing_report".equals(s.path("phase").asText()) && s.get("round").asInt() == firstRound)
+              .reduce((a, b) -> b).orElse(null);
+        assertNotNull(seatReport, "red saw the firing report");
+        Set<Integer> attackers = new HashSet<>();
+        seatReport.get("attacks").forEach(a -> attackers.add(a.get("attackerId").asInt()));
+        assertEquals(Set.of(RED_UNIT, BLUE_UNIT), attackers, seatReport.get("attacks").toString());
     }
 
     /** Envelope, plan, then move one hex-ish ahead; returns the plan. Also checks the plan against the engine. */
@@ -390,5 +333,122 @@ class SeatCommandTest {
     private static JsonNode spectatorLess(Player p) {
         return p.browser.seen.stream().filter(f -> "state".equals(f.path("type").asText())
               && "movement".equals(f.path("phase").asText())).findFirst().orElseThrow();
+    }
+
+    @Test
+    @Timeout(value = 3, unit = TimeUnit.MINUTES)
+    void physicalAttacksArePlannedAndDeclaredThroughTheEngine() throws Exception {
+        harness = new LiveGameHarness(MELEE, game -> { });
+        Browser spectator = harness.browser();
+        Player red = seat("Red Team", RED_UNIT);
+        Player blue = seat("Blue Team", BLUE_UNIT);
+        Map<Integer, String> declared = new HashMap<>();
+        Set<Integer> passed = new HashSet<>();
+        long deadline = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(2);
+        JsonNode physicalReport = null;
+        while ((physicalReport == null) && (System.currentTimeMillis() < deadline)) {
+            for (Player p : List.of(red, blue)) {
+                p.pump(100);
+                p.acknowledgeIfNeeded();
+                int enemy = (p == red) ? BLUE_UNIT : RED_UNIT;
+                if ((p.myTurn("movement") || p.myTurn("firing")) && passed.add(p.unitId * 10
+                      + (p.myTurn("movement") ? 1 : 2))) {
+                    // Stand still and hold fire, so the physical phase comes with both 'Meks adjacent and standing.
+                    String request = p.myTurn("movement") ? "{\"type\":\"move\",\"unitId\":" + p.unitId + "}"
+                          : "{\"type\":\"fire\",\"unitId\":" + p.unitId + ",\"weaponIds\":[]}";
+                    assertTrue(p.request(request).get("sent").asBoolean());
+                } else if (p.myTurn("physical") && !declared.containsKey(p.unitId)) {
+                    JsonNode plan = p.request("{\"type\":\"planPhysical\",\"unitId\":" + p.unitId + ",\"targetId\":"
+                          + enemy + "}");
+                    assertEquals("physicalPlan", plan.get("type").asText(), plan.toString());
+                    JsonNode best = null;
+                    for (JsonNode option : plan.get("options")) {
+                        if (!option.get("toHit").isNull() && option.get("attack").asText().startsWith("kick")) {
+                            best = option;
+                        }
+                    }
+                    assertNotNull(best, "face to face, a kick has a to-hit number: " + plan);
+                    assertTrue(best.get("damage").asInt() > 0, best.toString());
+                    JsonNode ack = p.request("{\"type\":\"physical\",\"unitId\":" + p.unitId + ",\"targetId\":" + enemy
+                          + ",\"attack\":\"" + best.get("attack").asText() + "\"}");
+                    assertTrue(ack.get("sent").asBoolean(), ack.toString());
+                    declared.put(p.unitId, best.get("attack").asText());
+                }
+            }
+            JsonNode f;
+            while ((f = spectator.frames.poll()) != null) {
+                if ("state".equals(f.path("type").asText()) && List.of("physical_report", "end", "end_report")
+                      .contains(f.path("phase").asText()) && (declared.size() == 2)) {
+                    for (JsonNode attack : f.get("attacks")) {
+                        if ("physical".equals(attack.get("kind").asText())) {
+                            physicalReport = f;
+                        }
+                    }
+                }
+            }
+        }
+        assertNotNull(physicalReport, "the engine resolved the declared kicks: declared " + declared);
+        Set<Integer> kickers = new HashSet<>();
+        for (JsonNode attack : physicalReport.get("attacks")) {
+            if ("physical".equals(attack.get("kind").asText())) {
+                kickers.add(attack.get("attackerId").asInt());
+                assertTrue(attack.get("weapon").asText().startsWith("Kick"), attack.toString());
+            }
+        }
+        assertEquals(Set.of(RED_UNIT, BLUE_UNIT), kickers);
+    }
+
+    /**
+     * The spike duel places no units: under the core rules they walk on in the first movement phase (the Java client
+     * puts the unit on a deployment hex and starts its path with a DEPLOY step). A classic deployment turn, if the game
+     * has one, uses the deploy command instead.
+     */
+    @Test
+    @Timeout(value = 3, unit = TimeUnit.MINUTES)
+    void unitsDeployWhereTheEngineAllows() throws Exception {
+        harness = new LiveGameHarness(DEPLOY_DUEL, game -> { });
+        Browser spectator = harness.browser();
+        Player red = seat("Red Team", RED_UNIT);
+        Player blue = seat("Blue Team", BLUE_UNIT);
+        Map<Integer, JsonNode> deployedAt = new HashMap<>();
+        long deadline = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(2);
+        while ((deployedAt.size() < 2) && (System.currentTimeMillis() < deadline)) {
+            for (Player p : List.of(red, blue)) {
+                p.pump(100);
+                p.acknowledgeIfNeeded();
+                boolean walkOn = p.myTurn("movement") && !unit(p.state, p.unitId).get("deployed").asBoolean();
+                if ((p.myTurn("deployment") || walkOn) && !deployedAt.containsKey(p.unitId)) {
+                    JsonNode options = p.request("{\"type\":\"deployOptions\",\"unitId\":" + p.unitId + "}");
+                    assertEquals("deployEnvelope", options.get("type").asText(), options.toString());
+                    assertTrue(options.get("hexes").size() > 5, options.toString());
+                    // Red deploys on the north edge, Blue on the south edge.
+                    for (JsonNode hex : options.get("hexes")) {
+                        int y = hex.get("y").asInt();
+                        assertTrue((p == red) ? (y < 8) : (y > 8), "deployment zone: " + hex);
+                    }
+                    JsonNode at = options.get("hexes").get(options.get("hexes").size() / 2);
+                    int facing = (p == red) ? 3 : 0;
+                    String request = walkOn
+                          ? "{\"type\":\"move\",\"unitId\":" + p.unitId + ",\"deployAt\":" + at + ",\"deployFacing\":"
+                                + facing + "}"
+                          : "{\"type\":\"deploy\",\"unitId\":" + p.unitId + ",\"at\":" + at + ",\"facing\":" + facing + "}";
+                    if (walkOn) {
+                        JsonNode plan = p.request(request.replace("\"move\"", "\"planMove\""));
+                        assertTrue(plan.get("legal").asBoolean(), plan.toString());
+                        assertEquals("deploy", plan.get("steps").get(0).get("step").asText(), plan.toString());
+                    }
+                    JsonNode ack = p.request(request);
+                    assertTrue(ack.get("sent").asBoolean(), ack.toString());
+                    deployedAt.put(p.unitId, at);
+                }
+            }
+        }
+        assertEquals(2, deployedAt.size(), "both deployed");
+        JsonNode state = spectator.await(f -> "state".equals(f.path("type").asText())
+              && unit(f, RED_UNIT).get("deployed").asBoolean() && unit(f, BLUE_UNIT).get("deployed").asBoolean(), 30);
+        assertNotNull(state, "the spectator sees both units deployed");
+        for (Map.Entry<Integer, JsonNode> e : deployedAt.entrySet()) {
+            assertEquals(e.getValue(), unit(state, e.getKey()).get("pos"), "unit " + e.getKey() + " deployed there");
+        }
     }
 }

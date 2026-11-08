@@ -126,6 +126,11 @@ final class Seat implements AutoCloseable {
             }
 
             @Override
+            public boolean isServerGame() {
+                return false;
+            }
+
+            @Override
             public String name() {
                 return "seat " + client.getName();
             }

@@ -116,16 +116,26 @@ export class SeatPanel {
     this.changed(null);
   }
 
-  /** A seat request failed (seat-taken, bad-token, ...). A stale stored token is forgotten. */
-  onError(code: string): void {
-    if (!this.pending) return;
+  /**
+   * A seat request failed (seat-taken, bad-token, ...). A stale stored token is forgotten; if the page asked for a
+   * seat with ?seat=, that is tried next (returned as the request to send).
+   */
+  onError(code: string): ClientRequest | null {
+    if (!this.pending) return null;
     this.pending = false;
+    let next: ClientRequest | null = null;
     if (code === "bad-token") {
       this.seat = null;
       storeSeat(sessionStore(), null);
       this.changed(null);
+      const seatParam = new URLSearchParams(location.search).get("seat");
+      if (seatParam) {
+        next = { type: "join", player: seatParam };
+        this.pending = true;
+      }
     }
     this.render();
+    return next;
   }
 
   update(state: StateFrame): void {

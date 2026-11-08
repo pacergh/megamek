@@ -98,7 +98,15 @@ public final class ViewModelBuilder {
      * @param gameId the id to report; a seated player's client-side game has its own id, so seats report the server's
      */
     public static State build(Game game, long seq, long boardRevision, String gameId) {
-        List<RoundReports> rounds = reports(game);
+        return build(game, seq, boardRevision, gameId, true);
+    }
+
+    /**
+     * @param serverGame true for the server's own game; false for a client-side copy, whose reports carry no subject
+     *                   ({@code Report.subject} is transient)
+     */
+    public static State build(Game game, long seq, long boardRevision, String gameId, boolean serverGame) {
+        List<RoundReports> rounds = reports(game, serverGame);
         return new State("state",
               SCHEMA_VERSION,
               seq,
@@ -149,7 +157,7 @@ public final class ViewModelBuilder {
         for (Player player : game.getPlayersList()) {
             players.add(new PlayerView(player.getId(), player.getName(), player.getTeam(),
                   player.getColour().name().toLowerCase(Locale.ROOT), player.isBot(), player.isObserver(),
-                  player.isGhost()));
+                  player.isGhost(), player.isDone()));
         }
         players.sort(Comparator.comparingInt(PlayerView::id));
         return players;
@@ -261,7 +269,7 @@ public final class ViewModelBuilder {
      * The previous and the current round's reports: the log shows both so a new viewer sees context, attacks are read
      * from the current round only.
      */
-    static List<RoundReports> reports(Game game) {
+    static List<RoundReports> reports(Game game, boolean serverGame) {
         List<RoundReports> rounds = new ArrayList<>();
         int round = game.getCurrentRound();
         // GameReports files round 0 (initial deployment) under round 1, so start at 1 to avoid listing it twice.
@@ -272,7 +280,8 @@ public final class ViewModelBuilder {
             }
             List<AttackExtractor.Line> lines = new ArrayList<>(reports.size());
             for (Report report : reports) {
-                lines.add(new AttackExtractor.Line(report.messageId, report.subject, report.text()));
+                lines.add(new AttackExtractor.Line(report.messageId, serverGame ? report.subject : -1,
+                      report.text()));
             }
             rounds.add(new RoundReports(r, lines));
         }

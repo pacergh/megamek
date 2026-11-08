@@ -34,6 +34,7 @@
 package megamek.gateway;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.io.ObjectInputFilter;
@@ -41,7 +42,9 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.Random;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletionStage;
@@ -53,9 +56,6 @@ import java.util.function.Predicate;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import megamek.MMConstants;
-import megamek.common.enums.GamePhase;
-import megamek.common.event.GameListenerAdapter;
-import megamek.common.event.GamePhaseChangeEvent;
 import megamek.common.game.Game;
 import megamek.common.net.marshalling.SanityInputFilter;
 import megamek.common.options.OptionsConstants;
@@ -120,26 +120,6 @@ final class LiveGameHarness implements AutoCloseable {
     /** The seat a browser took for this player (null if none). */
     Seat seat(int playerId) {
         return seats.seats().stream().filter(s -> s.playerId() == playerId).findFirst().orElse(null);
-    }
-
-    /** Makes a seat acknowledge every non-turn phase (reports, initiative, ...) as a Java player clicking Done would. */
-    static void autoAcknowledge(Seat seat) {
-        seat.client().getGame().addGameListener(new GameListenerAdapter() {
-            @Override
-            public void gamePhaseChange(GamePhaseChangeEvent e) {
-                if (!isTurnPhase(e.getNewPhase())) {
-                    seat.client().sendDone(true);
-                }
-            }
-        });
-        if (!isTurnPhase(seat.client().getGame().getPhase())) {
-            seat.client().sendDone(true);
-        }
-    }
-
-    static boolean isTurnPhase(GamePhase phase) {
-        return phase.isDeployment() || phase.isMovement() || phase.isFiring() || phase.isPhysical()
-              || phase.isTargeting() || phase.isOffboard() || phase.isPreFiring() || phase.isPremovement();
     }
 
     @Override
@@ -234,4 +214,76 @@ final class LiveGameHarness implements AutoCloseable {
         }
         return false;
     }
+
+    /** A seated browser and the latest state it saw. */
+    static final class Player {
+        final Browser browser;
+        final int playerId;
+        final int unitId;
+        JsonNode state;
+        final Set<String> acknowledged = new HashSet<>();
+        int requests;
+
+        Player(Browser browser, int playerId, int unitId) {
+            this.browser = browser;
+            this.playerId = playerId;
+            this.unitId = unitId;
+        }
+
+        String nextId() {
+            return "r" + (++requests);
+        }
+
+        boolean myTurn(String phase) {
+            return (state != null) && phase.equals(state.path("phase").asText())
+                  && (state.path("activePlayerId").asInt(-1) == playerId);
+        }
+
+        /** Sends a request and waits for its reply (any other frames are kept as state updates). */
+        JsonNode request(String json) throws Exception {
+            String id = nextId();
+            browser.send(json.replaceFirst("\\{", "{\"requestId\":\"" + id + "\","));
+            JsonNode reply = browser.await(f -> {
+                if ("state".equals(f.path("type").asText())) {
+                    state = f;
+                }
+                return id.equals(f.path("requestId").asText());
+            }, 30);
+            assertNotNull(reply, "no reply to " + json + "; saw " + browser.types());
+            return reply;
+        }
+
+        /** Reads frames for up to {@code millis}, keeping the newest state. */
+        void pump(long millis) throws InterruptedException {
+            long until = System.currentTimeMillis() + millis;
+            while (System.currentTimeMillis() < until) {
+                JsonNode f = browser.frames.poll(50, TimeUnit.MILLISECONDS);
+                if (f != null) {
+                    browser.seen.add(f);
+                    if ("state".equals(f.path("type").asText())) {
+                        state = f;
+                    }
+                }
+            }
+        }
+
+        /** Acknowledges a non-turn phase once, through the gateway's done command. */
+        void acknowledgeIfNeeded() throws Exception {
+            if (state == null) {
+                return;
+            }
+            String phase = state.path("phase").asText();
+            String key = state.path("round").asInt() + ":" + phase;
+            if (!isTurnPhaseName(phase) && !"lounge".equals(phase) && acknowledged.add(key)) {
+                JsonNode ack = request("{\"type\":\"done\"}");
+                assertTrue(ack.get("sent").asBoolean(), ack.toString());
+            }
+        }
+    }
+
+    static boolean isTurnPhaseName(String phase) {
+        return List.of("deployment", "movement", "firing", "physical", "targeting", "offboard", "pre_firing",
+              "premovement").contains(phase);
+    }
+
 }

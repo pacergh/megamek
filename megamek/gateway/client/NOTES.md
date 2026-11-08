@@ -220,3 +220,55 @@ Decisions:
   spectator → `read-only`; unknown unit → `no-such-unit`; extra field → `bad-request`; moving the enemy's unit and
   moving out of turn are forwarded and refused by the server (positions unchanged, still the mover's turn); a path
   far beyond the MP is planned `legal:false`, sent anyway and stopped by the server on the last legal step.
+
+## C4 — interactive client UI (protocol `mm-spectator/0.5`)
+
+Plan: on top of C3, a gameplay UI over the filtered view: unit selection with reachable-hex movement planning and
+facing, a firing UI (target, weapons, to-hit, declare), physical attacks, phase/turn controls with an unmistakable
+"your turn"; spectator mode unchanged.
+
+Gateway additions (0.5): `planPhysical` / `physical` (punch L/R/both, kick L/R, push; to-hit and damage from
+`PunchAttackAction` / `KickAttackAction` / `PushAttackAction`, the Java physical display's sources), `deployOptions`
+(the Java client's own check: `Board.isLegalDeployment(c, entity) && !entity.isLocationProhibited(c)`), `pass`
+(what the Java Done button does with no orders, per phase: empty path / empty declaration / pre-phase packet),
+**walk-on deployment** in `moveOptions`/`planMove`/`move` (`deployAt`, `deployFacing`: the unit is placed in the
+seat's copy only while the path is built, which then starts with the engine's DEPLOY step — as
+`MovementDisplay.addDeploymentToMovePath`; under the core rules units enter during the first movement phase, there is
+no deployment phase), and `PlayerView.done` (the engine's per-player done flag).
+
+Client (`src/play/`):
+- `orders.ts` — pure: which mode the seat is in (`movement`/`firing`/`physical`/`deployment`/`pass` on my turn,
+  `acknowledge` in report phases until the engine marks me done, `waiting` otherwise) and which of my units can take
+  orders. It decides nothing about the rules; the server validates every order.
+- `requests.ts` — requestId correlation, timeouts, cancel on disconnect/seat change, `Latest` to drop superseded hover
+  plans.
+- `overlayLayer.ts` — envelope coloured by the engine's movement type (walk green, run yellow, jump blue) with MP per
+  hex, deployment hexes, the planned path (white; illegal tail red/dashed), final facing arrow, MP label, target ring.
+- `controller.ts` — the Orders panel and board interaction. Movement: select a unit (auto-selected when it is the
+  only one) → envelope → hover shows the engine's path → click plans → click again / R / Shift+R turn → Enter or Move;
+  Stand still; walk-on units first click a deployment hex (entry facing defaults towards the board middle, ↺↻).
+  Firing: click an enemy → weapon table (engine to-hit, reason on hover, ammo) with the usable weapons ticked → Fire N
+  / No attack. Physical: click an adjacent enemy → options with to-hit and damage (likeliest pre-selected) → Attack /
+  No attack. Report phases: Done, then "waiting for …" with each player's done flag. Esc drops a plan.
+- **Engine rejection is surfaced:** after an order is sent, if 4 s later it is still our turn in the same phase and
+  the unit has not acted, the panel says the server did not accept it and re-queries.
+- Header: "Your turn" / "Press Done" badge; the acting player is only shown during turn phases (the engine leaves the
+  last turn set through report phases — seen live). `?debug` exposes `window.mmDebug` (hex → page coordinates,
+  state, mode) for scripted UI checks.
+- Layout fix found live: flex panels with `min-height: 0` shrank under their content and the Orders panel overlapped
+  Players; panels now keep their height and the side bar scrolls.
+
+Bug found live and fixed: in a seat's view every attack had `attackerId` 0 — `Report.subject` is `transient`, so the
+client's report copies carry none. `AttackExtractor` now takes unit ids from the engine's `data-entity-id` markup
+first, the builder passes subject -1 for client-side games, and an attack whose attacker is hidden (double-blind) is
+left out. Covered by `AttackExtractorTest` and a seat-view assertion in `SeatCommandTest`.
+
+Verified live (two in-app browser tabs as Red and Blue on `GatewayTestCloseDuel.mms`): a full round by real clicks —
+Blue plans and turns (NW → N, 3 → 4 MP) and moves; Red stands still; Red moves adjacent; both see each other's moves;
+the firing table shows engine to-hit numbers; both kick in the physical phase (engine: 5+ vs 6 hit 12 RL, 5+ vs 10 hit
+15 LL), the report and fire lines show it; Done/Done through end report into round 1 movement. Spectator mode
+unchanged.
+
+Flaky test noted: `PlayerSeatViewTest` once stalled before movement in a full-suite run (passes alone and in
+three later full runs). It now acknowledges phases through the `done` command (the product path) instead of an
+in-process listener, and prints per-phase done flags if it ever stalls again.

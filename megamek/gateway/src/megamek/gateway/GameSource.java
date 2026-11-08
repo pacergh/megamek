@@ -53,6 +53,14 @@ interface GameSource {
         return game.getUUIDString();
     }
 
+    /**
+     * @return true when this is the server's own game; false for a client-side copy, whose reports have lost their
+     *       (transient) subjects
+     */
+    default boolean isServerGame() {
+        return true;
+    }
+
     /** A short name for logs and thread names. */
     String name();
 }

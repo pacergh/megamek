@@ -128,6 +128,24 @@ class AttackExtractorTest {
     }
 
     @Test
+    void aPlayersCopyHasNoSubjectsSoIdsComeFromTheMarkup() {
+        // Report.subject is transient: the copies a client receives carry none (the builder passes -1).
+        List<AttackView> attacks = AttackExtractor.extract(9, List.of(
+              line(3100, -1, "<B>Weapons fire for " + unit(101, "Rifleman RFL-3N", "Red") + "</B>"),
+              line(3115, -1, "Large Laser at <B>" + unit(201, "Marauder MAD-3R", "Blue") + "</B>;"),
+              line(3150, -1, " needs 7,"),
+              line(3155, -1, "rolls 9 :"),
+              line(3390, -1, "<span class='success'><B>hits</B></span>."),
+              line(6065, -1, unit(201, "Marauder MAD-3R", "Blue") + " takes 8 damage to LT."),
+              line(3100, -1, "<B>Weapons fire for ******** (********)</B>"),
+              line(3115, -1, "******** at <B>" + unit(101, "Rifleman RFL-3N", "Red") + "</B>;")));
+        assertEquals(1, attacks.size(), "the hidden attacker's shot cannot be placed: " + attacks);
+        assertEquals(101, attacks.getFirst().attackerId());
+        assertEquals(201, attacks.getFirst().targetId());
+        assertEquals(8, attacks.getFirst().damage());
+    }
+
+    @Test
     void obscuredReportsLeaveValuesUnknown() {
         // A double-blind player's copy: the attacker's name and the to-hit data are hidden.
         List<AttackView> attacks = AttackExtractor.extract(5, List.of(

@@ -47,10 +47,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import megamek.common.ManeuverType;
 import megamek.common.ToHitData;
 import megamek.common.actions.EntityAction;
+import megamek.common.actions.KickAttackAction;
+import megamek.common.actions.PunchAttackAction;
+import megamek.common.actions.PushAttackAction;
 import megamek.common.actions.TorsoTwistAction;
 import megamek.common.actions.WeaponAttackAction;
+import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.compute.Compute;
+import megamek.common.enums.GamePhase;
 import megamek.common.enums.MoveStepType;
 import megamek.common.equipment.AmmoMounted;
 import megamek.common.equipment.AmmoType;
@@ -69,14 +74,21 @@ import megamek.common.units.QuadVee;
 import megamek.gateway.Commands.Ack;
 import megamek.gateway.Commands.AttackPlan;
 import megamek.gateway.Commands.Deploy;
+import megamek.gateway.Commands.DeployEnvelope;
+import megamek.gateway.Commands.DeployOptions;
 import megamek.gateway.Commands.Done;
 import megamek.gateway.Commands.Fire;
 import megamek.gateway.Commands.Move;
 import megamek.gateway.Commands.MoveEnvelope;
 import megamek.gateway.Commands.MoveOptions;
 import megamek.gateway.Commands.MovePlan;
+import megamek.gateway.Commands.Pass;
 import megamek.gateway.Commands.PlanAttack;
 import megamek.gateway.Commands.PlanMove;
+import megamek.gateway.Commands.PlanPhysical;
+import megamek.gateway.Commands.Physical;
+import megamek.gateway.Commands.PhysicalOption;
+import megamek.gateway.Commands.PhysicalPlan;
 import megamek.gateway.Commands.PlannedStep;
 import megamek.gateway.Commands.ReachableHex;
 import megamek.gateway.Commands.WeaponOption;
@@ -98,7 +110,11 @@ final class CommandHandler {
 
     /** Request types this handler understands; anything else is not a command. */
     static final List<String> TYPES = List.of("done", "moveOptions", "planMove", "move", "planAttack", "fire",
-          "deploy");
+          "planPhysical", "physical", "pass", "deployOptions", "deploy");
+
+    /** The physical attacks offered, as the Java client's physical display offers them for a 'Mek. */
+    static final List<String> PHYSICAL_ATTACKS = List.of("punch-left", "punch-right", "kick-left", "kick-right",
+          "push");
 
     private static final ObjectMapper STRICT = new ObjectMapper()
           .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
@@ -124,6 +140,10 @@ final class CommandHandler {
                     case "move" -> move(parse(request, Move.class));
                     case "planAttack" -> planAttack(parse(request, PlanAttack.class));
                     case "fire" -> fire(parse(request, Fire.class));
+                    case "planPhysical" -> planPhysical(parse(request, PlanPhysical.class));
+                    case "physical" -> physical(parse(request, Physical.class));
+                    case "pass" -> pass(parse(request, Pass.class));
+                    case "deployOptions" -> deployOptions(parse(request, DeployOptions.class));
                     case "deploy" -> deploy(parse(request, Deploy.class));
                     default -> reject(requestId, type, "unknown-request", "Unknown request '" + type + "'");
                 }
@@ -181,9 +201,51 @@ final class CommandHandler {
 
     private void move(Move request) throws BadRequest {
         Entity entity = unit(request.unitId());
-        MovePath path = plan(entity, request.to(), request.facing(), request.gear());
-        client.moveEntity(entity.getId(), path);
+        try (Placement ignored = place(entity, request.deployAt(), request.deployFacing())) {
+            MovePath path = plan(entity, request.to(), request.facing(), request.gear(), request.deployAt() != null);
+            client.moveEntity(entity.getId(), path);
+        }
         sent(request.requestId(), "move");
+    }
+
+    /**
+     * Walk-on deployment, as MovementDisplay does when an undeployed unit is clicked onto a deployment hex: the unit is
+     * put on the hex (only in the seat's copy of the game, and only while the path is built; the server places it for
+     * real when it accepts the move). A null {@code at} places nothing.
+     */
+    private Placement place(Entity entity, Position at, Integer facing) throws BadRequest {
+        if (at == null) {
+            return () -> { };
+        }
+        if (entity.isDeployed()) {
+            throw new BadRequest("bad-request", entity.getShortName() + " is already deployed");
+        }
+        Coords previousPosition = entity.getPosition();
+        int previousBoard = entity.getBoardId();
+        int previousFacing = entity.getFacing();
+        int previousSecondary = entity.getSecondaryFacing();
+        int previousElevation = entity.getElevation();
+        int f = (facing == null) ? 0 : facing;
+        entity.setPosition(new Coords(at.x(), at.y()));
+        entity.setBoardId((previousBoard >= 0) ? previousBoard : 0);
+        entity.setFacing(f);
+        entity.setSecondaryFacing(f);
+        entity.setElevation(0);
+        entity.setDeployed(true);
+        return () -> {
+            entity.setDeployed(false);
+            entity.setElevation(previousElevation);
+            entity.setFacing(previousFacing);
+            entity.setSecondaryFacing(previousSecondary);
+            entity.setBoardId(previousBoard);
+            entity.setPosition(previousPosition);
+        };
+    }
+
+    /** Undoes a temporary {@link #place}. */
+    private interface Placement extends AutoCloseable {
+        @Override
+        void close();
     }
 
     private void fire(Fire request) throws BadRequest {
@@ -226,6 +288,52 @@ final class CommandHandler {
         return action;
     }
 
+    private void physical(Physical request) throws BadRequest {
+        Entity entity = unit(request.unitId());
+        Entity target = unit(request.targetId());
+        String attack = (request.attack() == null) ? "" : request.attack();
+        Vector<EntityAction> actions = new Vector<>();
+        switch (attack) {
+            case "punch-left" -> actions.add(punch(entity, target, PunchAttackAction.LEFT));
+            case "punch-right" -> actions.add(punch(entity, target, PunchAttackAction.RIGHT));
+            case "punch-both" -> {
+                // As the Java client's Punch button with both arms able: one action per arm.
+                actions.add(punch(entity, target, PunchAttackAction.LEFT));
+                actions.add(punch(entity, target, PunchAttackAction.RIGHT));
+            }
+            case "kick-left" -> actions.add(new KickAttackAction(entity.getId(), target.getTargetType(),
+                  target.getId(), KickAttackAction.LEFT));
+            case "kick-right" -> actions.add(new KickAttackAction(entity.getId(), target.getTargetType(),
+                  target.getId(), KickAttackAction.RIGHT));
+            case "push" -> actions.add(new PushAttackAction(entity.getId(), target.getTargetType(), target.getId(),
+                  target.getPosition()));
+            default -> throw new BadRequest("bad-request", "Unknown physical attack '" + attack + "'");
+        }
+        client.sendAttackData(entity.getId(), actions);
+        sent(request.requestId(), "physical");
+    }
+
+    private void pass(Pass request) throws BadRequest {
+        Entity entity = unit(request.unitId());
+        GamePhase phase = game().getPhase();
+        if (phase.isMovement()) {
+            client.moveEntity(entity.getId(), new MovePath(game(), entity));
+        } else if (phase.isFiring() || phase.isPhysical() || phase.isTargeting() || phase.isOffboard()
+              || phase.isPreEndDeclarations() || phase.isInfantryVsInfantryCombat()) {
+            client.sendAttackData(entity.getId(), new Vector<>());
+        } else if (phase.isPremovement() || phase.isPreFiring()) {
+            client.sendPrePhaseData(entity.getId());
+        } else {
+            throw new BadRequest("bad-request", "Nothing to pass in the " + phase + " phase");
+        }
+        sent(request.requestId(), "pass");
+    }
+
+    private static PunchAttackAction punch(Entity entity, Entity target, int arm) {
+        return new PunchAttackAction(entity.getId(), target.getTargetType(), target.getId(), arm, false, false,
+              false);
+    }
+
     private void deploy(Deploy request) throws BadRequest {
         Entity entity = unit(request.unitId());
         if (request.at() == null) {
@@ -243,6 +351,12 @@ final class CommandHandler {
 
     private void moveOptions(MoveOptions request) throws BadRequest {
         Entity entity = unit(request.unitId());
+        try (Placement ignored = place(entity, request.deployAt(), request.deployFacing())) {
+            moveOptions(request, entity, request.deployAt() != null);
+        }
+    }
+
+    private void moveOptions(MoveOptions request, Entity entity, boolean walkOn) throws BadRequest {
         String gear = gear(request.gear());
         if ((entity.getPosition() == null) || entity.isAero()) {
             throw new BadRequest("unsupported", "No movement envelope for " + entity.getShortName()
@@ -252,6 +366,9 @@ final class CommandHandler {
         MovePath start = new MovePath(game(), entity);
         if ("jump".equals(gear)) {
             start.addStep(MoveStepType.START_JUMP);
+        }
+        if (walkOn) {
+            start.addStep(MoveStepType.DEPLOY);
         }
         int maxMp = maxMp(entity, gear);
         ShortestPathFinder finder = ShortestPathFinder.newInstanceOfOneToAll(maxMp, stepType(gear), game());
@@ -271,8 +388,14 @@ final class CommandHandler {
 
     private void planMove(PlanMove request) throws BadRequest {
         Entity entity = unit(request.unitId());
+        try (Placement ignored = place(entity, request.deployAt(), request.deployFacing())) {
+            planMove(request, entity, request.deployAt() != null);
+        }
+    }
+
+    private void planMove(PlanMove request, Entity entity, boolean walkOn) throws BadRequest {
         String gear = gear(request.gear());
-        MovePath path = plan(entity, request.to(), request.facing(), gear);
+        MovePath path = plan(entity, request.to(), request.facing(), gear, walkOn);
         List<PlannedStep> steps = new ArrayList<>();
         Vector<MoveStep> stepVector = path.getStepVector();
         for (int i = 0; i < stepVector.size(); i++) {
@@ -292,19 +415,26 @@ final class CommandHandler {
 
     /**
      * The path the Java client builds for a click on {@code to}: the engine's A* path finder in the chosen gear, then
-     * turns to the requested facing. {@code to} null (or the unit's own hex) plans only the turns.
+     * turns to the requested facing. {@code to} null (or the unit's own hex) plans only the turns. A walk-on unit
+     * (already {@link #place placed}) starts with the DEPLOY step.
      */
-    private MovePath plan(Entity entity, Position to, Integer facing, String gearName) throws BadRequest {
+    private MovePath plan(Entity entity, Position to, Integer facing, String gearName, boolean walkOn)
+          throws BadRequest {
         String gear = gear(gearName);
         if (entity.getPosition() == null) {
-            throw new BadRequest("unsupported", entity.getShortName() + " is not on the board");
+            throw new BadRequest("unsupported", entity.getShortName() + " is not on the board (walk-on units need "
+                  + "deployAt)");
         }
         MovePath path = new MovePath(game(), entity);
-        if ((to == null) && (facing == null)) {
+        if ((to == null) && (facing == null) && !walkOn) {
             return path;
         }
+        // As MovementDisplay.addDeploymentToMovePath: a jump is declared before the walk-on DEPLOY step.
         if ("jump".equals(gear)) {
             path.addStep(MoveStepType.START_JUMP);
+        }
+        if (walkOn) {
+            path.addStep(MoveStepType.DEPLOY);
         }
         if (to != null) {
             Coords dest = new Coords(to.x(), to.y());
@@ -342,6 +472,58 @@ final class CommandHandler {
         int range = ((attacker.getPosition() == null) || (target.getPosition() == null)) ? -1
               : Compute.effectiveDistance(game(), attacker, target);
         send(new AttackPlan("attackPlan", request.requestId(), attacker.getId(), target.getId(), range, weapons));
+    }
+
+    private void planPhysical(PlanPhysical request) throws BadRequest {
+        Entity attacker = unit(request.unitId());
+        Entity target = unit(request.targetId());
+        boolean infantry = target.isConventionalInfantry();
+        List<PhysicalOption> options = new ArrayList<>();
+        for (String attack : PHYSICAL_ATTACKS) {
+            ToHitData toHit;
+            int damage;
+            switch (attack) {
+                case "punch-left", "punch-right" -> {
+                    int arm = attack.endsWith("left") ? PunchAttackAction.LEFT : PunchAttackAction.RIGHT;
+                    toHit = PunchAttackAction.toHit(game(), attacker.getId(), target, arm, false);
+                    damage = PunchAttackAction.getDamageFor(attacker, arm, infantry, false);
+                }
+                case "kick-left", "kick-right" -> {
+                    int leg = attack.endsWith("left") ? KickAttackAction.LEFT : KickAttackAction.RIGHT;
+                    toHit = KickAttackAction.toHit(game(), attacker.getId(), target, leg);
+                    damage = KickAttackAction.getDamageFor(attacker, leg, infantry);
+                }
+                default -> {
+                    toHit = PushAttackAction.toHit(game(), attacker.getId(), target);
+                    damage = 0;
+                }
+            }
+            int value = toHit.getValue();
+            boolean automatic = (value == TargetRoll.IMPOSSIBLE) || (value == TargetRoll.AUTOMATIC_FAIL)
+                  || (value == TargetRoll.AUTOMATIC_SUCCESS);
+            options.add(new PhysicalOption(attack, automatic ? null : value, toHit.getValueAsString(),
+                  toHit.getDesc(), damage));
+        }
+        send(new PhysicalPlan("physicalPlan", request.requestId(), attacker.getId(), target.getId(), options));
+    }
+
+    /** As the Java client highlights deployment hexes: the board's deployment zone check and prohibited terrain. */
+    private void deployOptions(DeployOptions request) throws BadRequest {
+        Entity entity = unit(request.unitId());
+        int boardId = (entity.getBoardId() >= 0) ? entity.getBoardId() : 0;
+        Board board = game().getBoard(boardId);
+        List<Position> hexes = new ArrayList<>();
+        if (board != null) {
+            for (int y = 0; y < board.getHeight(); y++) {
+                for (int x = 0; x < board.getWidth(); x++) {
+                    Coords c = new Coords(x, y);
+                    if (board.isLegalDeployment(c, entity) && !entity.isLocationProhibited(c)) {
+                        hexes.add(new Position(x, y));
+                    }
+                }
+            }
+        }
+        send(new DeployEnvelope("deployEnvelope", request.requestId(), entity.getId(), hexes));
     }
 
     // -----------------------------------------------------------------------------------------------------------------

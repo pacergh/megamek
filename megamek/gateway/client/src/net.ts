@@ -1,4 +1,5 @@
 // MegaMek spectator client - WebSocket connection to the gateway. GPLv3, part of MegaMek.
+import { isReply, type ReplyFrame } from "./play/requests";
 import {
   PROTOCOL,
   parseFrame,
@@ -9,6 +10,7 @@ import {
   type HelloFrame,
   type JoinedFrame,
   type LeftFrame,
+  type RecordName,
   type StateFrame,
 } from "./protocol";
 
@@ -25,11 +27,23 @@ export interface ConnectionEvents {
   /** This connection gave its seat back. */
   left(frame: LeftFrame): void;
   error(frame: ErrorFrame): void;
+  /** A reply to a seat command (ack, envelope, plan); correlated by requestId. */
+  reply(frame: ReplyFrame): void;
   /** Round-trip time of the last ping, in ms. */
   latency(ms: number): void;
 }
 
 const PING_EVERY_MS = 10_000;
+
+/** Reply frame type -> its record in COMMAND_RECORDS, for the dev-build drift check. */
+const REPLY_RECORDS: Record<string, RecordName> = {
+  ack: "Ack",
+  moveEnvelope: "MoveEnvelope",
+  movePlan: "MovePlan",
+  attackPlan: "AttackPlan",
+  physicalPlan: "PhysicalPlan",
+  deployEnvelope: "DeployEnvelope",
+};
 const MAX_BACKOFF_MS = 10_000;
 
 /**
@@ -71,11 +85,14 @@ export class Connection {
     this.socket?.close();
   }
 
-  send(request: ClientRequest): void {
+  /** Sends a request; false when the socket is not open (nothing is queued). */
+  send(request: ClientRequest): boolean {
     if (this.socket?.readyState === WebSocket.OPEN) {
       if (request.type === "ping") this.pingSentAt = performance.now();
       this.socket.send(JSON.stringify(request));
+      return true;
     }
+    return false;
   }
 
   /** Asks the gateway to re-send its latest snapshot. */
@@ -170,7 +187,16 @@ export class Connection {
         if (this.pingSentAt) this.events.latency(performance.now() - this.pingSentAt);
         break;
       default:
-        console.warn("Unknown frame type", (frame as { type: string }).type);
+        if (isReply(frame)) {
+          if (this.checkContract) {
+            const name = REPLY_RECORDS[frame.type];
+            const problems = name ? validate(frame, name) : [];
+            if (problems.length) console.warn(`${frame.type} reply does not match src/protocol.ts:`, problems.slice(0, 20));
+          }
+          this.events.reply(frame);
+        } else {
+          console.warn("Unknown frame type", (frame as { type: string }).type);
+        }
     }
   }
 }

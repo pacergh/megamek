@@ -1,10 +1,10 @@
 {
   "type": "state",
   "schemaVersion": 2,
-  "seq": 43,
-  "gameId": "0725a369-41cd-49eb-9c72-cf0ca40440b1",
+  "seq": 102,
+  "gameId": "e0aa6336-546a-453a-b541-c7cc9bd647fe",
   "phase": "firing_report",
-  "round": 3,
+  "round": 7,
   "boardRevision": 2,
   "boards": [
     {
@@ -22,7 +22,8 @@
       "colour": "blue",
       "bot": false,
       "observer": true,
-      "ghost": false
+      "ghost": false,
+      "done": true
     },
     {
       "id": 1,
@@ -31,7 +32,8 @@
       "colour": "red",
       "bot": true,
       "observer": false,
-      "ghost": false
+      "ghost": false,
+      "done": false
     },
     {
       "id": 2,
@@ -40,7 +42,8 @@
       "colour": "green",
       "bot": true,
       "observer": false,
-      "ghost": false
+      "ghost": false,
+      "done": false
     }
   ],
   "units": [
@@ -53,12 +56,12 @@
       "ownerId": 1,
       "owner": "Red Team",
       "pos": {
-        "x": 5,
-        "y": 5
+        "x": 8,
+        "y": 10
       },
       "boardId": 0,
-      "facing": 3,
-      "secondaryFacing": 3,
+      "facing": 4,
+      "secondaryFacing": 4,
       "elevation": 0,
       "tonnage": 60.0,
       "move": {
@@ -66,11 +69,11 @@
         "run": 6,
         "jump": 0
       },
-      "armorRemaining": 105,
+      "armorRemaining": 70,
       "armorMax": 120,
-      "internalRemaining": 99,
+      "internalRemaining": 89,
       "internalMax": 99,
-      "heat": 0,
+      "heat": 2,
       "shutdown": false,
       "prone": false,
       "destroyed": false,
@@ -100,8 +103,8 @@
         "y": 12
       },
       "boardId": 0,
-      "facing": 0,
-      "secondaryFacing": 0,
+      "facing": 1,
+      "secondaryFacing": 1,
       "elevation": 0,
       "tonnage": 75.0,
       "move": {
@@ -109,11 +112,11 @@
         "run": 6,
         "jump": 0
       },
-      "armorRemaining": 169,
+      "armorRemaining": 117,
       "armorMax": 184,
       "internalRemaining": 114,
       "internalMax": 114,
-      "heat": 0,
+      "heat": 4,
       "shutdown": false,
       "prone": false,
       "destroyed": false,
@@ -133,22 +136,38 @@
   ],
   "attacks": [
     {
-      "round": 3,
+      "round": 7,
       "index": 0,
       "kind": "weapon",
       "attackerId": 101,
       "targetId": 201,
       "target": "Marauder MAD-3R",
       "weapon": "Large Laser",
+      "toHit": 5,
+      "roll": 9,
+      "hit": true,
+      "damage": 8,
+      "locations": [
+        "LT"
+      ]
+    },
+    {
+      "round": 7,
+      "index": 1,
+      "kind": "weapon",
+      "attackerId": 101,
+      "targetId": 201,
+      "target": "Marauder MAD-3R",
+      "weapon": "AC/5",
       "toHit": 6,
-      "roll": 4,
+      "roll": 5,
       "hit": false,
       "damage": 0,
       "locations": []
     },
     {
-      "round": 3,
-      "index": 1,
+      "round": 7,
+      "index": 2,
       "kind": "weapon",
       "attackerId": 101,
       "targetId": 201,
@@ -159,48 +178,34 @@
       "hit": true,
       "damage": 5,
       "locations": [
-        "HD"
+        "LL"
       ]
     },
     {
-      "round": 3,
-      "index": 2,
-      "kind": "weapon",
-      "attackerId": 101,
-      "targetId": 201,
-      "target": "Marauder MAD-3R",
-      "weapon": "AC/5",
-      "toHit": 6,
-      "roll": 7,
-      "hit": true,
-      "damage": 5,
-      "locations": [
-        "RL"
-      ]
-    },
-    {
-      "round": 3,
+      "round": 7,
       "index": 3,
       "kind": "weapon",
       "attackerId": 101,
       "targetId": 201,
       "target": "Marauder MAD-3R",
       "weapon": "Medium Laser",
-      "toHit": 8,
+      "toHit": 5,
       "roll": 6,
-      "hit": false,
-      "damage": 0,
-      "locations": []
+      "hit": true,
+      "damage": 5,
+      "locations": [
+        "LT"
+      ]
     },
     {
-      "round": 3,
+      "round": 7,
       "index": 4,
       "kind": "weapon",
       "attackerId": 101,
       "targetId": 201,
       "target": "Marauder MAD-3R",
       "weapon": "Medium Laser",
-      "toHit": 8,
+      "toHit": 5,
       "roll": 9,
       "hit": true,
       "damage": 5,
@@ -209,436 +214,560 @@
       ]
     },
     {
-      "round": 3,
+      "round": 7,
       "index": 5,
       "kind": "weapon",
       "attackerId": 201,
       "targetId": 101,
       "target": "Rifleman RFL-3N",
       "weapon": "PPC",
-      "toHit": 7,
-      "roll": 8,
+      "toHit": 6,
+      "roll": 6,
       "hit": true,
       "damage": 10,
       "locations": [
-        "RT"
+        "LT"
       ]
     },
     {
-      "round": 3,
+      "round": 7,
       "index": 6,
       "kind": "weapon",
       "attackerId": 201,
       "targetId": 101,
       "target": "Rifleman RFL-3N",
-      "weapon": "PPC",
-      "toHit": 7,
-      "roll": 6,
+      "weapon": "AC/5",
+      "toHit": 6,
+      "roll": 3,
       "hit": false,
       "damage": 0,
       "locations": []
     },
     {
-      "round": 3,
+      "round": 7,
       "index": 7,
       "kind": "weapon",
       "attackerId": 201,
       "targetId": 101,
       "target": "Rifleman RFL-3N",
-      "weapon": "AC/5",
-      "toHit": 7,
+      "weapon": "Medium Laser",
+      "toHit": 5,
       "roll": 8,
       "hit": true,
       "damage": 5,
       "locations": [
-        "RT"
+        "LL"
+      ]
+    },
+    {
+      "round": 7,
+      "index": 8,
+      "kind": "weapon",
+      "attackerId": 201,
+      "targetId": 101,
+      "target": "Rifleman RFL-3N",
+      "weapon": "Medium Laser",
+      "toHit": 5,
+      "roll": 6,
+      "hit": true,
+      "damage": 5,
+      "locations": [
+        "LT"
       ]
     }
   ],
   "log": [
     {
-      "round": 2,
-      "text": "Initiative Phase for Round #2"
+      "round": 6,
+      "text": "Initiative Phase for Round #6"
     },
     {
-      "round": 2,
+      "round": 6,
       "text": "-------------------"
     },
     {
-      "round": 2,
-      "text": "Red Team rolls a 10[10+0]."
+      "round": 6,
+      "text": "Red Team rolls a 5[5+0]."
     },
     {
-      "round": 2,
-      "text": "Blue Team rolls a 7[7+0]."
+      "round": 6,
+      "text": "Blue Team rolls a 11[11+0]."
     },
     {
-      "round": 2,
+      "round": 6,
       "text": "The turn order for movement is:"
     },
     {
-      "round": 2,
-      "text": "Blue Team, Red Team"
-    },
-    {
-      "round": 2,
-      "text": "Wind direction is from the Southwest. Wind strength is Calm. The weather is Clear. Visibility is Daylight."
-    },
-    {
-      "round": 2,
-      "text": "Fog level is None."
-    },
-    {
-      "round": 2,
-      "text": "Team 1:"
-    },
-    {
-      "round": 2,
-      "text": "0 / 0 BV remaining (0.0%), 0 BV fled."
-    },
-    {
-      "round": 2,
-      "text": "0 / 0 units remaining (0.0%)."
-    },
-    {
-      "round": 2,
-      "text": "Team 2:"
-    },
-    {
-      "round": 2,
-      "text": "1039 / 1039 BV remaining (100.0%), 0 BV fled."
-    },
-    {
-      "round": 2,
-      "text": "1 / 1 units remaining (100.0%)."
-    },
-    {
-      "round": 2,
-      "text": "Team 3:"
-    },
-    {
-      "round": 2,
-      "text": "1363 / 1363 BV remaining (100.0%), 0 BV fled."
-    },
-    {
-      "round": 2,
-      "text": "1 / 1 units remaining (100.0%)."
-    },
-    {
-      "round": 2,
-      "text": "Red Team (Team 2):"
-    },
-    {
-      "round": 2,
-      "text": "1039 / 1039 BV remaining (100.0%), 0 BV fled."
-    },
-    {
-      "round": 2,
-      "text": "1 / 1 units remaining (100.0%)."
-    },
-    {
-      "round": 2,
-      "text": "Blue Team (Team 3):"
-    },
-    {
-      "round": 2,
-      "text": "1363 / 1363 BV remaining (100.0%), 0 BV fled."
-    },
-    {
-      "round": 2,
-      "text": "1 / 1 units remaining (100.0%)."
-    },
-    {
-      "round": 2,
-      "text": "Targeting Phase"
-    },
-    {
-      "round": 2,
-      "text": "-------------------"
-    },
-    {
-      "round": 2,
-      "text": "Movement Phase"
-    },
-    {
-      "round": 2,
-      "text": "-------------------"
-    },
-    {
-      "round": 2,
-      "text": "Offboard Attack Phase"
-    },
-    {
-      "round": 2,
-      "text": "-------------------"
-    },
-    {
-      "round": 2,
-      "text": "Ranged Attack Phase"
-    },
-    {
-      "round": 2,
-      "text": "-------------------"
-    },
-    {
-      "round": 2,
-      "text": "Physical Attack Phase"
-    },
-    {
-      "round": 2,
-      "text": "-------------------"
-    },
-    {
-      "round": 2,
-      "text": "Heat Phase"
-    },
-    {
-      "round": 2,
-      "text": "-------------------"
-    },
-    {
-      "round": 2,
-      "text": "Rifleman RFL-3N (Red Team) gains 2 heat, sinks 2 heat and is now at 0 heat."
-    },
-    {
-      "round": 2,
-      "text": "Marauder MAD-3R (Blue Team) gains 1 heat, sinks 1 heat and is now at 0 heat."
-    },
-    {
-      "round": 2,
-      "text": "Control Rolls"
-    },
-    {
-      "round": 2,
-      "text": "-------------------"
-    },
-    {
-      "round": 2,
-      "text": "End Phase"
-    },
-    {
-      "round": 2,
-      "text": "-------------------"
-    },
-    {
-      "round": 3,
-      "text": "Initiative Phase for Round #3"
-    },
-    {
-      "round": 3,
-      "text": "-------------------"
-    },
-    {
-      "round": 3,
-      "text": "Red Team rolls a 8[8+0]."
-    },
-    {
-      "round": 3,
-      "text": "Blue Team rolls a 10[10+0]."
-    },
-    {
-      "round": 3,
-      "text": "The turn order for movement is:"
-    },
-    {
-      "round": 3,
+      "round": 6,
       "text": "Red Team, Blue Team"
     },
     {
-      "round": 3,
-      "text": "Wind direction is from the Southwest. Wind strength is Calm. The weather is Clear. Visibility is Daylight."
+      "round": 6,
+      "text": "Wind direction is from the Northeast. Wind strength is Calm. The weather is Clear. Visibility is Daylight."
     },
     {
-      "round": 3,
+      "round": 6,
       "text": "Fog level is None."
     },
     {
-      "round": 3,
+      "round": 6,
       "text": "Team 1:"
     },
     {
-      "round": 3,
+      "round": 6,
       "text": "0 / 0 BV remaining (0.0%), 0 BV fled."
     },
     {
-      "round": 3,
+      "round": 6,
       "text": "0 / 0 units remaining (0.0%)."
     },
     {
-      "round": 3,
+      "round": 6,
       "text": "Team 2:"
     },
     {
-      "round": 3,
-      "text": "1039 / 1039 BV remaining (100.0%), 0 BV fled."
+      "round": 6,
+      "text": "925 / 1039 BV remaining (89.03%), 0 BV fled."
     },
     {
-      "round": 3,
+      "round": 6,
       "text": "1 / 1 units remaining (100.0%)."
     },
     {
-      "round": 3,
+      "round": 6,
+      "text": "Units: 0 light damage, 0 moderate damage, 1 heavy damage, 0 crippled, 0 destroyed, 0 fled, 0 crew ejected, 0 crew trapped, 0 crew killed"
+    },
+    {
+      "round": 6,
       "text": "Team 3:"
     },
     {
-      "round": 3,
-      "text": "1363 / 1363 BV remaining (100.0%), 0 BV fled."
+      "round": 6,
+      "text": "1255 / 1363 BV remaining (92.08%), 0 BV fled."
     },
     {
-      "round": 3,
+      "round": 6,
       "text": "1 / 1 units remaining (100.0%)."
     },
     {
-      "round": 3,
+      "round": 6,
+      "text": "Units: 0 light damage, 0 moderate damage, 1 heavy damage, 0 crippled, 0 destroyed, 0 fled, 0 crew ejected, 0 crew trapped, 0 crew killed"
+    },
+    {
+      "round": 6,
       "text": "Red Team (Team 2):"
     },
     {
-      "round": 3,
-      "text": "1039 / 1039 BV remaining (100.0%), 0 BV fled."
+      "round": 6,
+      "text": "925 / 1039 BV remaining (89.03%), 0 BV fled."
     },
     {
-      "round": 3,
+      "round": 6,
       "text": "1 / 1 units remaining (100.0%)."
     },
     {
-      "round": 3,
+      "round": 6,
+      "text": "Units: 0 light damage, 0 moderate damage, 1 heavy damage, 0 crippled, 0 destroyed, 0 fled, 0 crew ejected, 0 crew trapped, 0 crew killed"
+    },
+    {
+      "round": 6,
       "text": "Blue Team (Team 3):"
     },
     {
-      "round": 3,
-      "text": "1363 / 1363 BV remaining (100.0%), 0 BV fled."
+      "round": 6,
+      "text": "1255 / 1363 BV remaining (92.08%), 0 BV fled."
     },
     {
-      "round": 3,
+      "round": 6,
       "text": "1 / 1 units remaining (100.0%)."
     },
     {
-      "round": 3,
+      "round": 6,
+      "text": "Units: 0 light damage, 0 moderate damage, 1 heavy damage, 0 crippled, 0 destroyed, 0 fled, 0 crew ejected, 0 crew trapped, 0 crew killed"
+    },
+    {
+      "round": 6,
       "text": "Targeting Phase"
     },
     {
-      "round": 3,
+      "round": 6,
       "text": "-------------------"
     },
     {
-      "round": 3,
+      "round": 6,
       "text": "Movement Phase"
     },
     {
-      "round": 3,
+      "round": 6,
       "text": "-------------------"
     },
     {
-      "round": 3,
+      "round": 6,
       "text": "Offboard Attack Phase"
     },
     {
-      "round": 3,
+      "round": 6,
       "text": "-------------------"
     },
     {
-      "round": 3,
+      "round": 6,
       "text": "Ranged Attack Phase"
     },
     {
-      "round": 3,
+      "round": 6,
       "text": "-------------------"
     },
     {
-      "round": 3,
+      "round": 6,
       "text": "Weapons fire for Rifleman RFL-3N (Red Team)"
     },
     {
-      "round": 3,
-      "text": "Large Laser at Marauder MAD-3R (Blue Team); needs 6,rolls 4 :misses"
+      "round": 6,
+      "text": "Large Laser at Marauder MAD-3R (Blue Team); needs 7,rolls 8 :hits CT"
     },
     {
-      "round": 3,
-      "text": "AC/5 at Marauder MAD-3R (Blue Team); needs 6,rolls 8 :hits HD"
+      "round": 6,
+      "text": "Marauder MAD-3R (Blue Team) takes 8 damage to CT."
     },
     {
-      "round": 3,
-      "text": "Marauder MAD-3R (Blue Team) takes 5 damage to HD."
+      "round": 6,
+      "text": "22 Armor remaining."
     },
     {
-      "round": 3,
-      "text": "4 Armor remaining."
+      "round": 6,
+      "text": "AC/5 at Marauder MAD-3R (Blue Team); needs 8,rolls 7 :misses"
     },
     {
-      "round": 3,
-      "text": "Pilot of Marauder MAD-3R (Blue Team) \"Unnamed\" takes 1 damage (1 total hits)."
-    },
-    {
-      "round": 3,
-      "text": "Pilot of Marauder MAD-3R (Blue Team) \"Unnamed\" takes a pilot hit. Roll at end of phase to see if the pilot is conscious."
-    },
-    {
-      "round": 3,
-      "text": "AC/5 at Marauder MAD-3R (Blue Team); needs 6,rolls 7 :hits RL"
-    },
-    {
-      "round": 3,
-      "text": "Marauder MAD-3R (Blue Team) takes 5 damage to RL."
-    },
-    {
-      "round": 3,
-      "text": "13 Armor remaining."
-    },
-    {
-      "round": 3,
-      "text": "Medium Laser at Marauder MAD-3R (Blue Team); needs 8,rolls 6 :misses"
-    },
-    {
-      "round": 3,
-      "text": "Medium Laser at Marauder MAD-3R (Blue Team); needs 8,rolls 9 :hits LL"
-    },
-    {
-      "round": 3,
-      "text": "Marauder MAD-3R (Blue Team) takes 5 damage to LL."
-    },
-    {
-      "round": 3,
-      "text": "13 Armor remaining."
-    },
-    {
-      "round": 3,
+      "round": 6,
       "text": "Weapons fire for Marauder MAD-3R (Blue Team)"
     },
     {
-      "round": 3,
-      "text": "PPC at Rifleman RFL-3N (Red Team); needs 7,rolls 8 :hits RT"
+      "round": 6,
+      "text": "PPC at Rifleman RFL-3N (Red Team); needs 10,rolls 9 :misses"
     },
     {
-      "round": 3,
-      "text": "Rifleman RFL-3N (Red Team) takes 10 damage to RT."
+      "round": 6,
+      "text": "AC/5 at Rifleman RFL-3N (Red Team); needs 10,rolls 6 :misses"
     },
     {
-      "round": 3,
-      "text": "5 Armor remaining."
+      "round": 6,
+      "text": "Medium Laser at Rifleman RFL-3N (Red Team); needs 9,rolls 7 :misses"
     },
     {
-      "round": 3,
-      "text": "PPC at Rifleman RFL-3N (Red Team); needs 7,rolls 6 :misses"
+      "round": 6,
+      "text": "Medium Laser at Rifleman RFL-3N (Red Team); needs 9,rolls 5 :misses"
     },
     {
-      "round": 3,
-      "text": "AC/5 at Rifleman RFL-3N (Red Team); needs 7,rolls 8 :hits RT"
+      "round": 6,
+      "text": "Physical Attack Phase"
     },
     {
-      "round": 3,
-      "text": "Rifleman RFL-3N (Red Team) takes 5 damage to RT."
+      "round": 6,
+      "text": "-------------------"
     },
     {
-      "round": 3,
+      "round": 6,
+      "text": "Heat Phase"
+    },
+    {
+      "round": 6,
+      "text": "-------------------"
+    },
+    {
+      "round": 6,
+      "text": "Rifleman RFL-3N (Red Team) gains 11 heat, sinks 10 heat and is now at 2 heat."
+    },
+    {
+      "round": 6,
+      "text": "Marauder MAD-3R (Blue Team) gains 19 heat, sinks 16 heat and is now at 4 heat."
+    },
+    {
+      "round": 6,
+      "text": "Control Rolls"
+    },
+    {
+      "round": 6,
+      "text": "-------------------"
+    },
+    {
+      "round": 6,
+      "text": "End Phase"
+    },
+    {
+      "round": 6,
+      "text": "-------------------"
+    },
+    {
+      "round": 7,
+      "text": "Initiative Phase for Round #7"
+    },
+    {
+      "round": 7,
+      "text": "-------------------"
+    },
+    {
+      "round": 7,
+      "text": "Red Team rolls a 10[10+0] / 3[3+0]."
+    },
+    {
+      "round": 7,
+      "text": "Blue Team rolls a 10[10+0] / 9[9+0]."
+    },
+    {
+      "round": 7,
+      "text": "The turn order for movement is:"
+    },
+    {
+      "round": 7,
+      "text": "Red Team, Blue Team"
+    },
+    {
+      "round": 7,
+      "text": "Wind direction is from the Northeast. Wind strength is Calm. The weather is Clear. Visibility is Daylight."
+    },
+    {
+      "round": 7,
+      "text": "Fog level is None."
+    },
+    {
+      "round": 7,
+      "text": "Team 1:"
+    },
+    {
+      "round": 7,
+      "text": "0 / 0 BV remaining (0.0%), 0 BV fled."
+    },
+    {
+      "round": 7,
+      "text": "0 / 0 units remaining (0.0%)."
+    },
+    {
+      "round": 7,
+      "text": "Team 2:"
+    },
+    {
+      "round": 7,
+      "text": "925 / 1039 BV remaining (89.03%), 0 BV fled."
+    },
+    {
+      "round": 7,
+      "text": "1 / 1 units remaining (100.0%)."
+    },
+    {
+      "round": 7,
+      "text": "Units: 0 light damage, 0 moderate damage, 1 heavy damage, 0 crippled, 0 destroyed, 0 fled, 0 crew ejected, 0 crew trapped, 0 crew killed"
+    },
+    {
+      "round": 7,
+      "text": "Team 3:"
+    },
+    {
+      "round": 7,
+      "text": "1231 / 1363 BV remaining (90.32%), 0 BV fled."
+    },
+    {
+      "round": 7,
+      "text": "1 / 1 units remaining (100.0%)."
+    },
+    {
+      "round": 7,
+      "text": "Units: 0 light damage, 0 moderate damage, 1 heavy damage, 0 crippled, 0 destroyed, 0 fled, 0 crew ejected, 0 crew trapped, 0 crew killed"
+    },
+    {
+      "round": 7,
+      "text": "Red Team (Team 2):"
+    },
+    {
+      "round": 7,
+      "text": "925 / 1039 BV remaining (89.03%), 0 BV fled."
+    },
+    {
+      "round": 7,
+      "text": "1 / 1 units remaining (100.0%)."
+    },
+    {
+      "round": 7,
+      "text": "Units: 0 light damage, 0 moderate damage, 1 heavy damage, 0 crippled, 0 destroyed, 0 fled, 0 crew ejected, 0 crew trapped, 0 crew killed"
+    },
+    {
+      "round": 7,
+      "text": "Blue Team (Team 3):"
+    },
+    {
+      "round": 7,
+      "text": "1231 / 1363 BV remaining (90.32%), 0 BV fled."
+    },
+    {
+      "round": 7,
+      "text": "1 / 1 units remaining (100.0%)."
+    },
+    {
+      "round": 7,
+      "text": "Units: 0 light damage, 0 moderate damage, 1 heavy damage, 0 crippled, 0 destroyed, 0 fled, 0 crew ejected, 0 crew trapped, 0 crew killed"
+    },
+    {
+      "round": 7,
+      "text": "Targeting Phase"
+    },
+    {
+      "round": 7,
+      "text": "-------------------"
+    },
+    {
+      "round": 7,
+      "text": "Movement Phase"
+    },
+    {
+      "round": 7,
+      "text": "-------------------"
+    },
+    {
+      "round": 7,
+      "text": "Offboard Attack Phase"
+    },
+    {
+      "round": 7,
+      "text": "-------------------"
+    },
+    {
+      "round": 7,
+      "text": "Ranged Attack Phase"
+    },
+    {
+      "round": 7,
+      "text": "-------------------"
+    },
+    {
+      "round": 7,
+      "text": "Weapons fire for Rifleman RFL-3N (Red Team)"
+    },
+    {
+      "round": 7,
+      "text": "Large Laser at Marauder MAD-3R (Blue Team); needs 5,rolls 9 :hits LT"
+    },
+    {
+      "round": 7,
+      "text": "Marauder MAD-3R (Blue Team) takes 8 damage to LT."
+    },
+    {
+      "round": 7,
+      "text": "9 Armor remaining."
+    },
+    {
+      "round": 7,
+      "text": "AC/5 at Marauder MAD-3R (Blue Team); needs 6,rolls 5 :misses"
+    },
+    {
+      "round": 7,
+      "text": "AC/5 at Marauder MAD-3R (Blue Team); needs 6,rolls 8 :hits LL"
+    },
+    {
+      "round": 7,
+      "text": "Marauder MAD-3R (Blue Team) takes 5 damage to LL."
+    },
+    {
+      "round": 7,
+      "text": "13 Armor remaining."
+    },
+    {
+      "round": 7,
+      "text": "Medium Laser at Marauder MAD-3R (Blue Team); needs 5,rolls 6 :hits LT"
+    },
+    {
+      "round": 7,
+      "text": "Marauder MAD-3R (Blue Team) takes 5 damage to LT."
+    },
+    {
+      "round": 7,
+      "text": "4 Armor remaining."
+    },
+    {
+      "round": 7,
+      "text": "Medium Laser at Marauder MAD-3R (Blue Team); needs 5,rolls 9 :hits LL"
+    },
+    {
+      "round": 7,
+      "text": "Marauder MAD-3R (Blue Team) takes 5 damage to LL."
+    },
+    {
+      "round": 7,
+      "text": "8 Armor remaining."
+    },
+    {
+      "round": 7,
+      "text": "Weapons fire for Marauder MAD-3R (Blue Team)"
+    },
+    {
+      "round": 7,
+      "text": "PPC at Rifleman RFL-3N (Red Team); needs 6,rolls 6 :hits LT"
+    },
+    {
+      "round": 7,
+      "text": "Rifleman RFL-3N (Red Team) takes 10 damage to LT."
+    },
+    {
+      "round": 7,
       "text": "0 Armor remaining."
     },
     {
-      "round": 3,
-      "text": "Consciousness Rolls"
+      "round": 7,
+      "text": "AC/5 at Rifleman RFL-3N (Red Team); needs 6,rolls 3 :misses"
     },
     {
-      "round": 3,
-      "text": "Pilot of Marauder MAD-3R (Blue Team) \"Unnamed\" needs a 3 to stay conscious. Rolls 3 : successful!"
+      "round": 7,
+      "text": "Medium Laser at Rifleman RFL-3N (Red Team); needs 5,rolls 8 :hits LL"
+    },
+    {
+      "round": 7,
+      "text": "Rifleman RFL-3N (Red Team) takes 5 damage to LL."
+    },
+    {
+      "round": 7,
+      "text": "7 Armor remaining."
+    },
+    {
+      "round": 7,
+      "text": "Medium Laser at Rifleman RFL-3N (Red Team); needs 5,rolls 6 :hits LT"
+    },
+    {
+      "round": 7,
+      "text": "Rifleman RFL-3N (Red Team) takes 5 damage to LT."
+    },
+    {
+      "round": 7,
+      "text": "9 Internal Structure remaining."
+    },
+    {
+      "round": 7,
+      "text": "Critical hit on LT. Roll is 4; no effect."
+    },
+    {
+      "round": 7,
+      "text": "Piloting Rolls"
+    },
+    {
+      "round": 7,
+      "text": "Rifleman RFL-3N (Red Team) must make 1 piloting skill roll(s) (20+ damage)."
+    },
+    {
+      "round": 7,
+      "text": "The base target is 5."
+    },
+    {
+      "round": 7,
+      "text": "Roll #1 :needs 6, rolls 9 : succeeds."
+    },
+    {
+      "round": 7,
+      "text": "Marauder MAD-3R (Blue Team) must make 1 piloting skill roll(s) (20+ damage)."
+    },
+    {
+      "round": 7,
+      "text": "The base target is 5."
+    },
+    {
+      "round": 7,
+      "text": "Roll #1 :needs 6, rolls 8 : succeeds."
     }
   ]
 }

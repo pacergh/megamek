@@ -244,7 +244,7 @@ class ViewModelBuilderTest {
               fieldNames(root));
         assertEquals("state", root.get("type").asText());
         assertEquals(Set.of("id", "name", "width", "height"), fieldNames(root.get("boards").get(0)));
-        assertEquals(Set.of("id", "name", "team", "colour", "bot", "observer", "ghost"),
+        assertEquals(Set.of("id", "name", "team", "colour", "bot", "observer", "ghost", "done"),
               fieldNames(root.get("players").get(0)));
         assertEquals(Set.of("id", "name", "chassis", "model", "unitType", "ownerId", "owner", "pos", "boardId",
                     "facing", "secondaryFacing", "elevation", "tonnage", "move", "armorRemaining", "armorMax",

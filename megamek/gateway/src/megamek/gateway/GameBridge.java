@@ -201,7 +201,7 @@ public final class GameBridge implements AutoCloseable {
         try {
             String gameId = source.gameId(game);
             ViewModel.Boards boards = rebuildBoards ? ViewModelBuilder.buildBoards(game, 0, gameId) : null;
-            ViewModel.State state = ViewModelBuilder.build(game, 0, 0, gameId);
+            ViewModel.State state = ViewModelBuilder.build(game, 0, 0, gameId, source.isServerGame());
             return new Snapshot(state, boards, buildStamp.incrementAndGet());
         } catch (RuntimeException e) {
             if (rebuildBoards) {

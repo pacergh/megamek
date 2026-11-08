@@ -11,10 +11,14 @@ import { BoardCanvas } from "./boardCanvas";
 import { playerColour } from "./colours";
 import { h, replace } from "./dom";
 import { LogPanel } from "./gameLog";
-import { hexLabel } from "./hex";
+import { hexCenter, hexLabel } from "./hex";
 import { Connection, resolveSocketUrl, type ConnectionStatus } from "./net";
 import { Playback, stepFromQuery } from "./playback";
 import { PlayersPanel } from "./playersPanel";
+import { PlayController } from "./play/controller";
+import { TURN_PHASES } from "./play/orders";
+import { OverlayLayer } from "./play/overlayLayer";
+import { Requests } from "./play/requests";
 import { SeatPanel, type Seat } from "./seatPanel";
 import type { BoardFrame, BoardView, StateFrame } from "./protocol";
 import { describeTerrain } from "./terrain";
@@ -97,6 +101,7 @@ let latest: StateFrame | null = null;
 
 const board = new BoardCanvas(canvas, {
   hover(hex) {
+    play.hover(hex);
     const data = hex ? board.hexData(hex.x, hex.y) : undefined;
     const here = hex ? units.unitsInHex(hex.x, hex.y).map((u) => u.name) : [];
     info.textContent =
@@ -106,18 +111,30 @@ const board = new BoardCanvas(canvas, {
   },
   click(hex, at) {
     const unit = units.unitAt(at, performance.now()) ?? (hex ? units.unitsInHex(hex.x, hex.y)[0] : undefined);
+    const here = hex ? units.unitsInHex(hex.x, hex.y) : [];
+    if (play.click(hex, unit && !here.includes(unit) ? [unit, ...here] : here)) return;
     select(unit ? unit.id : null);
   },
 });
+const overlay = new OverlayLayer(() => board.requestDraw());
+board.addLayer(overlay);
 const attacks = new AttackLayer(() => board.requestDraw());
 board.addLayer(attacks);
 const units = new UnitLayer(() => board.requestDraw());
 board.addLayer(units);
 
+let sendRequest: (request: import("./protocol").ClientRequest) => boolean = () => false;
+const requests = new Requests((r) => sendRequest(r));
+const play = new PlayController({
+  requests,
+  overlay,
+  select,
+  toast: (text) => showToast(text),
+});
 const unitPanel = new UnitPanel(select);
 const playersPanel = new PlayersPanel();
 const logPanel = new LogPanel();
-side.append(playersPanel.section, unitPanel.detailSection, unitPanel.listSection, logPanel.section);
+side.append(play.section, playersPanel.section, unitPanel.detailSection, unitPanel.listSection, logPanel.section);
 
 function select(id: number | null): void {
   unitPanel.select(id);
@@ -136,17 +153,24 @@ function render(state: StateFrame): void {
   latest = state;
   phase.v.textContent = state.phase.replace(/_/g, " ");
   round.v.textContent = String(state.round);
-  const acting = state.players.find((p) => p.id === state.activePlayerId);
+  // The engine leaves the last turn set through report phases; only show who acts while a turn phase runs.
+  const turnPhase = TURN_PHASES.has(state.phase);
+  const actingId = turnPhase ? state.activePlayerId : undefined;
+  const acting = state.players.find((p) => p.id === actingId);
   active.v.replaceChildren(
     ...(acting
       ? [h("span", { class: "swatch", style: `background:${playerColour(state.players, acting.id)}` }), acting.name]
-      : [state.activePlayer ?? "–"]),
+      : [turnPhase ? (state.activePlayer ?? "–") : "–"]),
   );
   const mySeat = seatPanel.current;
-  const myTurn = mySeat !== null && state.activePlayerId === mySeat.playerId;
-  turnBadge.hidden = !myTurn;
+  play.update(state);
+  const myTurn = mySeat !== null && ["movement", "firing", "physical", "deployment", "pass"].includes(play.mode);
+  const needsDone = mySeat !== null && play.mode === "acknowledge";
+  turnBadge.hidden = !(myTurn || needsDone);
+  turnBadge.textContent = myTurn ? "Your turn" : "Press Done";
   document.title = `${myTurn ? "▶ " : ""}${state.phase.replace(/_/g, " ")} · R${state.round} — MegaMek ${mySeat ? mySeat.playerName : "Spectator"}`;
   seatPanel.update(state);
+  brand.textContent = mySeat ? `MegaMek · ${mySeat.playerName}` : "MegaMek Spectator";
 
   const boards = boardsFor(state);
   const shown = boards.find((b) => b.id === shownBoardId) ?? boards[0];
@@ -165,7 +189,7 @@ function render(state: StateFrame): void {
 
   attacks.update(state.gameId, state.attacks, state.units, shownBoardId, performance.now());
   units.tweenMs = tweenFor(playback.effectiveStep);
-  units.update(state.units, state.players, shownBoardId, state.activePlayerId, performance.now());
+  units.update(state.units, state.players, shownBoardId, actingId, performance.now());
   unitPanel.update(state);
   playersPanel.update(state);
   logPanel.update(state);
@@ -173,6 +197,20 @@ function render(state: StateFrame): void {
   board.setHighlight(selected?.pos ?? null);
   framesShown++;
   updateQueue();
+
+// ?debug: a handle for scripted UI checks (hex -> page coordinates, current state and orders).
+if (params.has("debug")) {
+  (window as unknown as Record<string, unknown>).mmDebug = {
+    hexToPage(x: number, y: number) {
+      const c = hexCenter(x, y);
+      const p = board.toScreen(c);
+      const r = canvas.getBoundingClientRect();
+      return { x: r.left + p.x, y: r.top + p.y };
+    },
+    state: () => latest,
+    orders: () => play.mode,
+  };
+}
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -289,7 +327,10 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "+" || e.key === "=") board.zoomBy(1.25);
   else if (e.key === "-") board.zoomBy(0.8);
   else if (e.key === "0") board.fit();
-  else if (e.key === "Escape") select(null);
+  else if (e.key === "Escape") {
+    if (!play.cancel()) select(null);
+  } else if (e.key === "r" || e.key === "R") play.rotate(e.shiftKey ? -1 : 1);
+  else if (e.key === "Enter") play.confirm();
   else if (e.key === " ") {
     e.preventDefault();
     playback.setPaused(!playback.paused);
@@ -317,12 +358,13 @@ function setConnection(status: ConnectionStatus, label: string, title = ""): voi
 // ---------------------------------------------------------------------------------------------------------------
 
 let serverInfo = "";
-let send: (request: import("./protocol").ClientRequest) => void = () => {};
-const seatPanel = new SeatPanel((r) => send(r), onSeatChanged);
+const seatPanel = new SeatPanel((r) => void sendRequest(r), onSeatChanged);
 header.querySelector(".seat-slot")!.replaceWith(seatPanel.el);
 
 /** The connection switched feeds (spectator <-> seat): start over from the new feed's board and state. */
 function onSeatChanged(seat: Seat | null): void {
+  requests.cancelAll("seat changed");
+  play.setSeat(seat?.playerId ?? null);
   boardFrames.clear();
   playback.clear();
   latest = null;
@@ -345,6 +387,7 @@ if (params.has("demo")) {
     url,
     {
       status(s, detail) {
+        if (s !== "open") requests.cancelAll("connection lost");
         if (s === "open") setConnection(s, "live", `${url}${serverInfo ? `\n${serverInfo}` : ""}`);
         else if (s === "connecting") setConnection(s, "connecting…", url);
         else setConnection(s, "offline", detail);
@@ -377,8 +420,12 @@ if (params.has("demo")) {
       },
       error(f) {
         console.warn(`gateway error ${f.code}: ${f.message}`);
-        seatPanel.onError(f.code);
+        const retry = seatPanel.onError(f.code);
+        if (retry) connection.send(retry);
         showToast(`Gateway: ${f.message} (${f.code})`);
+      },
+      reply(f) {
+        requests.receive(f);
       },
       latency(ms) {
         setConnection("open", `live · ${Math.round(ms)} ms`, `${url}\n${serverInfo}`);
@@ -386,8 +433,22 @@ if (params.has("demo")) {
     },
     import.meta.env.DEV,
   );
-  send = (r) => connection.send(r);
+  sendRequest = (r) => connection.send(r);
   resyncBtn.addEventListener("click", () => connection.resync());
   connection.start();
 }
 updateQueue();
+
+// ?debug: a handle for scripted UI checks (hex -> page coordinates, current state and orders).
+if (params.has("debug")) {
+  (window as unknown as Record<string, unknown>).mmDebug = {
+    hexToPage(x: number, y: number) {
+      const c = hexCenter(x, y);
+      const p = board.toScreen(c);
+      const r = canvas.getBoundingClientRect();
+      return { x: r.left + p.x, y: r.top + p.y };
+    },
+    state: () => latest,
+    orders: () => play.mode,
+  };
+}

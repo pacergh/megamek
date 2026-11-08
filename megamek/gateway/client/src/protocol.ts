@@ -7,7 +7,7 @@
 // Coordinates are MegaMek-native and 0-based (the Java client shows x=3,y=11 as hex "0412").
 
 /** Protocol identifier the gateway sends in its hello frame (Frames.PROTOCOL). */
-export const PROTOCOL = "mm-spectator/0.4";
+export const PROTOCOL = "mm-spectator/0.5";
 
 /** The `state` schema version this client was written against (ViewModelBuilder.SCHEMA_VERSION). */
 export const SCHEMA_VERSION = 2;
@@ -68,6 +68,8 @@ export interface PlayerView {
   observer: boolean;
   /** Nobody is connected for this player: the seat can be taken (by a browser `join`, or a Java client). */
   ghost: boolean;
+  /** The player has finished the current phase (MegaMek's Done / ready flag). */
+  done: boolean;
 }
 
 export interface BoardView {
@@ -236,7 +238,9 @@ export type ServerFrame =
   | AckFrame
   | MoveEnvelopeFrame
   | MovePlanFrame
-  | AttackPlanFrame;
+  | AttackPlanFrame
+  | PhysicalPlanFrame
+  | DeployEnvelopeFrame;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Commands (protocol 0.4, Commands.java). Queries ask the engine's client-side code about the seat's game; commands
@@ -257,6 +261,8 @@ export interface MoveOptionsRequest {
   requestId?: string;
   unitId: number;
   gear?: Gear;
+  deployAt?: Position;
+  deployFacing?: number;
 }
 export interface PlanMoveRequest {
   type: "planMove";
@@ -265,6 +271,8 @@ export interface PlanMoveRequest {
   to?: Position;
   facing?: number;
   gear?: Gear;
+  deployAt?: Position;
+  deployFacing?: number;
 }
 export interface MoveRequest {
   type: "move";
@@ -274,6 +282,9 @@ export interface MoveRequest {
   to?: Position;
   facing?: number;
   gear?: Gear;
+  /** Walk-on deployment: the hex an undeployed unit enters on (the path starts with a DEPLOY step). */
+  deployAt?: Position;
+  deployFacing?: number;
 }
 export interface PlanAttackRequest {
   type: "planAttack";
@@ -291,6 +302,32 @@ export interface FireRequest {
   /** Torso/turret facing to fire from. */
   twist?: number;
 }
+export interface PlanPhysicalRequest {
+  type: "planPhysical";
+  requestId?: string;
+  unitId: number;
+  targetId: number;
+}
+/** punch-left, punch-right, punch-both, kick-left, kick-right, push. To declare none, send fire with no weapons. */
+export type PhysicalAttack = "punch-left" | "punch-right" | "punch-both" | "kick-left" | "kick-right" | "push";
+export interface PhysicalRequest {
+  type: "physical";
+  requestId?: string;
+  unitId: number;
+  targetId: number;
+  attack: PhysicalAttack | string;
+}
+/** Ends the unit's turn without orders (an empty move / declaration), whatever the turn phase. */
+export interface PassRequest {
+  type: "pass";
+  requestId?: string;
+  unitId: number;
+}
+export interface DeployOptionsRequest {
+  type: "deployOptions";
+  requestId?: string;
+  unitId: number;
+}
 export interface DeployRequest {
   type: "deploy";
   requestId?: string;
@@ -306,6 +343,10 @@ export type CommandRequest =
   | MoveRequest
   | PlanAttackRequest
   | FireRequest
+  | PlanPhysicalRequest
+  | PhysicalRequest
+  | PassRequest
+  | DeployOptionsRequest
   | DeployRequest;
 
 /** Reply to a command: sent = handed to the engine (whether the engine accepted it shows in the next states). */
@@ -359,6 +400,29 @@ export interface PlannedStep {
   mpUsed: number;
   moveType: string;
   legal: boolean;
+}
+
+export interface PhysicalPlanFrame {
+  type: "physicalPlan";
+  requestId: string | null;
+  unitId: number;
+  targetId: number;
+  options: PhysicalOption[];
+}
+
+export interface PhysicalOption {
+  attack: string;
+  toHit: number | null;
+  toHitText: string;
+  reason: string;
+  damage: number;
+}
+
+export interface DeployEnvelopeFrame {
+  type: "deployEnvelope";
+  requestId: string | null;
+  unitId: number;
+  hexes: Position[];
 }
 
 export interface AttackPlanFrame {
@@ -440,6 +504,7 @@ export const RECORDS = {
     bot: "boolean",
     observer: "boolean",
     ghost: "boolean",
+    done: "boolean",
   } satisfies Descriptor<PlayerView>,
   BoardView: {
     id: "number",
@@ -537,7 +602,14 @@ export const FRAMES = {
 /** Commands.java records: requests (browser -> gateway) and replies. Checked by the contract test like RECORDS. */
 export const COMMAND_RECORDS = {
   Done: { type: "string", requestId: "string?", done: "boolean?" } satisfies Descriptor<DoneRequest>,
-  MoveOptions: { type: "string", requestId: "string?", unitId: "number", gear: "string?" } satisfies Descriptor<MoveOptionsRequest>,
+  MoveOptions: {
+    type: "string",
+    requestId: "string?",
+    unitId: "number",
+    gear: "string?",
+    deployAt: "Position?",
+    deployFacing: "number?",
+  } satisfies Descriptor<MoveOptionsRequest>,
   PlanMove: {
     type: "string",
     requestId: "string?",
@@ -545,6 +617,8 @@ export const COMMAND_RECORDS = {
     to: "Position?",
     facing: "number?",
     gear: "string?",
+    deployAt: "Position?",
+    deployFacing: "number?",
   } satisfies Descriptor<PlanMoveRequest>,
   Move: {
     type: "string",
@@ -553,6 +627,8 @@ export const COMMAND_RECORDS = {
     to: "Position?",
     facing: "number?",
     gear: "string?",
+    deployAt: "Position?",
+    deployFacing: "number?",
   } satisfies Descriptor<MoveRequest>,
   PlanAttack: { type: "string", requestId: "string?", unitId: "number", targetId: "number" } satisfies Descriptor<PlanAttackRequest>,
   Fire: {
@@ -563,6 +639,16 @@ export const COMMAND_RECORDS = {
     weaponIds: "number[]?",
     twist: "number?",
   } satisfies Descriptor<FireRequest>,
+  PlanPhysical: { type: "string", requestId: "string?", unitId: "number", targetId: "number" } satisfies Descriptor<PlanPhysicalRequest>,
+  Physical: {
+    type: "string",
+    requestId: "string?",
+    unitId: "number",
+    targetId: "number",
+    attack: "string?",
+  } satisfies Descriptor<PhysicalRequest>,
+  Pass: { type: "string", requestId: "string?", unitId: "number" } satisfies Descriptor<PassRequest>,
+  DeployOptions: { type: "string", requestId: "string?", unitId: "number" } satisfies Descriptor<DeployOptionsRequest>,
   Deploy: { type: "string", requestId: "string?", unitId: "number", at: "Position", facing: "number" } satisfies Descriptor<DeployRequest>,
   Ack: {
     type: "string",
@@ -610,6 +696,21 @@ export const COMMAND_RECORDS = {
     range: "number",
     weapons: "WeaponOption[]",
   } satisfies Descriptor<AttackPlanFrame>,
+  PhysicalPlan: {
+    type: "string",
+    requestId: "string|null",
+    unitId: "number",
+    targetId: "number",
+    options: "PhysicalOption[]",
+  } satisfies Descriptor<PhysicalPlanFrame>,
+  PhysicalOption: {
+    attack: "string",
+    toHit: "number|null",
+    toHitText: "string",
+    reason: "string",
+    damage: "number",
+  } satisfies Descriptor<PhysicalOption>,
+  DeployEnvelope: { type: "string", requestId: "string|null", unitId: "number", hexes: "Position[]" } satisfies Descriptor<DeployEnvelopeFrame>,
   WeaponOption: {
     weaponId: "number",
     name: "string",

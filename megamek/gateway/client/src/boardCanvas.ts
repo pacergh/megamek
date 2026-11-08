@@ -132,6 +132,11 @@ export class BoardCanvas {
     if (!this.frame) this.frame = requestAnimationFrame((now) => this.draw(now));
   }
 
+  /** Board pixels -> canvas CSS pixels (inverse of toBoard). */
+  toScreen(board: Point): Point {
+    return { x: board.x * this.scale + this.tx, y: board.y * this.scale + this.ty };
+  }
+
   toBoard(screen: Point): Point {
     return { x: (screen.x - this.tx) / this.scale, y: (screen.y - this.ty) / this.scale };
   }

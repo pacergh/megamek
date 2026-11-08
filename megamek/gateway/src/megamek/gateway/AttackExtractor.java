@@ -54,7 +54,9 @@ import megamek.gateway.ViewModel.AttackView;
  * transfers to L" moves damage on to the next location). Physical attacks
  * use 4005 (announce), 4010 / 4055 / ... (attack) and 4025 "needs N, rolls R".</p>
  *
- * <p>In a double-blind player view the reports are the filtered copies the server sent that player, so obscured
+ * <p>In a player's view the reports are the copies the server sent that player. {@code Report.subject} is transient, so
+ * those copies carry no subject (the caller passes -1): unit ids then come only from the {@code data-entity-id}
+ * markup, and an attack whose attacker is obscured (double-blind) cannot be placed and is left out. Other obscured
  * values simply stay null.</p>
  */
 final class AttackExtractor {
@@ -92,7 +94,7 @@ final class AttackExtractor {
 
     private AttackExtractor() {}
 
-    /** One report of a round: its message id, subject and rendered HTML ({@code Report.text()}). */
+    /** One report of a round: its message id, subject (-1 when unknown) and rendered HTML ({@code Report.text()}). */
     record Line(int messageId, int subject, String html) {}
 
     static List<AttackView> extract(int round, List<Line> lines) {
@@ -106,12 +108,15 @@ final class AttackExtractor {
                 current = finish(current, attacks);
             } else if (WEAPON_ANNOUNCE.contains(id) || (id == PHYSICAL_ANNOUNCE)) {
                 current = finish(current, attacks);
-                attacker = line.subject();
+                // "Weapons fire for <unit>": the unit's id is in its name's markup (and in the subject, server-side).
+                Integer named = firstEntityId(line.html());
+                attacker = (named != null) ? named : line.subject();
                 kind = (id == PHYSICAL_ANNOUNCE) ? "physical" : "weapon";
             } else if (WEAPON_ATTACK.contains(id) || PHYSICAL_ATTACK.contains(id)) {
                 current = finish(current, attacks);
-                int by = (line.subject() >= 0) ? line.subject() : attacker;
+                int by = (attacker >= 0) ? attacker : line.subject();
                 if (by < 0) {
+                    // The attacker is hidden from this viewer: nothing to draw a line from.
                     continue;
                 }
                 current = new Builder(round, attacks.size(), PHYSICAL_ATTACK.contains(id) ? "physical" : kind, by);
@@ -169,8 +174,13 @@ final class AttackExtractor {
             } else if (hitFor.find()) {
                 attack.damage += Integer.parseInt(hitFor.group(1));
             }
-            if ((attack.targetId == null) && (line.subject() >= 0)) {
-                attack.targetId = line.subject();
+            if (attack.targetId == null) {
+                Integer named = firstEntityId(html);
+                if (named != null) {
+                    attack.targetId = named;
+                } else if (line.subject() >= 0) {
+                    attack.targetId = line.subject();
+                }
             }
             if (attack.hit == null) {
                 attack.hit = true;
@@ -191,6 +201,11 @@ final class AttackExtractor {
             into.add(attack.build());
         }
         return null;
+    }
+
+    private static Integer firstEntityId(String html) {
+        Matcher m = ENTITY_ID.matcher(html);
+        return m.find() ? Integer.parseInt(m.group(1)) : null;
     }
 
     private static Integer firstNumber(String text) {

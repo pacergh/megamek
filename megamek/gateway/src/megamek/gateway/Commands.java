@@ -39,13 +39,16 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import megamek.gateway.ViewModel.Position;
 
 /**
- * The typed command contract between a seated browser and the gateway (protocol 0.4). Requests are deserialized
+ * The typed command contract between a seated browser and the gateway (protocol 0.4, physical attacks and
+ * deployment options 0.5). Requests are deserialized
  * strictly into these records (unknown fields are an error); replies are serialized from them. Like
  * {@link ViewModel}, these records are the wire contract and the client's contract test parses this file.
  *
- * <p>Two kinds of request: <b>queries</b> ({@code moveOptions}, {@code planMove}, {@code planAttack}) ask the
+ * <p>Two kinds of request: <b>queries</b> ({@code moveOptions}, {@code planMove}, {@code planAttack},
+ * {@code planPhysical}, {@code deployOptions}) ask the
  * engine's own client-side code (path finder, to-hit calculation) about the seat's game and get a reply; <b>commands</b>
- * ({@code done}, {@code move}, {@code fire}, {@code deploy}) become the ordinary packets a Java client sends, and the
+ * ({@code done}, {@code move}, {@code fire}, {@code physical}, {@code deploy}) become the ordinary packets a Java
+ * client sends, and the
  * server validates them exactly as it validates a Java client's. Every command is answered with an {@link Ack} saying
  * whether it was handed to the engine; whether the engine <i>accepted</i> it shows in the next state frames (an
  * illegal move is clipped or refused by the server, which then re-sends the turn).</p>
@@ -65,17 +68,28 @@ public final class Commands {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Done(String type, String requestId, Boolean done) {}
 
-    /** The movement envelope: every hex the unit can legally end in this turn, in this gear. */
+    /**
+     * The movement envelope: every hex the unit can legally end in this turn, in this gear. For a unit that walks on
+     * this turn, {@code deployAt}/{@code deployFacing} is where it enters (see {@link Move}).
+     */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record MoveOptions(String type, String requestId, int unitId, String gear) {}
+    public record MoveOptions(String type, String requestId, int unitId, String gear, Position deployAt,
+          Integer deployFacing) {}
 
     /** A path to {@code to} (null = stay), ending facing {@code facing} (null = as the path ends). */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record PlanMove(String type, String requestId, int unitId, Position to, Integer facing, String gear) {}
+    public record PlanMove(String type, String requestId, int unitId, Position to, Integer facing, String gear,
+          Position deployAt, Integer deployFacing) {}
 
-    /** Moves the unit along the path {@code planMove} would plan with the same arguments; {@code to} null = stand still. */
+    /**
+     * Moves the unit along the path {@code planMove} would plan with the same arguments; {@code to} null = stand still.
+     * Walk-on deployment (an undeployed unit entering in the movement phase): {@code deployAt} is the deployment hex
+     * and {@code deployFacing} the facing it enters with; the path then starts with the engine's DEPLOY step, as the
+     * Java client's movement display builds it.
+     */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Move(String type, String requestId, int unitId, Position to, Integer facing, String gear) {}
+    public record Move(String type, String requestId, int unitId, Position to, Integer facing, String gear,
+          Position deployAt, Integer deployFacing) {}
 
     /** To-hit numbers for every weapon of the unit against a target unit. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -88,6 +102,29 @@ public final class Commands {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Fire(String type, String requestId, int unitId, Integer targetId, List<Integer> weaponIds,
           Integer twist) {}
+
+    /** Physical attack options (punches, kicks, push) of the unit against an adjacent target unit. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record PlanPhysical(String type, String requestId, int unitId, int targetId) {}
+
+    /**
+     * Declares one physical attack: {@code attack} is one of the options {@code planPhysical} lists
+     * ({@code punch-left}, {@code punch-right}, {@code punch-both}, {@code kick-left}, {@code kick-right}, {@code push}).
+     * To declare none, send {@code fire} with no weapons.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Physical(String type, String requestId, int unitId, int targetId, String attack) {}
+
+    /**
+     * Ends the unit's turn without orders, as the Java client's Done button does with nothing selected: an empty path
+     * in movement, an empty declaration in the attack phases, an empty pre-phase declaration before movement/firing.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Pass(String type, String requestId, int unitId) {}
+
+    /** The hexes the unit may deploy to. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record DeployOptions(String type, String requestId, int unitId) {}
 
     /** Deploys the unit at {@code at} with {@code facing}. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -118,6 +155,16 @@ public final class Commands {
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record AttackPlan(String type, String requestId, int unitId, int targetId, int range,
           List<WeaponOption> weapons) {}
+
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record PhysicalPlan(String type, String requestId, int unitId, int targetId, List<PhysicalOption> options) {}
+
+    /** One physical attack: the engine's to-hit number (null when impossible/automatic) and damage if it hits. */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record PhysicalOption(String attack, Integer toHit, String toHitText, String reason, int damage) {}
+
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record DeployEnvelope(String type, String requestId, int unitId, List<Position> hexes) {}
 
     /**
      * One weapon against the planned target: the engine's to-hit number (null when the shot is impossible or

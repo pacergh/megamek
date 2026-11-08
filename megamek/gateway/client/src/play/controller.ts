@@ -1,0 +1,703 @@
+// MegaMek web client - giving orders as a seated player: the Orders panel and the board interaction behind it.
+// GPLv3, part of MegaMek.
+//
+//   movement   select a unit -> envelope (engine path finder) -> hover/click a hex -> planned path (engine) ->
+//              rotate the final facing -> Move; or Stand still. Undeployed units first pick a deployment hex
+//              (walk-on: the path starts with the engine's DEPLOY step).
+//   firing     select a unit -> click an enemy -> per-weapon to-hit (engine) -> tick weapons -> Fire; or No attack.
+//   physical   select a unit -> click an adjacent enemy -> punch/kick/push options (engine) -> Attack; or No attack.
+//   deployment select an undeployed unit -> pick a legal hex -> rotate -> Deploy.
+//   other turn phases: Pass. Report phases: Done.
+//
+// Orders go to the server through the gateway; the server validates them. If the server does not accept an order
+// (still our turn, unit not done a few seconds later), the panel says so.
+import { playerColour } from "../colours";
+import { h, replace } from "../dom";
+import { hexLabel } from "../hex";
+import type {
+  AttackPlanFrame,
+  CommandRequest,
+  DeployEnvelopeFrame,
+  Gear,
+  MoveEnvelopeFrame,
+  MovePlanFrame,
+  PhysicalPlanFrame,
+  Position,
+  StateFrame,
+  UnitView,
+} from "../protocol";
+import { FACING_NAMES } from "../units";
+import { facingTowards, ordersFor, rotate, type OrderMode, type Orders } from "./orders";
+import type { OverlayLayer } from "./overlayLayer";
+import { Latest, RequestError, type ReplyFrame, type Requests } from "./requests";
+
+const REJECTION_CHECK_MS = 4000;
+
+export interface ControllerHost {
+  requests: Requests;
+  overlay: OverlayLayer;
+  /** Selects a unit in the rest of the UI (detail panel, token ring). */
+  select(id: number | null): void;
+  toast(text: string): void;
+}
+
+interface Pending {
+  unitId: number;
+  phase: string;
+  round: number;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+export class PlayController {
+  readonly section: HTMLElement;
+  private readonly body = h("div", { class: "orders-body" });
+  private readonly headline = h("div", { class: "orders-headline" });
+  private state: StateFrame | null = null;
+  private playerId: number | null = null;
+  private orders: Orders = { mode: "spectating", headline: "", actors: [] };
+  private turnKey = "";
+  private actor: number | null = null;
+  private gear: Gear = "walk";
+  private envelope: MoveEnvelopeFrame | null = null;
+  private deployAt: Position | null = null;
+  private deployFacing = 0;
+  private destination: Position | null = null;
+  private facing: number | null = null;
+  private plan: MovePlanFrame | null = null;
+  private attackPlan: AttackPlanFrame | null = null;
+  private physicalPlan: PhysicalPlanFrame | null = null;
+  private chosenWeapons = new Set<number>();
+  private chosenPhysical: string | null = null;
+  private busy = false;
+  private pending: Pending | null = null;
+  private readonly hoverPlans = new Latest();
+
+  constructor(private readonly host: ControllerHost) {
+    this.section = h("section", { class: "panel orders", hidden: true }, h("h2", {}, "Orders"), this.headline, this.body);
+  }
+
+  get mode(): OrderMode {
+    return this.orders.mode;
+  }
+
+  /** The seat changed (joined, left, resumed). */
+  setSeat(playerId: number | null): void {
+    this.playerId = playerId;
+    this.turnKey = "";
+    this.reset();
+    this.section.hidden = playerId === null;
+    if (this.state) this.update(this.state);
+  }
+
+  update(state: StateFrame): void {
+    this.state = state;
+    this.orders = ordersFor(state, this.playerId);
+    const key = `${state.gameId}|${state.round}|${state.phase}|${state.activePlayerId ?? ""}|${this.orders.mode}`;
+    if (key !== this.turnKey) {
+      this.turnKey = key;
+      this.reset();
+      // One unit to give orders to: select it straight away.
+      if (this.orders.actors.length === 1) void this.selectActor(this.orders.actors[0]!);
+    } else if (this.actor !== null && !this.orders.actors.includes(this.actor)) {
+      // The unit finished its turn (or the server took it away): start over.
+      this.reset();
+    }
+    this.checkPending(state);
+    this.render();
+  }
+
+  private reset(): void {
+    this.actor = null;
+    this.gear = "walk";
+    this.envelope = null;
+    this.deployAt = null;
+    this.destination = null;
+    this.facing = null;
+    this.plan = null;
+    this.attackPlan = null;
+    this.physicalPlan = null;
+    this.chosenWeapons.clear();
+    this.chosenPhysical = null;
+    this.hoverPlans.reset();
+    this.host.overlay.clear();
+  }
+
+  private unit(id: number | null): UnitView | undefined {
+    return id === null ? undefined : this.state?.units.find((u) => u.id === id);
+  }
+
+  private request<T extends ReplyFrame>(request: CommandRequest): Promise<T | null> {
+    return this.host.requests.request<T>(request).catch((e: unknown) => {
+      this.host.toast(e instanceof RequestError ? `Order failed: ${e.message}` : String(e));
+      return null;
+    });
+  }
+
+  // -------------------------------------------------------------------------------------------------------------
+  // Board input
+  // -------------------------------------------------------------------------------------------------------------
+
+  /** A click on the board; returns true when the orders UI used it. */
+  click(hex: Position | null, unitsThere: readonly UnitView[]): boolean {
+    const mode = this.orders.mode;
+    if (!["movement", "firing", "physical", "deployment", "pass"].includes(mode) || !hex) return false;
+    const mineThere = unitsThere.find((u) => this.orders.actors.includes(u.id));
+    const enemyThere = unitsThere.find((u) => u.ownerId !== this.playerId && !u.destroyed && !u.removed);
+    if (mineThere && mineThere.id !== this.actor && !(mode === "movement" && this.actor !== null && this.envelope)) {
+      void this.selectActor(mineThere.id);
+      return true;
+    }
+    if (this.actor === null) return false;
+    if (mode === "movement") return this.movementClick(hex, mineThere);
+    if (mode === "deployment") return this.deploymentClick(hex);
+    if ((mode === "firing" || mode === "physical") && enemyThere) {
+      void this.target(enemyThere);
+      return true;
+    }
+    return false;
+  }
+
+  hover(hex: Position | null): void {
+    if (this.orders.mode !== "movement" || this.actor === null || this.destination !== null || !hex) return;
+    if (this.unit(this.actor)?.pos === null && !this.deployAt) return;
+    const reachable = this.host.overlay.envelopeAt(hex.x, hex.y);
+    if (!reachable) {
+      if (this.plan) {
+        this.plan = null;
+        this.host.overlay.setPlan(null);
+      }
+      return;
+    }
+    if (this.plan?.end?.x === hex.x && this.plan.end.y === hex.y) return;
+    void this.planTo(hex, null, true);
+  }
+
+  /** R / Shift+R: turn the planned final facing (or the deployment facing). */
+  rotate(by: number): void {
+    if (this.orders.mode === "movement" && this.destination) {
+      const base = this.facing ?? this.plan?.facing ?? 0;
+      this.facing = rotate(base, by);
+      void this.planTo(this.destination, this.facing, false);
+    } else if (this.deployAt) {
+      this.deployFacing = rotate(this.deployFacing, by);
+      if (this.orders.mode === "movement") void this.loadEnvelope();
+      this.render();
+    }
+  }
+
+  /** Enter: carry out the planned order. */
+  confirm(): void {
+    if (this.orders.mode === "movement" && this.plan?.legal) void this.move();
+    else if (this.orders.mode === "firing" && this.attackPlan && this.chosenWeapons.size) void this.fire();
+    else if (this.orders.mode === "physical" && this.physicalPlan && this.chosenPhysical) void this.physical();
+    else if (this.orders.mode === "deployment" && this.deployAt) void this.deploy();
+    else if (this.orders.mode === "acknowledge") void this.done();
+  }
+
+  /** Esc: drop the current plan (keep the unit selected). */
+  cancel(): boolean {
+    if (this.destination || this.attackPlan || this.physicalPlan || this.deployAt) {
+      const actor = this.actor;
+      this.reset();
+      if (actor !== null) void this.selectActor(actor);
+      return true;
+    }
+    return false;
+  }
+
+  // -------------------------------------------------------------------------------------------------------------
+  // Queries
+  // -------------------------------------------------------------------------------------------------------------
+
+  private async selectActor(id: number): Promise<void> {
+    this.reset();
+    this.actor = id;
+    this.host.select(id);
+    const unit = this.unit(id);
+    const mode = this.orders.mode;
+    if (!unit) return;
+    if (mode === "deployment" || (mode === "movement" && !unit.deployed)) {
+      const env = await this.request<DeployEnvelopeFrame>({ type: "deployOptions", unitId: id });
+      if (env && env.type === "deployEnvelope" && this.actor === id) this.host.overlay.setDeployHexes(env.hexes);
+    } else if (mode === "movement") {
+      await this.loadEnvelope();
+    }
+    this.render();
+  }
+
+  private async loadEnvelope(): Promise<void> {
+    const id = this.actor;
+    if (id === null) return;
+    const request: CommandRequest = this.deployAt
+      ? { type: "moveOptions", unitId: id, gear: this.gear, deployAt: this.deployAt, deployFacing: this.deployFacing }
+      : { type: "moveOptions", unitId: id, gear: this.gear };
+    const env = await this.request<MoveEnvelopeFrame | ReplyFrame>(request);
+    if (!env || this.actor !== id) return;
+    if (env.type === "ack") {
+      this.host.toast(`No movement envelope: ${env.message ?? env.code}`);
+      return;
+    }
+    if (env.type !== "moveEnvelope") return;
+    this.envelope = env;
+    this.host.overlay.setEnvelope(env.hexes);
+    this.render();
+  }
+
+  private async planTo(hex: Position, facing: number | null, preview: boolean): Promise<void> {
+    const id = this.actor;
+    if (id === null) return;
+    const request: CommandRequest = {
+      type: "planMove",
+      unitId: id,
+      to: hex,
+      gear: this.gear,
+      ...(facing !== null ? { facing } : {}),
+      ...(this.deployAt ? { deployAt: this.deployAt, deployFacing: this.deployFacing } : {}),
+    };
+    const plan = await this.hoverPlans.run(() => this.request<MovePlanFrame>(request));
+    if (!plan || plan.type !== "movePlan" || this.actor !== id) return;
+    if (preview && this.destination) return;
+    this.plan = plan;
+    this.host.overlay.setPlan(plan);
+    this.render();
+  }
+
+  private async target(enemy: UnitView): Promise<void> {
+    const id = this.actor;
+    if (id === null || !enemy.pos) return;
+    this.host.overlay.setTarget(enemy.pos);
+    if (this.orders.mode === "firing") {
+      const plan = await this.request<AttackPlanFrame>({ type: "planAttack", unitId: id, targetId: enemy.id });
+      if (!plan || plan.type !== "attackPlan" || this.actor !== id) return;
+      this.attackPlan = plan;
+      this.chosenWeapons = new Set(plan.weapons.filter((w) => w.canFire && w.toHit !== null).map((w) => w.weaponId));
+    } else {
+      const plan = await this.request<PhysicalPlanFrame>({ type: "planPhysical", unitId: id, targetId: enemy.id });
+      if (!plan || plan.type !== "physicalPlan" || this.actor !== id) return;
+      this.physicalPlan = plan;
+      const possible = plan.options.filter((o) => o.toHit !== null);
+      // Pre-select the likeliest hit (lowest to-hit number, then most damage); the player can change it.
+      possible.sort((a, b) => a.toHit! - b.toHit! || b.damage - a.damage);
+      this.chosenPhysical = possible[0]?.attack ?? null;
+    }
+    this.render();
+  }
+
+  private movementClick(hex: Position, mineThere: UnitView | undefined): boolean {
+    const unit = this.unit(this.actor);
+    if (!unit) return false;
+    if (!unit.deployed && !this.deployAt) {
+      if (!this.host.overlay.isDeployHex(hex.x, hex.y)) {
+        this.host.toast(`${hexLabel(hex.x, hex.y)} is not a deployment hex for ${unit.name}.`);
+        return true;
+      }
+      this.deployAt = hex;
+      this.deployFacing = facingTowards(hex, this.boardMiddle());
+      this.host.overlay.setDeployHexes([]);
+      this.host.overlay.setPick(hex);
+      void this.loadEnvelope();
+      this.render();
+      return true;
+    }
+    if (this.destination && this.destination.x === hex.x && this.destination.y === hex.y) {
+      this.rotate(1);
+      return true;
+    }
+    const own = mineThere?.id === this.actor || (this.deployAt && this.deployAt.x === hex.x && this.deployAt.y === hex.y);
+    if (!this.host.overlay.envelopeAt(hex.x, hex.y) && !own) {
+      this.host.toast(`The engine found no legal path to ${hexLabel(hex.x, hex.y)} in this gear.`);
+      return true;
+    }
+    this.destination = hex;
+    this.facing = null;
+    void this.planTo(hex, null, false);
+    return true;
+  }
+
+  private deploymentClick(hex: Position): boolean {
+    if (!this.host.overlay.isDeployHex(hex.x, hex.y)) {
+      this.host.toast(`${hexLabel(hex.x, hex.y)} is not a legal deployment hex.`);
+      return true;
+    }
+    this.deployAt = hex;
+    this.deployFacing = facingTowards(hex, this.boardMiddle());
+    this.host.overlay.setPick(hex);
+    this.render();
+    return true;
+  }
+
+  private boardMiddle(): Position {
+    const b = this.state?.boards[0];
+    return b ? { x: Math.floor(b.width / 2), y: Math.floor(b.height / 2) } : { x: 0, y: 0 };
+  }
+
+  // -------------------------------------------------------------------------------------------------------------
+  // Commands
+  // -------------------------------------------------------------------------------------------------------------
+
+  private async send(request: CommandRequest, unitId: number | null): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    this.render();
+    try {
+      const ack = await this.request<ReplyFrame>(request);
+      if (!ack || ack.type !== "ack") return;
+      if (!ack.sent) {
+        this.host.toast(`Not sent: ${ack.message ?? ack.code}`);
+        return;
+      }
+      if (unitId !== null && this.state) this.watch(unitId, this.state);
+    } finally {
+      this.busy = false;
+      this.render();
+    }
+  }
+
+  private move(standStill = false): Promise<void> {
+    const id = this.actor;
+    if (id === null) return Promise.resolve();
+    const request: CommandRequest = standStill
+      ? { type: "move", unitId: id }
+      : {
+          type: "move",
+          unitId: id,
+          gear: this.gear,
+          ...(this.destination ? { to: this.destination } : {}),
+          ...(this.facing !== null ? { facing: this.facing } : {}),
+          ...(this.deployAt ? { deployAt: this.deployAt, deployFacing: this.deployFacing } : {}),
+        };
+    return this.send(request, id);
+  }
+
+  private fire(): Promise<void> {
+    const id = this.actor;
+    const plan = this.attackPlan;
+    if (id === null || !plan) return Promise.resolve();
+    return this.send({ type: "fire", unitId: id, targetId: plan.targetId, weaponIds: [...this.chosenWeapons] }, id);
+  }
+
+  private physical(): Promise<void> {
+    const id = this.actor;
+    const plan = this.physicalPlan;
+    if (id === null || !plan || !this.chosenPhysical) return Promise.resolve();
+    return this.send({ type: "physical", unitId: id, targetId: plan.targetId, attack: this.chosenPhysical }, id);
+  }
+
+  private pass(): Promise<void> {
+    const id = this.actor ?? this.orders.actors[0] ?? null;
+    if (id === null) return Promise.resolve();
+    return this.send({ type: "pass", unitId: id }, id);
+  }
+
+  private deploy(): Promise<void> {
+    const id = this.actor;
+    if (id === null || !this.deployAt) return Promise.resolve();
+    return this.send({ type: "deploy", unitId: id, at: this.deployAt, facing: this.deployFacing }, id);
+  }
+
+  private done(): Promise<void> {
+    return this.send({ type: "done" }, null);
+  }
+
+  /** After an order: if a few seconds later it is still our turn and the unit has not acted, the server refused it. */
+  private watch(unitId: number, state: StateFrame): void {
+    if (this.pending) clearTimeout(this.pending.timer);
+    const pending: Pending = {
+      unitId,
+      phase: state.phase,
+      round: state.round,
+      timer: setTimeout(() => {
+        if (this.pending !== pending) return;
+        this.pending = null;
+        const now = this.state;
+        const unit = now?.units.find((u) => u.id === unitId);
+        if (now && now.phase === pending.phase && now.round === pending.round && now.activePlayerId === this.playerId && unit && !unit.done) {
+          this.host.toast(`The server did not accept that order for ${unit.name} — it is still your turn. Check the plan and try again.`);
+          const actor = this.actor;
+          this.reset();
+          if (actor !== null) void this.selectActor(actor);
+        }
+      }, REJECTION_CHECK_MS),
+    };
+    this.pending = pending;
+  }
+
+  private checkPending(state: StateFrame): void {
+    const p = this.pending;
+    if (!p) return;
+    const unit = state.units.find((u) => u.id === p.unitId);
+    if (state.phase !== p.phase || state.round !== p.round || !unit || unit.done) {
+      clearTimeout(p.timer);
+      this.pending = null;
+    }
+  }
+
+  // -------------------------------------------------------------------------------------------------------------
+  // Panel
+  // -------------------------------------------------------------------------------------------------------------
+
+  private button(label: string, title: string, action: () => void, primary = false, disabled = false): HTMLButtonElement {
+    const b = h("button", { class: primary ? "primary" : undefined, title, disabled: disabled || this.busy }, label);
+    b.addEventListener("click", action);
+    return b;
+  }
+
+  private render(): void {
+    const state = this.state;
+    if (this.playerId === null || !state) {
+      replace(this.body);
+      return;
+    }
+    const mode = this.orders.mode;
+    this.headline.textContent = this.orders.headline;
+    this.section.classList.toggle("my-turn", ["movement", "firing", "physical", "deployment", "pass", "acknowledge"].includes(mode));
+    const parts: (Node | null)[] = [];
+    if (["movement", "firing", "physical", "deployment", "pass"].includes(mode)) parts.push(this.actorPicker());
+    if (mode === "acknowledge") {
+      parts.push(this.button("Done", "Tell the server you are done with this phase (Enter)", () => void this.done(), true));
+    } else if (mode === "waiting") {
+      parts.push(this.playersDone(state));
+    } else if (mode === "movement") {
+      parts.push(...this.movementPanel());
+    } else if (mode === "firing") {
+      parts.push(...this.firingPanel());
+    } else if (mode === "physical") {
+      parts.push(...this.physicalPanel());
+    } else if (mode === "deployment") {
+      parts.push(...this.deploymentPanel());
+    } else if (mode === "pass") {
+      parts.push(
+        h("p", { class: "hint" }, `The web client has no orders for the ${state.phase.replace(/_/g, " ")} phase yet; pass to continue.`),
+        this.button("Pass", "End this unit's turn without orders", () => void this.pass(), true),
+      );
+    }
+    replace(this.body, ...parts);
+  }
+
+  private actorPicker(): HTMLElement {
+    const actors = this.orders.actors.map((id) => this.unit(id)).filter((u): u is UnitView => !!u);
+    if (!actors.length) return h("p", { class: "hint" }, "None of your units can act right now.");
+    return h(
+      "div",
+      { class: "actors" },
+      ...actors.map((u) => {
+        const b = h("button", { class: `small${u.id === this.actor ? " on" : ""}`, title: `#${u.id}` }, u.name);
+        b.addEventListener("click", () => void this.selectActor(u.id));
+        return b;
+      }),
+    );
+  }
+
+  private playersDone(state: StateFrame): HTMLElement {
+    return h(
+      "ul",
+      { class: "done-list" },
+      ...state.players
+        .filter((p) => !p.observer || !p.ghost)
+        .map((p) =>
+          h(
+            "li",
+            {},
+            h("span", { class: "swatch", style: `background:${playerColour(state.players, p.id)}` }),
+            p.name,
+            h("span", { class: `tag ${p.done ? "ok" : ""}` }, p.ghost ? "no one" : p.done ? "done" : "…"),
+          ),
+        ),
+    );
+  }
+
+  private movementPanel(): (Node | null)[] {
+    const unit = this.unit(this.actor);
+    if (!unit) return [h("p", { class: "hint" }, "Select one of your units (click it, or a button above).")];
+    const gears: [Gear, string][] = [
+      ["walk", "Walk/Run"],
+      ["backwards", "Backwards"],
+    ];
+    if (unit.move.jump > 0) gears.push(["jump", "Jump"]);
+    const gearRow = h(
+      "div",
+      { class: "gears" },
+      ...gears.map(([g, label]) => {
+        const b = h("button", { class: `small${g === this.gear ? " on" : ""}` }, label);
+        b.addEventListener("click", () => {
+          this.gear = g;
+          this.destination = null;
+          this.facing = null;
+          this.plan = null;
+          this.host.overlay.setPlan(null);
+          void this.loadEnvelope();
+        });
+        return b;
+      }),
+    );
+    const walkOn = !unit.deployed;
+    const lines: (Node | null)[] = [gearRow];
+    if (walkOn && !this.deployAt) {
+      lines.push(h("p", { class: "hint" }, `${unit.name} enters the map this turn: click a highlighted deployment hex.`));
+      return lines;
+    }
+    if (walkOn && this.deployAt) {
+      lines.push(
+        h(
+          "p",
+          { class: "hint" },
+          `Entering at ${hexLabel(this.deployAt.x, this.deployAt.y)} facing ${FACING_NAMES[this.deployFacing]} `,
+          this.button("↺", "Turn the entry facing left (Shift+R)", () => this.rotate(-1)),
+          this.button("↻", "Turn the entry facing right (R)", () => this.rotate(1)),
+        ),
+      );
+    }
+    const plan = this.plan;
+    if (!this.destination) {
+      lines.push(
+        h(
+          "p",
+          { class: "hint" },
+          `Walk ${unit.move.walk} · run ${unit.move.run}${unit.move.jump ? ` · jump ${unit.move.jump}` : ""} MP. ` +
+            "Hover a highlighted hex to see the path, click it to plan. Click it again (or R) to turn.",
+        ),
+      );
+    }
+    if (plan && this.destination) {
+      lines.push(
+        h(
+          "div",
+          { class: `plan ${plan.legal ? "" : "illegal"}` },
+          `${plan.end ? hexLabel(plan.end.x, plan.end.y) : "?"} facing ${FACING_NAMES[plan.facing]} · ${plan.mpUsed} MP · ${plan.moveType}${plan.legal ? "" : " · not legal"} `,
+          this.button("↺", "Turn left (Shift+R)", () => this.rotate(-1)),
+          this.button("↻", "Turn right (R)", () => this.rotate(1)),
+        ),
+      );
+    }
+    lines.push(
+      h(
+        "div",
+        { class: "actions" },
+        this.button("Move", "Send this move to the server (Enter)", () => void this.move(), true, !(plan?.legal && this.destination)),
+        walkOn
+          ? this.button("Enter only", "Enter the map at the chosen hex and stop", () => void this.move(), false, !this.deployAt)
+          : this.button("Stand still", "End this unit's movement without moving", () => void this.move(true)),
+        this.button("Clear", "Drop the plan (Esc)", () => void this.cancel()),
+      ),
+    );
+    return lines;
+  }
+
+  private firingPanel(): (Node | null)[] {
+    const unit = this.unit(this.actor);
+    if (!unit) return [h("p", { class: "hint" }, "Select one of your units.")];
+    const plan = this.attackPlan;
+    const lines: (Node | null)[] = [];
+    if (!plan) {
+      lines.push(h("p", { class: "hint" }, `Click an enemy unit to see ${unit.name}'s weapons against it.`));
+    } else {
+      const target = this.unit(plan.targetId);
+      lines.push(h("div", { class: "plan" }, `Target: ${target?.name ?? `#${plan.targetId}`} · range ${plan.range}`));
+      const table = h("table", { class: "weapons" });
+      for (const w of plan.weapons) {
+        const usable = w.canFire && w.toHit !== null;
+        const box = h("input", { type: "checkbox", disabled: !usable }) as HTMLInputElement;
+        box.checked = this.chosenWeapons.has(w.weaponId);
+        box.addEventListener("change", () => {
+          if (box.checked) this.chosenWeapons.add(w.weaponId);
+          else this.chosenWeapons.delete(w.weaponId);
+          this.render();
+        });
+        table.append(
+          h(
+            "tr",
+            { class: usable ? "" : "off", title: w.reason },
+            h("td", {}, box),
+            h("td", {}, `${w.name} `, h("span", { class: "loc" }, w.location)),
+            h("td", { class: "num" }, w.toHit !== null ? `${w.toHit}+` : w.toHitText),
+            h("td", { class: "num" }, w.shotsLeft !== null ? `${w.shotsLeft}` : ""),
+          ),
+        );
+      }
+      lines.push(table);
+    }
+    lines.push(
+      h(
+        "div",
+        { class: "actions" },
+        this.button(
+          this.chosenWeapons.size ? `Fire ${this.chosenWeapons.size}` : "Fire",
+          "Declare these weapon attacks (Enter)",
+          () => void this.fire(),
+          true,
+          !(plan && this.chosenWeapons.size),
+        ),
+        this.button("No attack", "End this unit's firing without attacking", () => void this.send({ type: "fire", unitId: unit.id, weaponIds: [] }, unit.id)),
+      ),
+    );
+    return lines;
+  }
+
+  private physicalPanel(): (Node | null)[] {
+    const unit = this.unit(this.actor);
+    if (!unit) return [h("p", { class: "hint" }, "Select one of your units.")];
+    const plan = this.physicalPlan;
+    const lines: (Node | null)[] = [];
+    if (!plan) {
+      lines.push(h("p", { class: "hint" }, `Click an adjacent enemy unit to see ${unit.name}'s physical attacks.`));
+    } else {
+      const list = h("div", { class: "physical" });
+      for (const o of plan.options) {
+        const radio = h("input", { type: "radio", name: "physical", disabled: o.toHit === null }) as HTMLInputElement;
+        radio.checked = this.chosenPhysical === o.attack;
+        radio.addEventListener("change", () => {
+          this.chosenPhysical = o.attack;
+          this.render();
+        });
+        list.append(
+          h(
+            "label",
+            { class: o.toHit === null ? "off" : "", title: o.reason },
+            radio,
+            ` ${o.attack.replace("-", " ")} `,
+            h("span", { class: "num" }, o.toHit !== null ? `${o.toHit}+` : o.toHitText),
+            o.damage ? h("span", { class: "loc" }, ` ${o.damage} dmg`) : null,
+          ),
+        );
+      }
+      lines.push(list);
+    }
+    lines.push(
+      h(
+        "div",
+        { class: "actions" },
+        this.button("Attack", "Declare this physical attack (Enter)", () => void this.physical(), true, !(plan && this.chosenPhysical)),
+        this.button("No attack", "End this unit's physical phase without attacking", () => void this.send({ type: "fire", unitId: unit.id, weaponIds: [] }, unit.id)),
+      ),
+    );
+    return lines;
+  }
+
+  private deploymentPanel(): (Node | null)[] {
+    const unit = this.unit(this.actor);
+    if (!unit) return [h("p", { class: "hint" }, "Select a unit to deploy.")];
+    const lines: (Node | null)[] = [];
+    if (!this.deployAt) {
+      lines.push(h("p", { class: "hint" }, `Click a highlighted hex to deploy ${unit.name}.`));
+    } else {
+      lines.push(
+        h(
+          "div",
+          { class: "plan" },
+          `${hexLabel(this.deployAt.x, this.deployAt.y)} facing ${FACING_NAMES[this.deployFacing]} `,
+          this.button("↺", "Turn left (Shift+R)", () => this.rotate(-1)),
+          this.button("↻", "Turn right (R)", () => this.rotate(1)),
+        ),
+      );
+    }
+    lines.push(
+      h(
+        "div",
+        { class: "actions" },
+        this.button("Deploy", "Deploy here (Enter)", () => void this.deploy(), true, !this.deployAt),
+        this.button("Clear", "Pick another hex (Esc)", () => void this.cancel()),
+      ),
+    );
+    return lines;
+  }
+}

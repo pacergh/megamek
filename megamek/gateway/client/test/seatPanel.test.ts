@@ -11,6 +11,7 @@ const player = (id: number, name: string, ghost: boolean, observer = false): Pla
   bot: false,
   observer,
   ghost,
+  done: false,
 });
 
 const hello = (seats: boolean): HelloFrame => ({

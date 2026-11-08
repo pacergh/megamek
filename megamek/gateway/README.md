@@ -51,9 +51,11 @@ Gateway options (anything else goes to the dedicated server, e.g. `-port`, `-pas
 `--no-seats`, `--no-spectators` (no omniscient feed: use it for double-blind / hidden-unit games),
 `--demo` (no engine; a hardcoded frame).
 
-Browser players: run a scenario without `--bots` (e.g. `gateway/scenarios/GatewayTestDuel.mms`) and pick a seat in
-the client's "Play as" menu, or open `/?seat=Red%20Team`. Each seat is an engine client connected to the server, so a
-seated browser sees exactly what the server shows that player.
+Browser players: run a scenario without `--bots` (e.g. `gateway/scenarios/GatewayTestCloseDuel.mms`) and pick a
+seat in the client's "Play as" menu, or open `/?seat=Red%20Team`. Each seat is an engine client connected to the
+server, so a seated browser sees exactly what the server shows that player. The Orders panel drives the game: click a
+highlighted hex to plan a move (click again or R / Shift+R to turn, Enter to move), click an enemy to see to-hit
+numbers and fire, Done in report phases. Esc drops a plan.
 
 ## Spectator client (`client/`)
 
@@ -91,7 +93,7 @@ Esc deselect.
 `client/test/contract.test.ts` parses `ViewModel.java`, `Frames.java` and the Java wire-contract test and fails
 `npm run build` if the TypeScript types (`client/src/protocol.ts`) drift from them.
 
-## Protocol (`mm-spectator/0.4`)
+## Protocol (`mm-spectator/0.5`)
 
 Server → client frames: `hello` (on connect), `board` (every map with its hexes; on connect and whenever a map
 changes), `state` (full snapshot without hexes; names its `boardRevision`), `joined` / `left` (seat changes),
@@ -100,8 +102,9 @@ Client → server: `ping`, `resync`, `join {playerId | player, key?}`, `resume {
 `error` / `read-only` for anything else.
 
 Seated players also send commands (`Commands.java`, each may carry a `requestId` that the reply echoes):
-queries `moveOptions` → `moveEnvelope`, `planMove` → `movePlan`, `planAttack` → `attackPlan` (computed by the
-engine's own client-side path finder and to-hit code), and commands `done`, `move`, `fire`, `deploy` → `ack {sent}`.
+queries `moveOptions` → `moveEnvelope`, `planMove` → `movePlan`, `planAttack` → `attackPlan`, `planPhysical` →
+`physicalPlan`, `deployOptions` → `deployEnvelope` (computed by the engine's own client-side code), and commands
+`done`, `move` (incl. walk-on `deployAt`), `fire`, `physical`, `pass`, `deploy` → `ack {sent}`.
 Commands become the same packets a Java client sends; the server validates them (an illegal move is refused or
 clipped by the server, never by the gateway).
 See `ViewModel.java` for the shapes and `docs/sample-board-frame.json` / `docs/sample-state-frame.json` for real
