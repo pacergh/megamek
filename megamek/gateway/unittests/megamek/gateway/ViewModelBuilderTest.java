@@ -50,6 +50,8 @@ import megamek.common.Player;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
 import megamek.common.interfaces.IEntityRemovalConditions;
+import megamek.common.units.Entity;
+import megamek.common.units.Mek;
 import megamek.gateway.ViewModel.HexView;
 import megamek.gateway.ViewModel.State;
 import megamek.gateway.ViewModel.UnitView;
@@ -207,6 +209,40 @@ class ViewModelBuilderTest {
     }
 
     @Test
+    void unitsCarryArmorAndStructurePerLocation() {
+        UnitView atlas = ViewModelBuilder.build(game, 1).units().get(1);
+        assertEquals(List.of("HD", "CT", "RT", "LT", "RA", "LA", "RL", "LL"),
+              atlas.locations().stream().map(ViewModel.LocationView::abbr).toList());
+        ViewModel.LocationView ct = atlas.locations().get(1);
+        assertEquals("Center Torso", ct.name());
+        // The fixture took 5 points off the Atlas's front centre torso armor.
+        assertEquals(ct.armorMax() - 5, ct.armor());
+        assertTrue(ct.armorMax() > 0);
+        assertNotNull(ct.rear());
+        assertEquals(ct.rearMax(), ct.rear());
+        assertEquals(ct.internalMax(), ct.internal());
+        assertFalse(ct.destroyed());
+        // Arms, legs and head have no rear armor.
+        assertNull(atlas.locations().get(4).rear());
+        // The per-location numbers add up to the unit totals.
+        assertEquals(atlas.armorRemaining(), atlas.locations().stream()
+              .mapToInt(l -> l.armor() + ((l.rear() == null) ? 0 : l.rear())).sum());
+        assertEquals(atlas.internalMax(), atlas.locations().stream().mapToInt(ViewModel.LocationView::internalMax).sum());
+    }
+
+    @Test
+    void aDestroyedLocationReadsZeroAndDestroyed() {
+        Entity atlas = game.getEntity(202);
+        atlas.destroyLocation(Mek.LOC_LEFT_ARM);
+        ViewModel.LocationView arm = ViewModelBuilder.build(game, 1).units().get(1).locations().get(5);
+        assertEquals("LA", arm.abbr());
+        assertTrue(arm.destroyed());
+        assertEquals(0, arm.armor());
+        assertEquals(0, arm.internal());
+        assertTrue(arm.internalMax() > 0);
+    }
+
+    @Test
     void unitsThatLeftTheGameAreListedAsRemovedWithoutPosition() {
         game.removeEntity(202, IEntityRemovalConditions.REMOVE_SALVAGEABLE);
         List<UnitView> units = ViewModelBuilder.build(game, 1).units();
@@ -249,8 +285,10 @@ class ViewModelBuilderTest {
         assertEquals(Set.of("id", "name", "chassis", "model", "unitType", "ownerId", "owner", "pos", "boardId",
                     "facing", "secondaryFacing", "elevation", "tonnage", "move", "armorRemaining", "armorMax",
                     "internalRemaining", "internalMax", "heat", "shutdown", "prone", "destroyed", "doomed", "deployed",
-                    "done", "removed", "pilot", "icon"),
+                    "done", "removed", "pilot", "icon", "locations"),
               fieldNames(root.get("units").get(0)));
+        assertEquals(Set.of("abbr", "name", "armor", "armorMax", "rear", "rearMax", "internal", "internalMax",
+              "destroyed"), fieldNames(root.get("units").get(0).get("locations").get(0)));
         assertEquals(Set.of("walk", "run", "jump"), fieldNames(root.get("units").get(0).get("move")));
         assertEquals(Set.of("name", "gunnery", "piloting", "hits", "unconscious", "dead"),
               fieldNames(root.get("units").get(0).get("pilot")));

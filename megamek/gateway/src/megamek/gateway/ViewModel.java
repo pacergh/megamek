@@ -80,13 +80,24 @@ public final class ViewModel {
     /**
      * {@code icon}: the URL path of the unit's MegaMek icon on this gateway ({@code /art/units/...}, see
      * {@link UnitArt}), or null when unit art is off or there is no icon file for the unit (draw the glyph token).
+     * {@code locations} (0.8): armor and internal structure per location, in the engine's location order.
      */
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record UnitView(int id, String name, String chassis, String model, String unitType, int ownerId,
           String owner, Position pos, int boardId, int facing, int secondaryFacing, int elevation, double tonnage,
           Movement move, int armorRemaining, int armorMax, int internalRemaining, int internalMax, int heat,
           boolean shutdown, boolean prone, boolean destroyed, boolean doomed, boolean deployed, boolean done,
-          boolean removed, Pilot pilot, String icon) {}
+          boolean removed, Pilot pilot, String icon, List<LocationView> locations) {}
+
+    /**
+     * One location's armor and internal structure, current and original, as the engine keeps them (0.8):
+     * {@code abbr} is the engine's abbreviation ("LA", "CT", "FR", ...) and {@code name} its full name; {@code rear}
+     * and {@code rearMax} are null when the location has no rear armor. A destroyed, doomed or blown-off location
+     * reports {@code destroyed} and 0 remaining.
+     */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record LocationView(String abbr, String name, int armor, int armorMax, Integer rear, Integer rearMax,
+          int internal, int internalMax, boolean destroyed) {}
 
     public record Position(int x, int y) {}
 

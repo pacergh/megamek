@@ -157,6 +157,7 @@ describe("Java wire-contract test (ViewModelBuilderTest.jsonMatchesTheDocumented
     "root.boards": "BoardSummary",
     "root.players": "PlayerView",
     "root.units": "UnitView",
+    "root.locations": "LocationView",
     "root.move": "Movement",
     "root.pilot": "Pilot",
     "root.attacks": "AttackView",

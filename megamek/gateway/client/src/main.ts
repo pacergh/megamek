@@ -20,11 +20,12 @@ import { ACTING_MODES, TURN_PHASES } from "./play/orders";
 import { OverlayLayer } from "./play/overlayLayer";
 import { Requests } from "./play/requests";
 import { SeatPanel, openSeats, type Seat } from "./seatPanel";
-import type { BoardFrame, BoardView, StateFrame } from "./protocol";
+import type { BoardFrame, BoardView, StateFrame, UnitView } from "./protocol";
 import { describeTerrain } from "./terrain";
 import { ART_CREDITS_PATH, ART_LICENSE, ART_LICENSE_URL, IconCache, gatewayHttpBase } from "./unitArt";
 import { UnitLayer } from "./unitLayer";
 import { UnitPanel } from "./unitPanel";
+import { locationReadout } from "./readout/locations";
 import { KnownPlayers, victoryText } from "./victory";
 import { ReplayBuffer } from "./history";
 import { returnLabel, returnUrl } from "./returnLink";
@@ -102,6 +103,8 @@ const boardTitle = h("div", { class: "board-title" });
 const boardTabs = h("div", { class: "board-tabs", hidden: true });
 const empty = h("div", { class: "empty" }, "Waiting for the game state…");
 const banner = h("div", { class: "banner", hidden: true });
+// Hovering a unit on the board shows its damage by location without selecting it.
+const hoverCard = h("div", { class: "hover-card", hidden: true, "aria-hidden": "true" });
 const replayBanner = h("div", { class: "banner replay", hidden: true });
 const boardWrap = h(
   "div",
@@ -111,6 +114,7 @@ const boardWrap = h(
   boardTabs,
   banner,
   replayBanner,
+  hoverCard,
   empty,
   h("div", { class: "board-hud" }, h("div", { class: "zoom" }, zoomIn, zoomOut, zoomFit, fireBtn), info),
 );
@@ -147,7 +151,9 @@ const board = new BoardCanvas(canvas, {
   hover(hex) {
     play.hover(hex);
     const data = hex ? board.hexData(hex.x, hex.y) : undefined;
-    const here = hex ? units.unitsInHex(hex.x, hex.y).map((u) => u.name) : [];
+    const hovered = hex ? units.unitsInHex(hex.x, hex.y) : [];
+    const here = hovered.map((u) => u.name);
+    showHoverCard(hovered[0]);
     info.textContent =
       data && hex
         ? `${hexLabel(hex.x, hex.y)}  (${hex.x},${hex.y})  level ${data.elevation}  ${describeTerrain(data)}${here.length ? "  ·  " + here.join(", ") : ""}`
@@ -185,6 +191,12 @@ const unitPanel = new UnitPanel(select);
 const playersPanel = new PlayersPanel();
 const logPanel = new LogPanel();
 side.append(play.section, playersPanel.section, unitPanel.detailSection, unitPanel.listSection, logPanel.section);
+
+function showHoverCard(unit: UnitView | undefined): void {
+  const doll = unit ? locationReadout(unit) : null;
+  hoverCard.hidden = !doll;
+  if (unit && doll) replace(hoverCard, h("div", { class: "hc-title" }, unit.name), doll);
+}
 
 function select(id: number | null): void {
   unitPanel.select(id);

@@ -3,6 +3,7 @@ import { playerColour } from "./colours";
 import { h, replace } from "./dom";
 import { hexLabel } from "./hex";
 import type { AttackView, StateFrame, UnitView } from "./protocol";
+import { locationReadout } from "./readout/locations";
 import { HEAT_COLOURS, facingName, fraction, heatBand, isActive, isEjectedCrew, statusFlags } from "./units";
 
 export class UnitPanel {
@@ -160,7 +161,19 @@ function unitDetail(u: UnitView, state: StateFrame): Node[] {
       h("dd", {}, pilot ? hitBoxes(pilot.hits) : "—"),
     ),
     h("div", { class: "flags" }, ...statusFlags(u).map((f) => h("span", { class: `flag ${f.tone}`.trim() }, f.label))),
+    ...dollSection(u),
     ...attackList(u, state),
+  ];
+}
+
+/** Armor and structure per location (0.8 gateways), with a key to the numbers. */
+function dollSection(u: UnitView): Node[] {
+  const doll = locationReadout(u);
+  if (!doll) return [];
+  return [
+    h("div", { class: "attacks-title" }, "Armor by location"),
+    doll,
+    h("div", { class: "doll-key" }, "armor · r rear · structure; green intact → red structure hit"),
   ];
 }
 

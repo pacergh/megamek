@@ -7,7 +7,7 @@
 // Coordinates are MegaMek-native and 0-based (the Java client shows x=3,y=11 as hex "0412").
 
 /** Protocol identifier the gateway sends in its hello frame (Frames.PROTOCOL). */
-export const PROTOCOL = "mm-spectator/0.7";
+export const PROTOCOL = "mm-spectator/0.8";
 
 /** The `state` schema version this client was written against (ViewModelBuilder.SCHEMA_VERSION). */
 export const SCHEMA_VERSION = 2;
@@ -131,6 +131,27 @@ export interface UnitView {
    * has no icon file: draw the glyph token. The art is CC BY-NC-SA 4.0; see HelloFrame.unitArt.
    */
   icon: string | null;
+  /**
+   * 0.8: armor and internal structure per location, in the engine's location order. Absent from older gateways'
+   * frames, so read it as `unit.locations ?? []`.
+   */
+  locations: LocationView[];
+}
+
+/** ViewModel.LocationView (0.8): one location's armor (front, and rear where it has one) and internal structure. */
+export interface LocationView {
+  /** The engine's abbreviation: "HD", "CT", "LA", ... for 'Meks; "FR", "LS", ... for vehicles. */
+  abbr: string;
+  name: string;
+  armor: number;
+  armorMax: number;
+  /** null when the location has no rear armor. */
+  rear: number | null;
+  rearMax: number | null;
+  internal: number;
+  internalMax: number;
+  /** Destroyed, doomed or blown off (its numbers read 0). */
+  destroyed: boolean;
 }
 
 export interface Position {
@@ -565,7 +586,19 @@ export const RECORDS = {
     removed: "boolean",
     pilot: "Pilot|null",
     icon: "string|null",
+    locations: "LocationView[]",
   } satisfies Descriptor<UnitView>,
+  LocationView: {
+    abbr: "string",
+    name: "string",
+    armor: "number",
+    armorMax: "number",
+    rear: "number|null",
+    rearMax: "number|null",
+    internal: "number",
+    internalMax: "number",
+    destroyed: "boolean",
+  } satisfies Descriptor<LocationView>,
   Position: { x: "number", y: "number" } satisfies Descriptor<Position>,
   Movement: { walk: "number", run: "number", jump: "number" } satisfies Descriptor<Movement>,
   Pilot: {

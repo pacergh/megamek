@@ -480,3 +480,29 @@ accessibility and docs. Presentation only: no engine, gateway or wire change (`p
 - **Docs:** a "Player guide" section in `megamek/gateway/README.md` mirrors the in-app help section by section, with
   the touch note. `test/playerGuide.test.ts` fails if a help section is missing, a bound key isn't named, or a
   phase's "what it's for" sentence differs from the in-app one.
+
+---
+
+# Battlefield readout + player actions (branch `feature/web-client-play`, protocol `mm-spectator/0.8`)
+
+Roadmap B1–B4 (readouts: wire additions + display) and A1–A6 (player actions through the engine). Unlike the UX
+pass this run extends the wire contract — additively, in Java↔TS lockstep — and every order is still a packet the
+Java client would send, validated by the server.
+
+## B1 — damage by location
+- `UnitView.locations: LocationView[]` (`abbr`, `name`, `armor`/`armorMax`, `rear`/`rearMax` — null without rear
+  armor — `internal`/`internalMax`, `destroyed`), in the engine's location order. Locations with neither armor nor
+  structure (a vehicle's body) are left out; the engine's negative armor states (`IArmorState` NA −1, DOOMED −2,
+  DESTROYED −3) read 0, and doomed/destroyed/blown-off locations are marked `destroyed`.
+- Protocol bumped to `mm-spectator/0.8` here (one bump for the run). Additive: the client reads
+  `unit.locations ?? []`, so an older gateway's frame still renders (tested).
+- `tools/capture-sample.mjs` records a matching `board` + `state` pair (first `firing_report` of round ≥ 3 with a hit)
+  from a live bot game into `docs/`, so the contract test's samples carry every new field with real values. The
+  captured Rifleman: RT 5/15 (rear 2), RA 5/15, LL 2/12 — per-location armor sums to its 90 total.
+- Display (`src/readout/locations.ts`): a paper doll for biped / quad / tripod 'Meks (left on the left, as MegaMek's
+  unit display and the record sheet), a list for anything else; cells show armor, rear (`r4`), structure (`IS 14`),
+  coloured green → amber → orange → red (structure hit) → grey struck through (destroyed). In the selected-unit panel
+  and in a hover card over the board (hover any unit, no selection needed). Cells can be buttons (`pick`), which A3
+  uses for aimed shots.
+- Gotcha found live: the placeholder cells were called `.empty`, which the board's "no game state" overlay already
+  uses (absolute, full size), so the doll collapsed into a flowing grid. Renamed `.void`.

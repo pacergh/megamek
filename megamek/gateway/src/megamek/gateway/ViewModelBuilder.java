@@ -45,6 +45,7 @@ import megamek.common.Player;
 import megamek.common.Report;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
+import megamek.common.equipment.IArmorState;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
 import megamek.common.game.GameTurn;
@@ -58,6 +59,7 @@ import megamek.gateway.ViewModel.BoardSummary;
 import megamek.gateway.ViewModel.BoardView;
 import megamek.gateway.ViewModel.Boards;
 import megamek.gateway.ViewModel.HexView;
+import megamek.gateway.ViewModel.LocationView;
 import megamek.gateway.ViewModel.LogEntry;
 import megamek.gateway.ViewModel.Movement;
 import megamek.gateway.ViewModel.Pilot;
@@ -252,7 +254,34 @@ public final class ViewModelBuilder {
               entity.isDone(),
               removed,
               pilot(entity.getCrew()),
-              UnitArt.iconFor(entity));
+              UnitArt.iconFor(entity),
+              locations(entity));
+    }
+
+    /**
+     * Every location that has armor or internal structure, in the engine's location order. Locations with neither
+     * (a vehicle's body, unused slots) are left out; the engine's negative armor states (not applicable, doomed,
+     * destroyed) read as 0, and doomed, destroyed or blown-off locations are marked {@code destroyed}.
+     */
+    static List<LocationView> locations(Entity entity) {
+        List<LocationView> locations = new ArrayList<>();
+        for (int loc = 0; loc < entity.locations(); loc++) {
+            int armorMax = Math.max(0, entity.getOArmor(loc, false));
+            int internalMax = Math.max(0, entity.getOInternal(loc));
+            if ((armorMax == 0) && (internalMax == 0)) {
+                continue;
+            }
+            int internal = entity.getInternal(loc);
+            boolean destroyed = entity.isLocationBlownOff(loc) || (internal == IArmorState.ARMOR_DOOMED)
+                  || (internal == IArmorState.ARMOR_DESTROYED);
+            boolean rear = entity.hasRearArmor(loc);
+            locations.add(new LocationView(entity.getLocationAbbr(loc), entity.getLocationName(loc),
+                  destroyed ? 0 : Math.max(0, entity.getArmor(loc, false)), armorMax,
+                  rear ? (destroyed ? 0 : Math.max(0, entity.getArmor(loc, true))) : null,
+                  rear ? Math.max(0, entity.getOArmor(loc, true)) : null,
+                  destroyed ? 0 : Math.max(0, internal), internalMax, destroyed));
+        }
+        return locations;
     }
 
     static @Nullable Pilot pilot(@Nullable Crew crew) {
