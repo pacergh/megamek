@@ -161,3 +161,11 @@ Branch: `spike/web-gateway` (local only, never pushed). Base: `main` @ `995e0ad5
 - Fix 2 — **attach gap:** after `server.setGame(...)` the bridge re-attached only on its 2 s watch tick, missing the
   first round. `GameBridge.syncNow()` is now called right after a scenario load. SPIKE-TODO: a savegame loaded by a
   Java client still has up to 2 s of gap (fix: a game-replaced hook in `TWGameManager.setGame`).
+
+## Wrap-up
+
+- Engine regression for the one engine edit (`Server.runUnderServerLock`): `megamek.server.*` +
+  `ScenarioGameRunnerTest` → 126 classes, 1,053 tests, 0 failures. Full ~18k-test suite not run.
+- Final check from a freshly rebuilt dist: both ports up (2346 TCP, 8080 HTTP/WS), `permessage-deflate` negotiated by
+  Jetty by default; sample frame 22,974 B raw → 2,580 B deflated (board hexes are 17,131 B of the raw frame).
+- Docs: `megamek/gateway/README.md`; report: `MORNING-REPORT.md` (also copied to the Work Area `outputs/`).
