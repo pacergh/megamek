@@ -109,3 +109,41 @@ Branch: `spike/web-gateway` (local only, never pushed). Base: `main` @ `995e0ad5
   - Pre-existing noise in logs: `RandomUnitGenerator` ERRORs (RAT data) and an AutosaveService error line at start;
     unrelated to the gateway.
   - Cosmetic terrain (`ground_fluff:N`) is included in hex terrain; clients can ignore it (possible filter later).
+
+## Milestone 5 — Slim server-only build + Dockerfile
+
+- Gradle (in `megamek/gateway.gradle`):
+  - `:megamek:gatewayServerJar` → `megamek/build/gateway-jar/MegaMekServer.jar` (engine + gateway classes/resources,
+    `Main-Class: megamek.gateway.GatewayMain`, manifest `Class-Path: lib/…`).
+  - `:megamek:gatewayServerDist` → `megamek/build/gateway-server/` = jar + `lib/` + `mmconf/` (no skins/user files) +
+    `scenarios/` + trimmed `data/` from mm-data (8 unit files, 3 board packs, names). `-PgatewayMmData=…` overrides
+    the mm-data location (used by Docker).
+  - Size: dist **~53 MB** (14 MB jar, ~37 MB libs, 2.6 MB data) vs. the full MegaMek data tree alone at 865 MB.
+- **Coupling finding (jdeps, static):** 3,650 of 3,808 MegaMek top-level classes (96 %) are reachable from
+  `GatewayMain` — and the same from `DedicatedServer`, `Game`, `Entity` or `Report` alone — including 695 of 740
+  `megamek.client.ui` classes and `ClientGUI`. Shortest paths: `Server → client.ui.util.PlayerColour`;
+  `ScenarioSeeder → HeadlessClient → ClientGUI`. So client UI classes cannot be excluded from the jar safely; I did
+  not try to untangle this tonight (per instructions) and ship all engine classes.
+- **Runtime reality (-Xlog:class+load over a full bot game):** only 25 `client.ui` classes actually load
+  (`Messages`, `GUIPreferences`, `PlayerColour`, `BoardView`, several sprites, `PilotToolTip`, …). 42 of 77 lib jars
+  (~15 MB) never load. Excluded conservatively (UI/graphics/PDF/mail only): flatlaf*, jsvg, batik-*,
+  xmlgraphics-commons, xml-apis-ext, pdfbox*, fontbox, gifencoder, commonmark, jakarta.mail. Kept despite not
+  loading: commons-io/-text/-collections4, freemarker, mxparser (xstream savegames), **sentry** (MMLogger.error(Throwable)
+  calls `Sentry.captureException`; dropping it would crash the first logged exception). Slim build does not support
+  the dedicated server's `-mail` option.
+- **Verified from the dist directory** (`java -Djava.awt.headless=true -jar MegaMekServer.jar --scenario … --bots
+  --rounds 8`): full game, 21 frames, no class-loading errors, and the RandomUnitGenerator ERROR noise disappears
+  with the trimmed data.
+- **JRE (not JDK):** `jdeps --print-module-deps` → java.base, java.desktop, java.instrument, java.management,
+  java.naming, java.prefs, java.scripting, java.security.jgss, java.sql, jdk.unsupported (+ jdk.javadoc, a static-only
+  reference). A **51 MB `jlink` runtime with 12 modules and without jdk.javadoc** ran a full game (23 frames, zero
+  exceptions, ~410 MB RSS). `java.desktop` is required even headless (engine uses AWT `Color`/Swing types).
+- **Dockerfile:** `docker/gateway/Dockerfile` (+ `Dockerfile.dockerignore`), multi-stage `eclipse-temurin:21-jdk` →
+  `eclipse-temurin:21-jre`, non-root user, `EXPOSE 2346 8080`, default CMD = looping bot duel. Composite build handled
+  with a BuildKit **named context**: `docker build -f docker/gateway/Dockerfile --build-context mmdata=../mm-data -t
+  megamek-gateway .`; only mm-data's build files + the data slice are copied.
+- **BLOCKER: Docker could not be built or run tonight — no container runtime on this machine** (no docker, podman,
+  colima, OrbStack). Mitigation: I reproduced the Dockerfile's build stage exactly (same ignore rules, same mm-data
+  slice, same Gradle command) in a scratch `/src/{megamek,mm-data}` layout: it builds the identical 49 MB dist. The
+  runtime stage is plain `COPY` + `java -jar`, validated by the jlink run above. Untested parts: the `COPY --from=mmdata`
+  globs/JSON-form paths with spaces, `useradd` in the JRE image, and the BuildKit cache mount.

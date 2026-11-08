@@ -79,3 +79,86 @@ tasks.register('runGateway', JavaExec) {
     jvmArgs gatewayJvmArgs + ['-Xmx2g']
     args((project.findProperty('gatewayArgs') ?: '').toString().tokenize(' '))
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Slim, server-only distribution: build/gateway-server/
+//   MegaMekServer.jar   engine classes + gateway, Main-Class megamek.gateway.GatewayMain
+//   lib/                runtime jars, minus those never loaded by a headless server (see gatewayExcludedLibs)
+//   mmconf/             logging + bot configuration (no skins, no user settings)
+//   data/               a trimmed copy of mm-data: a few unit files, a few board packs, names
+//   scenarios/          the spike scenario(s)
+// Run from that directory: java -Djava.awt.headless=true -jar MegaMekServer.jar --scenario scenarios/... --bots
+//
+// mm-data comes from the composite-build sibling (../mm-data) unless -PgatewayMmData=/path/to/mm-data is given
+// (the Docker build uses that).
+// ---------------------------------------------------------------------------------------------------------------------
+
+def gatewayMmDataRoot = file(project.findProperty('gatewayMmData') ?: "${rootDir}/../mm-data")
+
+// Library jars that a headless server + gateway never loads during a full bot game. Measured with
+// -Xlog:class+load over a complete scenario game (see SPIKE-LOG.md, milestone 5). Matched by jar-name prefix.
+// Deliberately conservative: only Swing look-and-feel, SVG/Batik, PDF, GIF, Markdown and mail jars. Other jars that
+// did not load in that run (commons-io/-text/-collections4, freemarker, xstream's mxparser, ...) stay, because other
+// server paths (savegame load, chat commands, unit types not in the test game) can reach them. Sentry also stays:
+// MMLogger.error(Throwable) calls Sentry.captureException (a no-op here, since Sentry is never initialized).
+// Consequence: the dedicated server's -mail option is not supported by the slim build.
+def gatewayExcludedLibs = ['flatlaf-', 'jsvg-', 'batik-', 'xmlgraphics-commons-', 'xml-apis-ext-', 'pdfbox-', 'fontbox-',
+                           'gifencoder-', 'commonmark-', 'jakarta.mail-']
+
+// Unit files shipped in the slim image: enough for the spike scenario and small experiments.
+def gatewayUnitFiles = ['Rifleman RFL-3N', 'Marauder MAD-3R', 'Atlas AS7-D', 'Locust LCT-1M', 'Archer ARC-2R',
+                        'Wolverine WVR-6R', 'Hunchback HBK-4G', 'Commando COM-2D']
+def gatewayBoardPacks = ['AGoAC Maps', 'Solaris VII Maps', 'solaris']
+
+def gatewayServerLibs = {
+    sourceSets.gateway.runtimeClasspath.files
+          .findAll { it.name.endsWith('.jar') }
+          .findAll { jar -> !gatewayExcludedLibs.any { jar.name.startsWith(it) } }
+}
+
+tasks.register('gatewayServerJar', Jar) {
+    description = 'Builds MegaMekServer.jar: engine + web gateway, headless entry point.'
+    group = 'build'
+    archiveFileName = 'MegaMekServer.jar'
+    destinationDirectory = layout.buildDirectory.dir('gateway-jar')
+    from sourceSets.main.output
+    from sourceSets.gateway.output
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    manifest {
+        attributes 'Main-Class': 'megamek.gateway.GatewayMain'
+        attributes 'Add-Opens': 'java.base/java.util java.base/java.util.concurrent'
+    }
+    doFirst {
+        manifest.attributes 'Class-Path': gatewayServerLibs().collect { "lib/${it.name}" }.join(' ')
+    }
+}
+
+tasks.register('gatewayServerDist', Sync) {
+    description = 'Assembles the slim server-only distribution in build/gateway-server/.'
+    group = 'build'
+    into layout.buildDirectory.dir('gateway-server')
+    from(tasks.named('gatewayServerJar'))
+    into('lib') {
+        from { gatewayServerLibs() }
+    }
+    into('mmconf') {
+        from('mmconf') {
+            exclude 'skins/**', 'clientsettings.xml', 'gameoptions.xml', '*.preferences', 'searches/**'
+        }
+    }
+    into('scenarios') {
+        from 'gateway/scenarios'
+    }
+    into('data') {
+        from(new File(gatewayMmDataRoot, 'data')) {
+            include gatewayUnitFiles.collect { "mekfiles/meks/**/${it}.mtf" }
+            include 'mekfiles/*.txt', 'mekfiles/*.xml'
+            include gatewayBoardPacks.collect { "boards/${it}/**" }
+            include 'names/**'
+        }
+    }
+    // Keep the logs directory so the image's non-root user can write to it.
+    doLast {
+        file(layout.buildDirectory.dir('gateway-server/logs').get().asFile).mkdirs()
+    }
+}

@@ -1,0 +1,15 @@
+# Build context for docker/gateway/Dockerfile (the fork). Keep it to what the Gradle build needs.
+.git
+.gradle
+**/build
+**/.gradle
+.idea
+.vscode
+megamek/data
+megamek/logs
+megamek/userdata
+megamek/docs
+megamek/unittests
+megamek/testresources
+megamek/mmconf/skins
+docs
