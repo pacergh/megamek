@@ -7,7 +7,7 @@
 // Coordinates are MegaMek-native and 0-based (the Java client shows x=3,y=11 as hex "0412").
 
 /** Protocol identifier the gateway sends in its hello frame (Frames.PROTOCOL). */
-export const PROTOCOL = "mm-spectator/0.2";
+export const PROTOCOL = "mm-spectator/0.3";
 
 /** The `state` schema version this client was written against (ViewModelBuilder.SCHEMA_VERSION). */
 export const SCHEMA_VERSION = 2;
@@ -66,6 +66,8 @@ export interface PlayerView {
   colour: string;
   bot: boolean;
   observer: boolean;
+  /** Nobody is connected for this player: the seat can be taken (by a browser `join`, or a Java client). */
+  ghost: boolean;
 }
 
 export interface BoardView {
@@ -183,13 +185,36 @@ export interface HelloFrame {
   type: "hello";
   protocol: string;
   server: string;
-  spectatorId: number;
+  connectionId: number;
+  /** "spectator" (following the omniscient feed) or "none" (spectating is disabled: take a seat to see anything). */
   role: string;
-  readOnly: boolean;
   gameAttached: boolean;
+  /** Whether this connection gets the omniscient spectator feed until it takes a seat. */
+  spectators: boolean;
+  /** Whether players can take seats here. */
+  seats: boolean;
+  /** Whether taking a seat needs the gateway's seat key. */
+  seatKey: boolean;
 }
 
-/** Known codes: read-only, bad-json, no-state, snapshot-failed, serialization. */
+/** The connection now plays this player and follows the player's own (server-filtered) feed. */
+export interface JoinedFrame {
+  type: "joined";
+  playerId: number;
+  playerName: string;
+  /** Resumes the seat after a reload or a dropped connection (`resume`). */
+  token: string;
+}
+
+export interface LeftFrame {
+  type: "left";
+  playerId: number;
+}
+
+/**
+ * Known codes: read-only, bad-json, no-state, snapshot-failed, serialization; seats: no-seats, bad-key, no-such-seat,
+ * seat-taken, join-failed, already-seated, bad-request, bad-token, not-seated, unknown-request.
+ */
 export interface ErrorFrame {
   type: "error";
   code: string;
@@ -200,13 +225,19 @@ export interface PongFrame {
   type: "pong";
 }
 
-export type ServerFrame = HelloFrame | BoardFrame | StateFrame | ErrorFrame | PongFrame;
+export type ServerFrame = HelloFrame | BoardFrame | StateFrame | JoinedFrame | LeftFrame | ErrorFrame | PongFrame;
 
 // ---------------------------------------------------------------------------------------------------------------
-// Client -> server requests. Anything else is answered with error/read-only.
+// Client -> server requests. Spectators get error/read-only for anything else.
 // ---------------------------------------------------------------------------------------------------------------
 
-export type ClientRequest = { type: "ping" } | { type: "resync" };
+export type ClientRequest =
+  | { type: "ping" }
+  | { type: "resync" }
+  /** Take a player's seat, by id or by name; `key` when the gateway has a seat key. */
+  | { type: "join"; playerId?: number; player?: string; key?: string }
+  | { type: "resume"; token: string }
+  | { type: "leave" };
 
 // ---------------------------------------------------------------------------------------------------------------
 // Runtime field descriptors. `satisfies Record<keyof T, ...>` makes the compiler reject a missing or extra key, so
@@ -251,6 +282,7 @@ export const RECORDS = {
     colour: "string",
     bot: "boolean",
     observer: "boolean",
+    ghost: "boolean",
   } satisfies Descriptor<PlayerView>,
   BoardView: {
     id: "number",
@@ -332,11 +364,15 @@ export const FRAMES = {
     type: "string",
     protocol: "string",
     server: "string",
-    spectatorId: "number",
+    connectionId: "number",
     role: "string",
-    readOnly: "boolean",
     gameAttached: "boolean",
+    spectators: "boolean",
+    seats: "boolean",
+    seatKey: "boolean",
   } satisfies Descriptor<HelloFrame>,
+  joined: { type: "string", playerId: "number", playerName: "string", token: "string" } satisfies Descriptor<JoinedFrame>,
+  left: { type: "string", playerId: "number" } satisfies Descriptor<LeftFrame>,
   error: { type: "string", code: "string", message: "string" } satisfies Descriptor<ErrorFrame>,
   pong: { type: "string" } satisfies Descriptor<PongFrame>,
 } as const;

@@ -170,3 +170,10 @@ ul.attacks li { display: flex; gap: 6px; padding: 2px 0; border-bottom: 1px soli
 ul.attacks li .dir { width: 12px; color: var(--muted); }
 ul.attacks li .res { margin-left: auto; white-space: nowrap; color: var(--muted); }
 ul.attacks li.hit .res { color: #ff9a76; }
+
+/* C2: seats */
+.seat { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.seat select, .seat input { background: #1b2026; color: var(--fg, #e6e9ec); border: 1px solid #39424c; border-radius: 4px; padding: 2px 4px; font-size: 12px; }
+.seat .k { color: var(--muted); }
+.turn-badge { background: #ffd75e; color: #15181c; font-weight: 700; font-size: 12px; padding: 2px 8px; border-radius: 10px; animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .65; } }

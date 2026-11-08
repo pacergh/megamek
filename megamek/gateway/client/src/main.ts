@@ -15,6 +15,7 @@ import { hexLabel } from "./hex";
 import { Connection, resolveSocketUrl, type ConnectionStatus } from "./net";
 import { Playback, stepFromQuery } from "./playback";
 import { PlayersPanel } from "./playersPanel";
+import { SeatPanel, type Seat } from "./seatPanel";
 import type { BoardFrame, BoardView, StateFrame } from "./protocol";
 import { describeTerrain } from "./terrain";
 import { UnitLayer } from "./unitLayer";
@@ -46,15 +47,19 @@ const speed = h(
 );
 const queueEl = h("span", { class: "queue", title: "Frames waiting in the playback queue" }, "queue 0");
 const resyncBtn = h("button", { class: "small", title: "Ask the gateway to re-send its latest snapshot" }, "Resync");
+const turnBadge = h("span", { class: "turn-badge", hidden: true }, "Your turn");
 
+const brand = h("span", { class: "brand" }, "MegaMek Spectator");
 const header = h(
   "header",
   { class: "top" },
-  h("span", { class: "brand" }, "MegaMek Spectator"),
+  brand,
   phase.el,
   round.el,
   active.el,
+  turnBadge,
   h("span", { class: "spacer" }),
+  h("span", { class: "seat-slot" }),
   h("span", { class: "playback" }, pauseBtn, stepBtn, speed, liveBtn, queueEl),
   resyncBtn,
   connEl,
@@ -137,7 +142,11 @@ function render(state: StateFrame): void {
       ? [h("span", { class: "swatch", style: `background:${playerColour(state.players, acting.id)}` }), acting.name]
       : [state.activePlayer ?? "–"]),
   );
-  document.title = `${state.phase.replace(/_/g, " ")} · R${state.round} — MegaMek Spectator`;
+  const mySeat = seatPanel.current;
+  const myTurn = mySeat !== null && state.activePlayerId === mySeat.playerId;
+  turnBadge.hidden = !myTurn;
+  document.title = `${myTurn ? "▶ " : ""}${state.phase.replace(/_/g, " ")} · R${state.round} — MegaMek ${mySeat ? mySeat.playerName : "Spectator"}`;
+  seatPanel.update(state);
 
   const boards = boardsFor(state);
   const shown = boards.find((b) => b.id === shownBoardId) ?? boards[0];
@@ -308,6 +317,18 @@ function setConnection(status: ConnectionStatus, label: string, title = ""): voi
 // ---------------------------------------------------------------------------------------------------------------
 
 let serverInfo = "";
+let send: (request: import("./protocol").ClientRequest) => void = () => {};
+const seatPanel = new SeatPanel((r) => send(r), onSeatChanged);
+header.querySelector(".seat-slot")!.replaceWith(seatPanel.el);
+
+/** The connection switched feeds (spectator <-> seat): start over from the new feed's board and state. */
+function onSeatChanged(seat: Seat | null): void {
+  boardFrames.clear();
+  playback.clear();
+  latest = null;
+  brand.textContent = seat ? `MegaMek · ${seat.playerName}` : "MegaMek Spectator";
+}
+
 if (params.has("demo")) {
   // Offline: render the captured sample frame (docs/sample-state-frame.json) without a gateway.
   setConnection("open", "demo (sample frame)");
@@ -330,8 +351,22 @@ if (params.has("demo")) {
         resyncBtn.disabled = s !== "open";
       },
       hello(f) {
-        serverInfo = `${f.server} · ${f.protocol} · spectator #${f.spectatorId}${f.gameAttached ? "" : " · no game attached yet"}`;
+        serverInfo = `${f.server} · ${f.protocol} · connection #${f.connectionId}${f.gameAttached ? "" : " · no game attached yet"}`;
         connEl.title = `${url}\n${serverInfo}`;
+        if (!f.spectators) {
+          empty.hidden = false;
+          empty.textContent = "Spectating is off on this server — take a player's seat to see the game.";
+        }
+        const request = seatPanel.onHello(f);
+        if (request) connection.send(request);
+      },
+      joined(f) {
+        seatPanel.onJoined(f);
+        showToast(`You are playing ${f.playerName}. You now see only what ${f.playerName} sees.`);
+      },
+      left() {
+        seatPanel.onLeft();
+        showToast("Seat given back; spectating.");
       },
       boards(f) {
         storeBoards(f);
@@ -342,6 +377,7 @@ if (params.has("demo")) {
       },
       error(f) {
         console.warn(`gateway error ${f.code}: ${f.message}`);
+        seatPanel.onError(f.code);
         showToast(`Gateway: ${f.message} (${f.code})`);
       },
       latency(ms) {
@@ -350,6 +386,7 @@ if (params.has("demo")) {
     },
     import.meta.env.DEV,
   );
+  send = (r) => connection.send(r);
   resyncBtn.addEventListener("click", () => connection.resync());
   connection.start();
 }

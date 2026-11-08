@@ -1,0 +1,72 @@
+// MegaMek web client - seat helper tests (protocol 0.3). GPLv3, part of MegaMek.
+import { describe, expect, it } from "vitest";
+import type { HelloFrame, PlayerView } from "../src/protocol";
+import { initialSeatRequest, loadSeat, openSeats, storeSeat } from "../src/seatPanel";
+
+const player = (id: number, name: string, ghost: boolean, observer = false): PlayerView => ({
+  id,
+  name,
+  team: id,
+  colour: "blue",
+  bot: false,
+  observer,
+  ghost,
+});
+
+const hello = (seats: boolean): HelloFrame => ({
+  type: "hello",
+  protocol: "mm-spectator/0.3",
+  server: "MegaMek test",
+  connectionId: 1,
+  role: "spectator",
+  gameAttached: true,
+  spectators: true,
+  seats,
+  seatKey: false,
+});
+
+class MemoryStorage {
+  data = new Map<string, string>();
+  getItem(k: string) {
+    return this.data.get(k) ?? null;
+  }
+  setItem(k: string, v: string) {
+    this.data.set(k, v);
+  }
+  removeItem(k: string) {
+    this.data.delete(k);
+  }
+}
+
+describe("seats", () => {
+  it("offers only ghost players, observers last", () => {
+    const open = openSeats([player(0, "Observer", true, true), player(1, "Red", false), player(2, "Blue", true)]);
+    expect(open.map((p) => p.name)).toEqual(["Blue", "Observer"]);
+  });
+
+  it("resumes a stored seat before joining by ?seat=, and does nothing without seats", () => {
+    const stored = { playerId: 2, playerName: "Blue", token: "abc" };
+    expect(initialSeatRequest(hello(true), stored, "Red")).toEqual({ type: "resume", token: "abc" });
+    expect(initialSeatRequest(hello(true), null, "Red")).toEqual({ type: "join", player: "Red" });
+    expect(initialSeatRequest(hello(true), null, null)).toBeNull();
+    expect(initialSeatRequest(hello(false), stored, "Red")).toBeNull();
+  });
+
+  it("stores and forgets the seat; tolerates broken or missing storage", () => {
+    const storage = new MemoryStorage();
+    const seat = { playerId: 1, playerName: "Red", token: "t" };
+    storeSeat(storage, seat);
+    expect(loadSeat(storage)).toEqual(seat);
+    storeSeat(storage, null);
+    expect(loadSeat(storage)).toBeNull();
+    storage.setItem("mm.seat", "{not json");
+    expect(loadSeat(storage)).toBeNull();
+    expect(loadSeat(null)).toBeNull();
+    const throwing = {
+      getItem(): string | null {
+        throw new Error("denied");
+      },
+    };
+    expect(loadSeat(throwing)).toBeNull();
+  });
+});

@@ -147,3 +147,39 @@ Decisions:
   detail panel lists the unit's attacks of the round. Victory banner names the winners. Board tabs appear for
   multi-board games (units are drawn per board).
 - Not verified live: multi-board rendering (no multi-board scenario on this machine; covered by Java + unit tests).
+
+## C2 — per-player filtered views (protocol `mm-spectator/0.3`)
+
+Plan: give a connection a role (spectator vs seated player) and build a seated player's view through the server's
+own visibility rules; client "play as" mode; tests that a player view hides what it should.
+
+Decisions:
+- **A seat is an engine client.** `join` makes the gateway connect a regular MegaMek `Client` (`SeatClient`) to the
+  server over loopback under the player's name, exactly as a Java client would. The server therefore applies its own
+  per-connection filtering (`TWGameManager.filterEntities`, `filterReportVector`, hidden units, obscured reports)
+  to what it sends that client, and the gateway builds the player's view from that client's game with the same
+  `ViewModelBuilder`. Nothing about visibility is re-implemented, and calling the server's private filters (which
+  have side effects, e.g. `Report.addObscuredRecipient`) is avoided. The same client is the command path for C3.
+- `GameBridge` now reads any `GameSource`: the server's game under `runUnderServerLock` (spectators), or a seat
+  client's game on the Swing event thread, where `AbstractClient` applies server packets (`invokeAndWait`). Every
+  connection follows one `Feed` (latest board + state, subscribers); seats report the *server's* game id (a client
+  game has its own UUID, which would never change between games).
+- **Seat rules are the server's:** only a ghost player (nobody connected) can be taken; the server's own name
+  matching decides (a name that is not a ghost would get a renamed observer slot, which `Seat.open` detects and
+  refuses as `seat-taken`). MegaMek has no connection password, so the gateway adds an optional `--seat-key`.
+  `--no-spectators` turns off the omniscient feed for hidden-information games (it would show everyone everything).
+- **Resume:** each seat has a random 128-bit token; `resume` re-attaches a connection (reload, dropped socket). A
+  seat without a browser is kept `--seat-grace` seconds (default 120), then released (the player is a ghost again).
+  The client keeps the token in `sessionStorage` (per tab) and resumes on reload; `?seat=<name>` joins on load.
+- Client feedback requests (AMS assignment, domino, hidden point-blank shots, TAG/teleguided targets) are answered
+  by `SeatClient` with the engine's own defaults (the auto-AMS pick bots use), so the game never waits on a browser.
+- `PlayerView.ghost` added (open seats); `hello` now says `connectionId`, `role`, `spectators`, `seats`, `seatKey`;
+  new `joined` / `left` frames; requests `join` / `resume` / `leave`.
+- Client: "Play as" picker of open seats (seat key field when required), "Playing as X · Leave", "Your turn" badge,
+  title shows ▶ on your turn. Switching feeds clears the playback queue and board revisions (revisions are per feed).
+- **Engine bug found:** `AutosaveService.getAutosaveFilename` loops forever, holding the server lock, when an
+  autosave of the same round already exists with the same-second timestamp (two games in one second, e.g. back-to-back
+  tests). The test harness disables round autosaves; the engine fix is scheduled with C6.
+- Tests: `PlayerSeatViewTest` (live server, double-blind + pitch black, opposite corners): the spectator sees both
+  'Meks, Red's seat only the Rifleman, Blue's only the Marauder; seat taken once, `no-such-seat`, resume by token,
+  `bad-token`, leave → takeable again. `GatewayServerTest` covers `--no-spectators` and `no-seats`.

@@ -85,7 +85,8 @@ class GatewayServerTest {
         JsonNode hello = next(frames);
         assertEquals("hello", hello.get("type").asText());
         assertEquals(Frames.PROTOCOL, hello.get("protocol").asText());
-        assertTrue(hello.get("readOnly").asBoolean());
+        assertEquals("spectator", hello.get("role").asText());
+        assertTrue(hello.get("spectators").asBoolean());
 
         JsonNode boards = next(frames);
         assertEquals("board", boards.get("type").asText());
@@ -108,11 +109,16 @@ class GatewayServerTest {
         socket.sendText("{\"type\":\"ping\"}", true).get(5, TimeUnit.SECONDS);
         assertEquals("pong", next(frames).get("type").asText());
 
+        // This gateway has no engine behind it, so there are no seats to take.
+        socket.sendText("{\"type\":\"join\",\"player\":\"Alice\"}", true).get(5, TimeUnit.SECONDS);
+        assertEquals("no-seats", next(frames).get("code").asText());
+
         socket.sendText("{\"type\":\"resync\"}", true).get(5, TimeUnit.SECONDS);
         assertEquals("board", next(frames).get("type").asText());
         assertEquals("state", next(frames).get("type").asText());
 
         assertEquals(1, gateway.spectatorCount());
+        assertEquals(1, gateway.connectionCount());
         socket.sendClose(WebSocket.NORMAL_CLOSURE, "bye").get(5, TimeUnit.SECONDS);
     }
 
@@ -130,6 +136,31 @@ class GatewayServerTest {
               URI.create("http://127.0.0.1:" + gateway.port() + "/state")).build(),
               HttpResponse.BodyHandlers.ofString());
         assertEquals(5, mapper.readTree(state.body()).get("seq").asInt());
+    }
+
+    @Test
+    void withoutSpectatorsAConnectionGetsNoFramesUntilItTakesASeat() throws Exception {
+        gateway.close();
+        gateway = new GatewayServer("127.0.0.1", 0);
+        gateway.setSpectatorsAllowed(false);
+        gateway.start();
+        var game = SampleGames.twoUnitGame();
+        gateway.publishBoards(Frames.toJson(ViewModelBuilder.buildBoards(game, 1)));
+        gateway.publishSnapshot(Frames.toJson(ViewModelBuilder.build(game, 1, 1)));
+
+        BlockingQueue<String> frames = new LinkedBlockingQueue<>();
+        WebSocket socket = HttpClient.newHttpClient().newWebSocketBuilder()
+              .buildAsync(URI.create("ws://127.0.0.1:" + gateway.port() + GatewayServer.WS_PATH), collector(frames))
+              .get(10, TimeUnit.SECONDS);
+        JsonNode hello = next(frames);
+        assertEquals("none", hello.get("role").asText());
+        socket.sendText("{\"type\":\"resync\"}", true).get(5, TimeUnit.SECONDS);
+        assertEquals("no-state", next(frames).get("code").asText());
+        assertEquals(0, gateway.spectatorCount());
+        HttpResponse<String> state = HttpClient.newHttpClient().send(HttpRequest.newBuilder(
+              URI.create("http://127.0.0.1:" + gateway.port() + "/state")).build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals("error", mapper.readTree(state.body()).get("type").asText());
+        socket.sendClose(WebSocket.NORMAL_CLOSURE, "bye").get(5, TimeUnit.SECONDS);
     }
 
     /** "/" serves the spectator client when it was built into the resources, else redirects to the test page. */

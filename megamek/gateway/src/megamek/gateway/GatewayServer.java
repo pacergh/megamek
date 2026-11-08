@@ -45,6 +45,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
+import jakarta.annotation.Nullable;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import io.javalin.Javalin;
 import io.javalin.http.staticfiles.Location;
@@ -52,9 +54,14 @@ import io.javalin.websocket.WsContext;
 import megamek.logging.MMLogger;
 
 /**
- * The web gateway's transport: an embedded Javalin (Jetty) server that serves the spectator client (the Vite build of
- * {@code gateway/client}, when it was packaged), the static spectator test page and a read-only WebSocket at
- * {@code /ws}. It knows nothing about the game; {@link GameBridge} feeds it snapshots.
+ * The web gateway's transport: an embedded Javalin (Jetty) server that serves the web client (the Vite build of
+ * {@code gateway/client}, when it was packaged), the static spectator test page and the WebSocket at {@code /ws}. It
+ * knows nothing about the game: {@link GameBridge}s feed it snapshots through {@link Feed}s.
+ *
+ * <p>Every connection starts as a spectator on the omniscient spectator feed (unless spectators are disabled). A
+ * {@code join} request takes a player's seat through the {@link SeatManager}; the connection then follows that
+ * seat's own feed, which the server filtered for that player. {@code resume} re-attaches to a seat by its token
+ * (reload, dropped connection), {@code leave} gives the seat back.</p>
  *
  * <p>All socket writes go through one single-threaded executor, because Jetty's blocking {@code sendString} must
  * not be called concurrently on one session, and so the game thread never waits on a slow browser.</p>
@@ -70,16 +77,23 @@ public final class GatewayServer implements AutoCloseable {
 
     private final int requestedPort;
     private final String bindHost;
-    private final Map<WsContext, Integer> spectators = new ConcurrentHashMap<>();
-    private final AtomicInteger spectatorIds = new AtomicInteger();
+    private final Map<WsContext, Session> sessions = new ConcurrentHashMap<>();
+    private final AtomicInteger connectionIds = new AtomicInteger();
     private final ExecutorService sender = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "Gateway sender");
         thread.setDaemon(true);
         return thread;
     });
+    /** Seat claims block while a client connects to the server, so they run here rather than on a socket thread. */
+    private final ExecutorService seatWorker = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "Gateway seat claims");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final Feed spectatorFeed = new Feed("spectators", this::send);
 
-    private volatile String latestSnapshot;
-    private volatile String latestBoards;
+    private volatile boolean spectatorsAllowed = true;
+    private volatile @Nullable SeatManager seats;
     private String clientIndex;
     private volatile BooleanSupplier gameAttached = () -> false;
     private Javalin app;
@@ -118,29 +132,40 @@ public final class GatewayServer implements AutoCloseable {
             }
         });
         app.get("/state", ctx -> {
-            String snapshot = latestSnapshot;
+            String snapshot = spectatorsAllowed ? spectatorFeed.latestSnapshot() : null;
             ctx.contentType("application/json");
             ctx.result(snapshot != null ? snapshot : Frames.error("no-state", "No game state published yet"));
         });
-        app.get("/health", ctx -> ctx.json(Map.of("ok", true, "spectators", spectators.size(),
-              "gameAttached", gameAttached.getAsBoolean())));
+        app.get("/health", ctx -> ctx.json(Map.of("ok", true, "connections", sessions.size(),
+              "gameAttached", gameAttached.getAsBoolean(),
+              "seats", (seats == null) ? 0 : seats.seats().size())));
 
         app.ws(WS_PATH, ws -> {
             ws.onConnect(ctx -> {
                 ctx.enableAutomaticPings(15, TimeUnit.SECONDS);
-                int id = spectatorIds.incrementAndGet();
-                spectators.put(ctx, id);
-                LOGGER.info("Spectator {} connected from {}", id, ctx.session.getRemoteAddress());
-                send(ctx, Frames.hello(id, gameAttached.getAsBoolean()));
-                sendLatest(ctx);
+                Session session = new Session(connectionIds.incrementAndGet());
+                sessions.put(ctx, session);
+                LOGGER.info("Connection {} opened from {}", session.id, ctx.session.getRemoteAddress());
+                send(ctx, Frames.hello(session.id, gameAttached.getAsBoolean(), spectatorsAllowed, seats != null,
+                      (seats != null) && seats.requiresKey()));
+                if (spectatorsAllowed) {
+                    session.feed = spectatorFeed;
+                    spectatorFeed.subscribe(ctx);
+                }
             });
             ws.onClose(ctx -> {
-                Integer id = spectators.remove(ctx);
-                LOGGER.info("Spectator {} disconnected ({})", id, ctx.status());
+                Session session = sessions.remove(ctx);
+                if (session != null) {
+                    detach(ctx, session);
+                    LOGGER.info("Connection {} closed ({})", session.id, ctx.status());
+                }
             });
             ws.onError(ctx -> {
-                spectators.remove(ctx);
-                LOGGER.warn("Spectator socket error: {}", String.valueOf(ctx.error()));
+                Session session = sessions.remove(ctx);
+                if (session != null) {
+                    detach(ctx, session);
+                }
+                LOGGER.warn("Socket error: {}", String.valueOf(ctx.error()));
             });
             ws.onMessage(ctx -> handleMessage(ctx, ctx.message()));
         });
@@ -148,7 +173,7 @@ public final class GatewayServer implements AutoCloseable {
         app.start(bindHost, requestedPort);
         LOGGER.info("Web gateway listening on http://{}:{}{} (WebSocket {}; {})", bindHost, port(),
               clientIndex != null ? "/" : TEST_PAGE, WS_PATH,
-              clientIndex != null ? "spectator client" : "spectator client not built, serving the test page");
+              clientIndex != null ? "web client" : "web client not built, serving the test page");
         return this;
     }
 
@@ -167,56 +192,161 @@ public final class GatewayServer implements AutoCloseable {
         return clientIndex != null;
     }
 
-    /** Spectators are read-only: only {@code ping} and {@code resync} requests are understood. */
+    /** What one WebSocket connection is following: the spectator feed, a seat's feed, or nothing yet. */
+    private static final class Session {
+        final int id;
+        volatile @Nullable Feed feed;
+        volatile @Nullable Seat seat;
+        volatile boolean claiming;
+
+        Session(int id) {
+            this.id = id;
+        }
+    }
+
+    private void detach(WsContext ctx, Session session) {
+        Feed feed = session.feed;
+        if (feed != null) {
+            feed.unsubscribe(ctx);
+        }
+        Seat seat = session.seat;
+        if (seat != null) {
+            seat.removeOwner(ctx);
+        }
+        session.feed = null;
+        session.seat = null;
+    }
+
     private void handleMessage(WsContext ctx, String message) {
+        JsonNode node;
         String type;
         try {
-            JsonNode node = Frames.MAPPER.readTree(message);
+            node = Frames.MAPPER.readTree(message);
             type = node.path("type").asText("");
         } catch (Exception e) {
             send(ctx, Frames.error("bad-json", "Frames must be JSON objects with a 'type' field"));
             return;
         }
+        Session session = sessions.get(ctx);
+        if (session == null) {
+            return;
+        }
         switch (type) {
             case "ping" -> send(ctx, Frames.pong());
             case "resync" -> {
-                if (latestSnapshot == null) {
+                Feed feed = session.feed;
+                if ((feed == null) || !feed.sendLatest(ctx)) {
                     send(ctx, Frames.error("no-state", "No game state published yet"));
-                } else {
-                    sendLatest(ctx);
                 }
             }
-            default -> send(ctx, Frames.error("read-only",
-                  "This gateway is a read-only spectator feed; '" + type + "' is not accepted"));
+            case "join" -> join(ctx, session, node);
+            case "resume" -> resume(ctx, session, node.path("token").asText(""));
+            case "leave" -> leave(ctx, session);
+            default -> send(ctx, Frames.error((session.seat == null) ? "read-only" : "unknown-request",
+                  (session.seat == null)
+                        ? "Spectators are read-only; '" + type + "' is not accepted (join a seat first)"
+                        : "Unknown request '" + type + "'"));
         }
     }
 
-    /** The latest board frame (if any), then the latest state, so a state never arrives before its map. */
-    private void sendLatest(WsContext ctx) {
-        String boards = latestBoards;
-        String snapshot = latestSnapshot;
-        if (boards != null) {
-            send(ctx, boards);
+    private void join(WsContext ctx, Session session, JsonNode request) {
+        SeatManager manager = seats;
+        if (manager == null) {
+            send(ctx, Frames.error("no-seats", "This gateway does not seat players"));
+            return;
         }
-        if (snapshot != null) {
-            send(ctx, snapshot);
+        if ((session.seat != null) || session.claiming) {
+            send(ctx, Frames.error("already-seated", "Leave your current seat first"));
+            return;
+        }
+        Integer playerId = request.hasNonNull("playerId") ? request.get("playerId").asInt() : null;
+        String playerName = request.hasNonNull("player") ? request.get("player").asText() : null;
+        String key = request.hasNonNull("key") ? request.get("key").asText() : null;
+        if ((playerId == null) && (playerName == null)) {
+            send(ctx, Frames.error("bad-request", "join needs a playerId or a player name"));
+            return;
+        }
+        session.claiming = true;
+        seatWorker.execute(() -> {
+            try {
+                Seat seat = manager.claim(playerId, playerName, key);
+                if (!sessions.containsKey(ctx)) {
+                    // The browser went away while the seat was being opened; the sweeper releases it after the grace.
+                    return;
+                }
+                seatSession(ctx, session, seat);
+            } catch (Seat.SeatException e) {
+                send(ctx, Frames.error(e.code(), e.getMessage()));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (RuntimeException e) {
+                LOGGER.error(e, "Seat claim failed");
+                send(ctx, Frames.error("join-failed", String.valueOf(e.getMessage())));
+            } finally {
+                session.claiming = false;
+            }
+        });
+    }
+
+    private void resume(WsContext ctx, Session session, String token) {
+        SeatManager manager = seats;
+        Seat seat = (manager == null) ? null : manager.byToken(token);
+        if (seat == null) {
+            send(ctx, Frames.error("bad-token", "No seat with that token (it may have been released)"));
+            return;
+        }
+        if (session.seat == seat) {
+            seat.feed().sendLatest(ctx);
+            return;
+        }
+        seatSession(ctx, session, seat);
+    }
+
+    /** Moves a connection from whatever it followed onto a seat's feed. */
+    private void seatSession(WsContext ctx, Session session, Seat seat) {
+        detach(ctx, session);
+        session.seat = seat;
+        session.feed = seat.feed();
+        send(ctx, Frames.joined(seat.playerId(), seat.playerName(), seat.token()));
+        seat.addOwner(ctx);
+    }
+
+    private void leave(WsContext ctx, Session session) {
+        Seat seat = session.seat;
+        SeatManager manager = seats;
+        if (seat == null) {
+            send(ctx, Frames.error("not-seated", "You are not in a seat"));
+            return;
+        }
+        detach(ctx, session);
+        if (manager != null) {
+            seatWorker.execute(() -> manager.release(seat));
+        }
+        send(ctx, Frames.left(seat.playerId()));
+        if (spectatorsAllowed) {
+            session.feed = spectatorFeed;
+            spectatorFeed.subscribe(ctx);
         }
     }
 
-    /** Stores the board frame (sent to every later connection) and broadcasts it to all current spectators. */
+    /** The omniscient feed that {@link GameBridge} fills from the server's game. */
+    Feed spectatorFeed() {
+        return spectatorFeed;
+    }
+
+    /** Stores the board frame (sent to every later spectator) and broadcasts it to the current ones. */
     public void publishBoards(String boardsJson) {
-        latestBoards = boardsJson;
-        broadcast(boardsJson);
+        spectatorFeed.publishBoards(boardsJson);
     }
 
-    /** Stores the snapshot (sent to every later connection) and broadcasts it to all current spectators. */
+    /** Stores the snapshot (sent to every later spectator) and broadcasts it to the current ones. */
     public void publishSnapshot(String snapshotJson) {
-        latestSnapshot = snapshotJson;
-        broadcast(snapshotJson);
+        spectatorFeed.publishSnapshot(snapshotJson);
     }
 
+    /** Sends a frame to every connection, spectator or seated. */
     public void broadcast(String frame) {
-        for (WsContext ctx : spectators.keySet()) {
+        for (WsContext ctx : sessions.keySet()) {
             send(ctx, frame);
         }
     }
@@ -228,10 +358,33 @@ public final class GatewayServer implements AutoCloseable {
                     ctx.send(frame);
                 }
             } catch (Exception e) {
-                LOGGER.warn("Dropping spectator after failed send: {}", e.getMessage());
-                spectators.remove(ctx);
+                LOGGER.warn("Dropping connection after failed send: {}", e.getMessage());
+                Session session = sessions.remove(ctx);
+                if (session != null) {
+                    detach(ctx, session);
+                }
             }
         });
+    }
+
+    /** Lets browsers take player seats; without it {@code join} is refused. */
+    void setSeats(@Nullable SeatManager seats) {
+        this.seats = seats;
+    }
+
+    /** Creates the seat manager for {@code server}, sending through this gateway, and enables seats. */
+    SeatManager newSeatManager(megamek.server.Server server, @Nullable String seatKey, long graceMillis) {
+        SeatManager manager = new SeatManager(server, this::send, seatKey, graceMillis);
+        setSeats(manager);
+        return manager;
+    }
+
+    /**
+     * Turns the omniscient spectator feed off (for hidden-information games, where it would show every player
+     * everything). Connections then see nothing until they take a seat.
+     */
+    public void setSpectatorsAllowed(boolean allowed) {
+        this.spectatorsAllowed = allowed;
     }
 
     public void setGameAttachedSupplier(BooleanSupplier gameAttached) {
@@ -239,15 +392,19 @@ public final class GatewayServer implements AutoCloseable {
     }
 
     public String latestSnapshot() {
-        return latestSnapshot;
+        return spectatorFeed.latestSnapshot();
     }
 
     public String latestBoards() {
-        return latestBoards;
+        return spectatorFeed.latestBoards();
     }
 
     public int spectatorCount() {
-        return spectators.size();
+        return spectatorFeed.subscriberCount();
+    }
+
+    public int connectionCount() {
+        return sessions.size();
     }
 
     /** @return the bound port (differs from the requested one when 0 was requested) */
@@ -260,6 +417,7 @@ public final class GatewayServer implements AutoCloseable {
         if (app != null) {
             app.stop();
         }
+        seatWorker.shutdownNow();
         sender.shutdownNow();
     }
 }

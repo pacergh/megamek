@@ -61,7 +61,9 @@ public final class ViewModel {
 
     public record BoardSummary(int id, String name, int width, int height) {}
 
-    public record PlayerView(int id, String name, int team, String colour, boolean bot, boolean observer) {}
+    /** {@code ghost}: nobody is connected for this player, so the seat can be taken (by a Java client or a browser). */
+    public record PlayerView(int id, String name, int team, String colour, boolean bot, boolean observer,
+          boolean ghost) {}
 
     public record BoardView(int id, String name, int width, int height, List<HexView> hexes) {}
 

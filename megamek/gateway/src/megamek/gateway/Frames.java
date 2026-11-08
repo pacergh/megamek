@@ -44,26 +44,53 @@ import megamek.SuiteConstants;
 /**
  * Builds the JSON frames of the spectator protocol. Every frame is a JSON object with a {@code type} field:
  * {@code hello} (sent once on connect), {@code board} (all maps, on connect and when a map changes), {@code state} (a
- * full snapshot without hexes, see {@link ViewModelBuilder}), {@code error} and {@code pong}.
+ * full snapshot without hexes, see {@link ViewModelBuilder}), {@code joined} / {@code left} (seat changes),
+ * {@code error} and {@code pong}.
  */
 public final class Frames {
 
     /** Protocol identifier sent in the hello frame; bump when the frame shapes change incompatibly. */
-    public static final String PROTOCOL = "mm-spectator/0.2";
+    public static final String PROTOCOL = "mm-spectator/0.3";
 
     static final ObjectMapper MAPPER = new ObjectMapper().disable(SerializationFeature.FAIL_ON_EMPTY_BEANS);
 
     private Frames() {}
 
-    public static String hello(int spectatorId, boolean gameAttached) {
+    /**
+     * @param spectators whether this connection gets the omniscient spectator feed until it takes a seat
+     * @param seats      whether players can take seats ({@code join})
+     * @param seatKey    whether taking a seat needs the gateway's seat key
+     */
+    public static String hello(int connectionId, boolean gameAttached, boolean spectators, boolean seats,
+          boolean seatKey) {
         Map<String, Object> frame = new LinkedHashMap<>();
         frame.put("type", "hello");
         frame.put("protocol", PROTOCOL);
         frame.put("server", "MegaMek " + SuiteConstants.VERSION);
-        frame.put("spectatorId", spectatorId);
-        frame.put("role", "spectator");
-        frame.put("readOnly", true);
+        frame.put("connectionId", connectionId);
+        frame.put("role", spectators ? "spectator" : "none");
         frame.put("gameAttached", gameAttached);
+        frame.put("spectators", spectators);
+        frame.put("seats", seats);
+        frame.put("seatKey", seatKey);
+        return toJson(frame);
+    }
+
+    /** The connection now plays (and sees what the server shows) this player; the token resumes the seat later. */
+    public static String joined(int playerId, String playerName, String token) {
+        Map<String, Object> frame = new LinkedHashMap<>();
+        frame.put("type", "joined");
+        frame.put("playerId", playerId);
+        frame.put("playerName", playerName);
+        frame.put("token", token);
+        return toJson(frame);
+    }
+
+    /** The connection gave its seat back and is a spectator again (if spectators are allowed). */
+    public static String left(int playerId) {
+        Map<String, Object> frame = new LinkedHashMap<>();
+        frame.put("type", "left");
+        frame.put("playerId", playerId);
         return toJson(frame);
     }
 

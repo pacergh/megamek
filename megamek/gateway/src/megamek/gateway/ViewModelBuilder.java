@@ -91,11 +91,18 @@ public final class ViewModelBuilder {
     }
 
     public static State build(Game game, long seq, long boardRevision) {
+        return build(game, seq, boardRevision, game.getUUIDString());
+    }
+
+    /**
+     * @param gameId the id to report; a seated player's client-side game has its own id, so seats report the server's
+     */
+    public static State build(Game game, long seq, long boardRevision, String gameId) {
         List<RoundReports> rounds = reports(game);
         return new State("state",
               SCHEMA_VERSION,
               seq,
-              game.getUUIDString(),
+              gameId,
               game.getPhase().name().toLowerCase(Locale.ROOT),
               game.getCurrentRound(),
               activePlayerId(game),
@@ -115,11 +122,15 @@ public final class ViewModelBuilder {
 
     /** The {@code board} frame: all boards of the game with their hexes, ordered by board id. */
     public static Boards buildBoards(Game game, long revision) {
+        return buildBoards(game, revision, game.getUUIDString());
+    }
+
+    public static Boards buildBoards(Game game, long revision, String gameId) {
         List<BoardView> boards = new ArrayList<>();
         for (Board board : sortedBoards(game)) {
             boards.add(board(board));
         }
-        return new Boards("board", SCHEMA_VERSION, game.getUUIDString(), revision, boards);
+        return new Boards("board", SCHEMA_VERSION, gameId, revision, boards);
     }
 
     private static @Nullable Integer activePlayerId(Game game) {
@@ -137,7 +148,8 @@ public final class ViewModelBuilder {
         List<PlayerView> players = new ArrayList<>();
         for (Player player : game.getPlayersList()) {
             players.add(new PlayerView(player.getId(), player.getName(), player.getTeam(),
-                  player.getColour().name().toLowerCase(Locale.ROOT), player.isBot(), player.isObserver()));
+                  player.getColour().name().toLowerCase(Locale.ROOT), player.isBot(), player.isObserver(),
+                  player.isGhost()));
         }
         players.sort(Comparator.comparingInt(PlayerView::id));
         return players;

@@ -59,6 +59,10 @@ import megamek.server.Server;
  *   --pace MS          with --bots: the watcher waits MS milliseconds in every report phase (default 0)
  *   --loop             with --bots: when a game ends, reload the scenario and play again (demo kiosk mode);
  *                      implies --rounds 20 unless --rounds is given
+ *   --seat-key KEY     browsers must present KEY to take a player seat (MegaMek has no connection password)
+ *   --seat-grace S     keep a seat whose browser went away for S seconds so it can resume (default 120)
+ *   --no-seats         browsers cannot take seats (spectating only)
+ *   --no-spectators    no omniscient spectator feed (use for double-blind / hidden-unit games); seats only
  *   --demo             gateway only, no engine: publish a hardcoded fake state (transport test)
  * </pre>
  */
@@ -80,6 +84,10 @@ public final class GatewayMain {
         long pace = 0;
         boolean loop = false;
         File scenario = null;
+        String seatKey = null;
+        long seatGraceMillis = SeatManager.DEFAULT_GRACE_MILLIS;
+        boolean seatsEnabled = true;
+        boolean spectators = true;
         List<String> serverArgs = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
@@ -91,6 +99,10 @@ public final class GatewayMain {
                 case "--rounds" -> rounds = Integer.parseInt(args[++i]);
                 case "--pace" -> pace = Long.parseLong(args[++i]);
                 case "--loop" -> loop = true;
+                case "--seat-key" -> seatKey = args[++i];
+                case "--seat-grace" -> seatGraceMillis = Long.parseLong(args[++i]) * 1000;
+                case "--no-seats" -> seatsEnabled = false;
+                case "--no-spectators" -> spectators = false;
                 default -> serverArgs.add(args[i]);
             }
         }
@@ -101,7 +113,9 @@ public final class GatewayMain {
             rounds = DEFAULT_LOOP_ROUNDS;
         }
 
-        GatewayServer gateway = new GatewayServer(wsHost, wsPort).start();
+        GatewayServer gateway = new GatewayServer(wsHost, wsPort);
+        gateway.setSpectatorsAllowed(spectators);
+        gateway.start();
         Runtime.getRuntime().addShutdownHook(new Thread(gateway::close, "Gateway shutdown"));
         if (demo) {
             gateway.publishBoards(Frames.toJson(fakeBoards()));
@@ -122,6 +136,10 @@ public final class GatewayMain {
 
         GameBridge bridge = new GameBridge(server, gateway).start();
         Runtime.getRuntime().addShutdownHook(new Thread(bridge::close, "Gateway bridge shutdown"));
+        if (seatsEnabled) {
+            SeatManager seats = gateway.newSeatManager(server, seatKey, seatGraceMillis);
+            Runtime.getRuntime().addShutdownHook(new Thread(seats::close, "Gateway seats shutdown"));
+        }
 
         if (scenario != null) {
             ScenarioSeeder seeder = new ScenarioSeeder(server);

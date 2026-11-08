@@ -86,6 +86,14 @@ export class Playback<T> {
     this.events.changed();
   }
 
+  /** Drops the backlog without showing anything (the feed changed under it). */
+  clear(): void {
+    this.clearTimer();
+    this.queue.length = 0;
+    this.lastShown = -Infinity;
+    this.events.changed();
+  }
+
   /** Jumps to the newest frame, discarding the backlog. */
   flush(): void {
     this.clearTimer();

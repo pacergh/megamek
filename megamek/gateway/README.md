@@ -21,6 +21,7 @@ only reads.
 | `src/megamek/gateway/GameBridge.java` | Game listener → snapshots (immediate on phase/turn, debounced otherwise) |
 | `src/megamek/gateway/ViewModel*.java` | The JSON view model and its builder |
 | `src/megamek/gateway/AttackExtractor.java` | Structured attacks read from the engine's round reports |
+| `src/megamek/gateway/Seat*.java`, `Feed.java`, `GameSource.java` | Browser seats: an engine client per seat, its own filtered feed |
 | `src/megamek/gateway/ScenarioSeeder.java` | Loads an MMS scenario into the running server; optional Princess bots |
 | `client/` | HTML5 spectator client (Vite + TypeScript), served at `/` when built — see below and `client/NOTES.md` |
 | `resources/megamek/gateway/web/spectator-test.html` | The spike's minimal canvas page, kept as a fallback at `/spectator-test.html` |
@@ -44,7 +45,13 @@ Then open <http://localhost:8080/> — the spectator client if it was built (nex
 
 Gateway options (anything else goes to the dedicated server, e.g. `-port`, `-password`, a savegame file):
 `--ws-port N` (8080), `--ws-host H` (0.0.0.0), `--scenario FILE`, `--bots`, `--rounds N`, `--pace MS`, `--loop`,
+`--seat-key KEY` (browsers need it to take a seat), `--seat-grace S` (keep an abandoned seat S seconds, default 120),
+`--no-seats`, `--no-spectators` (no omniscient feed: use it for double-blind / hidden-unit games),
 `--demo` (no engine; a hardcoded frame).
+
+Browser players: run a scenario without `--bots` (e.g. `gateway/scenarios/GatewayTestDuel.mms`) and pick a seat in
+the client's "Play as" menu, or open `/?seat=Red%20Team`. Each seat is an engine client connected to the server, so a
+seated browser sees exactly what the server shows that player.
 
 ## Spectator client (`client/`)
 
@@ -82,12 +89,13 @@ Esc deselect.
 `client/test/contract.test.ts` parses `ViewModel.java`, `Frames.java` and the Java wire-contract test and fails
 `npm run build` if the TypeScript types (`client/src/protocol.ts`) drift from them.
 
-## Protocol (`mm-spectator/0.2`)
+## Protocol (`mm-spectator/0.3`)
 
 Server → client frames: `hello` (on connect), `board` (every map with its hexes; on connect and whenever a map
-changes), `state` (full snapshot without hexes; names its `boardRevision`), `error`, `pong`. On connect and on
-`resync` the latest `board` frame is sent before the latest `state`. Client → server: `{"type":"ping"}`,
-`{"type":"resync"}`; anything else gets `error` / `read-only`.
+changes), `state` (full snapshot without hexes; names its `boardRevision`), `joined` / `left` (seat changes),
+`error`, `pong`. On connect, `resync` and seat changes the latest `board` frame is sent before the latest `state`.
+Client → server: `ping`, `resync`, `join {playerId | player, key?}`, `resume {token}`, `leave`. Spectators get
+`error` / `read-only` for anything else.
 See `ViewModel.java` for the shapes and `docs/sample-board-frame.json` / `docs/sample-state-frame.json` for real
 captured frames.
 
@@ -96,4 +104,5 @@ captured frames.
   locations), read from the engine's reports by `AttackExtractor`.
 - `state.victory`: winners, only in the victory phase.
 
-The spectator view is omniscient (no double-blind filtering) — fine for open arena spectating, not for players.
+The spectator feed is omniscient (no double-blind filtering) — fine for open arena spectating; a seated player's feed
+is built from that player's engine client, which the server filters (double-blind, hidden units, obscured reports).

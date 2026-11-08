@@ -1,0 +1,166 @@
+// MegaMek web client - taking a player's seat (protocol 0.3). GPLv3, part of MegaMek.
+//
+// A connection starts as a spectator (omniscient feed) unless the gateway disabled spectating. "Play as" takes a
+// player's seat: the gateway connects an engine client for that player, and from then on this connection sees only
+// what the server shows that player. The resume token is kept per browser tab (sessionStorage), so a reload or a
+// dropped connection resumes the seat instead of losing it. ?seat=<player name> takes a seat on load.
+import { playerColour } from "./colours";
+import { h, replace } from "./dom";
+import type { ClientRequest, HelloFrame, JoinedFrame, PlayerView, StateFrame } from "./protocol";
+
+const STORAGE_KEY = "mm.seat";
+
+export interface Seat {
+  playerId: number;
+  playerName: string;
+  token: string;
+}
+
+/** The seat to resume in this tab, if any (storage may be unavailable: private mode, previews). */
+export function loadSeat(storage: Pick<Storage, "getItem"> | null): Seat | null {
+  try {
+    const raw = storage?.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const seat = JSON.parse(raw) as Partial<Seat>;
+    return typeof seat.token === "string" && typeof seat.playerId === "number" && typeof seat.playerName === "string"
+      ? (seat as Seat)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function storeSeat(storage: Pick<Storage, "setItem" | "removeItem"> | null, seat: Seat | null): void {
+  try {
+    if (seat) storage?.setItem(STORAGE_KEY, JSON.stringify(seat));
+    else storage?.removeItem(STORAGE_KEY);
+  } catch {
+    // Not fatal: the seat just won't survive a reload.
+  }
+}
+
+/** Players a browser may take: nobody is connected for them. Observers without units are offered last. */
+export function openSeats(players: readonly PlayerView[]): PlayerView[] {
+  return players.filter((p) => p.ghost).sort((a, b) => Number(a.observer) - Number(b.observer) || a.id - b.id);
+}
+
+/** What to send right after hello: resume a stored seat, or join the one named by ?seat=, or nothing. */
+export function initialSeatRequest(hello: HelloFrame, stored: Seat | null, seatParam: string | null): ClientRequest | null {
+  if (!hello.seats) return null;
+  if (stored) return { type: "resume", token: stored.token };
+  if (seatParam) return { type: "join", player: seatParam };
+  return null;
+}
+
+function sessionStore(): Storage | null {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+export class SeatPanel {
+  readonly el = h("span", { class: "seat" });
+  private hello: HelloFrame | null = null;
+  private seat: Seat | null = loadSeat(sessionStore());
+  private players: PlayerView[] = [];
+  private pending = false;
+  private readonly picker = h("select", { "aria-label": "Player seat to take" });
+  private readonly keyInput = h("input", { type: "password", placeholder: "seat key", size: 8, "aria-label": "Seat key" });
+  private readonly joinBtn = h("button", { class: "small", title: "Take this player's seat: you then see only what that player sees" }, "Play as");
+  private readonly leaveBtn = h("button", { class: "small", title: "Give the seat back and spectate again" }, "Leave");
+
+  constructor(
+    private readonly send: (request: ClientRequest) => void,
+    private readonly changed: (seat: Seat | null) => void,
+  ) {
+    this.joinBtn.addEventListener("click", () => {
+      const id = Number(this.picker.value);
+      if (!Number.isFinite(id) || this.pending) return;
+      this.pending = true;
+      const key = this.keyInput.value.trim();
+      this.send(key ? { type: "join", playerId: id, key } : { type: "join", playerId: id });
+      this.render();
+    });
+    this.leaveBtn.addEventListener("click", () => this.send({ type: "leave" }));
+    this.render();
+  }
+
+  get current(): Seat | null {
+    return this.seat;
+  }
+
+  onHello(hello: HelloFrame): ClientRequest | null {
+    this.hello = hello;
+    const params = new URLSearchParams(location.search);
+    const request = initialSeatRequest(hello, this.seat, params.get("seat"));
+    this.pending = request !== null;
+    this.render();
+    return request;
+  }
+
+  onJoined(frame: JoinedFrame): void {
+    this.seat = { playerId: frame.playerId, playerName: frame.playerName, token: frame.token };
+    this.pending = false;
+    storeSeat(sessionStore(), this.seat);
+    this.render();
+    this.changed(this.seat);
+  }
+
+  onLeft(): void {
+    this.seat = null;
+    this.pending = false;
+    storeSeat(sessionStore(), null);
+    this.render();
+    this.changed(null);
+  }
+
+  /** A seat request failed (seat-taken, bad-token, ...). A stale stored token is forgotten. */
+  onError(code: string): void {
+    if (!this.pending) return;
+    this.pending = false;
+    if (code === "bad-token") {
+      this.seat = null;
+      storeSeat(sessionStore(), null);
+      this.changed(null);
+    }
+    this.render();
+  }
+
+  update(state: StateFrame): void {
+    this.players = state.players;
+    this.render();
+  }
+
+  private render(): void {
+    const hello = this.hello;
+    if (!hello || !hello.seats) {
+      replace(this.el);
+      return;
+    }
+    if (this.seat) {
+      const me = this.players.find((p) => p.id === this.seat!.playerId);
+      replace(
+        this.el,
+        h("span", { class: "k" }, "Playing as"),
+        h("span", { class: "swatch", style: `background:${playerColour(this.players, this.seat.playerId)}` }),
+        h("b", {}, me?.name ?? this.seat.playerName),
+        this.leaveBtn,
+      );
+      return;
+    }
+    const open = openSeats(this.players);
+    const previous = this.picker.value;
+    replace(this.picker, ...open.map((p) => h("option", { value: p.id }, `${p.name}${p.observer ? " (observer)" : ""}`)));
+    if (open.some((p) => String(p.id) === previous)) this.picker.value = previous;
+    this.joinBtn.disabled = this.pending || open.length === 0;
+    this.joinBtn.textContent = this.pending ? "Joining…" : "Play as";
+    replace(
+      this.el,
+      open.length ? this.picker : h("span", { class: "k", title: "Every player is connected" }, "no open seats"),
+      hello.seatKey ? this.keyInput : null,
+      open.length ? this.joinBtn : null,
+    );
+  }
+}

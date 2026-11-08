@@ -97,4 +97,17 @@ describe("Playback", () => {
     expect(stepFromQuery("?step=250")).toBe(250);
     expect(stepFromQuery("?step=abc")).toBe(DEFAULT_STEP_MS);
   });
+
+  it("clear drops the backlog without showing it", () => {
+    const p = make(500);
+    p.setPaused(true);
+    p.push(1);
+    p.push(2);
+    p.clear();
+    expect(p.length).toBe(0);
+    p.setPaused(false);
+    p.push(3);
+    advance(1);
+    expect(shown).toEqual([3]);
+  });
 });

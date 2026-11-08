@@ -7,6 +7,8 @@ import {
   type ClientRequest,
   type ErrorFrame,
   type HelloFrame,
+  type JoinedFrame,
+  type LeftFrame,
   type StateFrame,
 } from "./protocol";
 
@@ -18,6 +20,10 @@ export interface ConnectionEvents {
   /** Every map with its hexes; sent on connect and whenever a map changes, before the states that use it. */
   boards(frame: BoardFrame): void;
   state(frame: StateFrame): void;
+  /** This connection took (or resumed) a seat. */
+  joined(frame: JoinedFrame): void;
+  /** This connection gave its seat back. */
+  left(frame: LeftFrame): void;
   error(frame: ErrorFrame): void;
   /** Round-trip time of the last ping, in ms. */
   latency(ms: number): void;
@@ -75,6 +81,10 @@ export class Connection {
   /** Asks the gateway to re-send its latest snapshot. */
   resync(): void {
     this.send({ type: "resync" });
+  }
+
+  get isOpen(): boolean {
+    return this.socket?.readyState === WebSocket.OPEN;
   }
 
   private open(): void {
@@ -146,6 +156,12 @@ export class Connection {
           }
         }
         this.events.state(frame);
+        break;
+      case "joined":
+        this.events.joined(frame);
+        break;
+      case "left":
+        this.events.left(frame);
         break;
       case "error":
         this.events.error(frame);
