@@ -1,0 +1,75 @@
+/*
+ * Copyright (C) 2026 The MegaMek Team. All Rights Reserved.
+ *
+ * This file is part of MegaMek.
+ *
+ * MegaMek is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License (GPL),
+ * version 3 or (at your option) any later version,
+ * as published by the Free Software Foundation.
+ *
+ * MegaMek is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty
+ * of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details.
+ *
+ * A copy of the GPL should have been included with this project;
+ * if not, see <https://www.gnu.org/licenses/>.
+ *
+ * NOTICE: The MegaMek organization is a non-profit group of volunteers
+ * creating free software for the BattleTech community.
+ *
+ * MechWarrior, BattleMech, `Mech and AeroTech are registered trademarks
+ * of The Topps Company, Inc. All Rights Reserved.
+ *
+ * Catalyst Game Labs and the Catalyst Game Labs logo are trademarks of
+ * InMediaRes Productions, LLC.
+ *
+ * MechWarrior Copyright Microsoft Corporation. MegaMek was created under
+ * Microsoft's "Game Content Usage Rules"
+ * <https://www.xbox.com/en-US/developers/rules> and it is not endorsed by or
+ * affiliated with Microsoft.
+ */
+
+package megamek.gateway;
+
+import java.util.List;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+
+/**
+ * The JSON view model sent to spectators. These records are the wire contract: field names and nesting map one to
+ * one onto the JSON (Jackson serializes record components in declaration order). Coordinates are MegaMek's native
+ * 0-based board coordinates (the Java client displays them 1-based, e.g. x=3,y=11 is hex "0412").
+ */
+public final class ViewModel {
+
+    private ViewModel() {}
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record State(String type, int schemaVersion, long seq, String gameId, String phase, int round,
+          Integer activePlayerId, String activePlayer, List<PlayerView> players, BoardView board,
+          List<UnitView> units, List<LogEntry> log) {}
+
+    public record PlayerView(int id, String name, int team, String colour, boolean bot, boolean observer) {}
+
+    public record BoardView(int id, String name, int width, int height, int boardCount, List<HexView> hexes) {}
+
+    /** {@code terrain} entries are {@code "<terrain name>:<level>"}, using MegaMek's internal terrain names. */
+    public record HexView(int x, int y, int elevation, List<String> terrain) {}
+
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record UnitView(int id, String name, String chassis, String model, String unitType, int ownerId,
+          String owner, Position pos, int boardId, int facing, int secondaryFacing, int elevation, double tonnage,
+          Movement move, int armorRemaining, int armorMax, int internalRemaining, int internalMax, int heat,
+          boolean shutdown, boolean prone, boolean destroyed, boolean doomed, boolean deployed, boolean done,
+          boolean removed, Pilot pilot) {}
+
+    public record Position(int x, int y) {}
+
+    public record Movement(int walk, int run, int jump) {}
+
+    public record Pilot(String name, int gunnery, int piloting, int hits, boolean unconscious, boolean dead) {}
+
+    public record LogEntry(int round, String text) {}
+}

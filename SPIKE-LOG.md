@@ -46,3 +46,31 @@ Branch: `spike/web-gateway` (local only, never pushed). Base: `main` @ `995e0ad5
 - **Verified:** `./gradlew :megamek:runGateway -PgatewayArgs="--demo"`; browser pane at http://localhost:8080/ showed
   `hello` + fake `state`, canvas rendered 16×17 hexes + 2 units. Scripted WS check returned
   `hello, state, error:read-only, pong, error:bad-json`.
+
+## Milestone 3 — View-model serializer
+
+- `ViewModel` (Java records = the wire contract) + `ViewModelBuilder.build(Game, seq)` / `buildJson(...)`.
+  Read-only over the authoritative `Game`; nothing is re-implemented — MP, armor, heat etc. are whatever the engine
+  reports (e.g. the test Atlas at 7 heat reports walk 2 / run 3, not its 3/5 base — the engine applies heat effects).
+- Fallback harness `SampleGames.twoUnitGame()` (gateway/unittests): 16×17 board with hill/woods/water, Alice's Archer
+  ARC-2R vs Bob's Atlas AS7-D (unit files from `megamek/testresources/data/mekfiles`, already in the repo), round 3,
+  movement phase, damage + heat + pilot hits, per-round initiative reports.
+- Tests: `./gradlew :megamek:gatewayTest` → 9/9 pass (`ViewModelBuilderTest` 7, `GatewayServerTest` 2 — the latter uses
+  a real `java.net.http.WebSocket` client against the embedded server on a random port).
+- Deviations from the target schema (deliberate):
+  - Coordinates are MegaMek-native **0-based** (`x=3,y=11` is the Java client's hex "0412").
+  - `turn` is called **`round`** (MegaMek's term; "turn" means one player's move within a phase). `activePlayerId`
+    added alongside `activePlayer`.
+  - Terrain entries are always `"name:level"` using `Terrains.getName` internal names (`woods:1`, `water:1`,
+    `building:2`, `pavement:1`), never bare names, so clients parse one format.
+  - Added: `schemaVersion`, `seq` (monotonic snapshot counter), `players[]`, `board.id/name/boardCount`,
+    unit `chassis/model/unitType/ownerId/boardId/secondaryFacing/armorMax/internalMax/doomed/deployed/done/removed`,
+    pilot `unconscious/dead`. Units that left the game (graveyard) are listed with `removed:true, pos:null`.
+- Findings:
+  - `GameReports` stores rounds positionally (`add()` appends a new list whenever the round is "new"), so reports must
+    be added in round order; round 0 is filed under round 1. The builder reads rounds `max(1,r-1)..r`.
+  - `Report.text()` returns HTML (spans, `<br>`, sprite `<img>` codes); flattened to plain text lines. It is stateful
+    (`tagCounter`) → must be called under the game lock. `Report` imports Swing/`GUIPreferences` (client coupling).
+  - `Player.getColour()` returns `megamek.client.ui.util.PlayerColour` — engine model depends on a client-UI package.
+  - **The view is omniscient** (no double-blind / hidden-unit / obscured-report filtering) — SPIKE-TODO before
+    exposing to players of a hidden-information game.
