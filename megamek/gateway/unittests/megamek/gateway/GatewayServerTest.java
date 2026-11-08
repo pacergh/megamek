@@ -72,9 +72,10 @@ class GatewayServerTest {
     }
 
     @Test
-    void spectatorGetsHelloThenLatestStateThenLiveUpdatesAndIsReadOnly() throws Exception {
-        String snapshot = ViewModelBuilder.buildJson(SampleGames.twoUnitGame(), 1);
-        gateway.publishSnapshot(snapshot);
+    void spectatorGetsHelloThenBoardsThenLatestStateThenLiveUpdatesAndIsReadOnly() throws Exception {
+        var game = SampleGames.twoUnitGame();
+        gateway.publishBoards(Frames.toJson(ViewModelBuilder.buildBoards(game, 1)));
+        gateway.publishSnapshot(Frames.toJson(ViewModelBuilder.build(game, 1, 1)));
 
         BlockingQueue<String> frames = new LinkedBlockingQueue<>();
         WebSocket socket = HttpClient.newHttpClient().newWebSocketBuilder()
@@ -86,9 +87,15 @@ class GatewayServerTest {
         assertEquals(Frames.PROTOCOL, hello.get("protocol").asText());
         assertTrue(hello.get("readOnly").asBoolean());
 
+        JsonNode boards = next(frames);
+        assertEquals("board", boards.get("type").asText());
+        assertEquals(16 * 17, boards.get("boards").get(0).get("hexes").size());
+
         JsonNode state = next(frames);
         assertEquals("state", state.get("type").asText());
         assertEquals(2, state.get("units").size());
+        assertEquals(1, state.get("boardRevision").asInt());
+        assertTrue(state.get("boards").get(0).get("hexes") == null, "state frames carry no hexes");
 
         gateway.publishSnapshot(ViewModelBuilder.buildJson(SampleGames.twoUnitGame(), 2));
         assertEquals(2, next(frames).get("seq").asInt());
@@ -100,6 +107,10 @@ class GatewayServerTest {
 
         socket.sendText("{\"type\":\"ping\"}", true).get(5, TimeUnit.SECONDS);
         assertEquals("pong", next(frames).get("type").asText());
+
+        socket.sendText("{\"type\":\"resync\"}", true).get(5, TimeUnit.SECONDS);
+        assertEquals("board", next(frames).get("type").asText());
+        assertEquals("state", next(frames).get("type").asText());
 
         assertEquals(1, gateway.spectatorCount());
         socket.sendClose(WebSocket.NORMAL_CLOSURE, "bye").get(5, TimeUnit.SECONDS);

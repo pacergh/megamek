@@ -106,3 +106,44 @@ Short log of the decisions behind `megamek/gateway/client/` (branch `feature/spe
   "Spacecraft Crew from …"); the first heuristic (name contains "crew") missed the live "Pilot Unnamed".
 - The browser logs its own "WebSocket connection failed" lines while the gateway is down; the client cannot suppress
   those and reconnects with backoff. Normal operation logs nothing above debug level.
+
+---
+
+# Web client track (branch `feature/web-client`)
+
+Roadmap C1–C6 (spectator richness → per-player views → command path → interactive UI → cross-play → robustness).
+Each milestone appends its plan and decisions here; the gateway-side notes are in `../README.md`.
+
+## C1 — wire upgrades + spectator richness (protocol `mm-spectator/0.2`, schema 2)
+
+Plan: (1) a separate `board` frame with every map's hexes, sent on connect and on change, `state` keeps only board
+summaries + `boardRevision`; (2) terrain exits on the wire; (3) structured attacks from the engine's reports; (4)
+victory info; (5) all boards of multi-board games. Bump protocol, update `ViewModel.java`/`Frames.java`, the Java
+wire-contract test and `test/contract.test.ts`; consume everything in the client.
+
+Decisions:
+- **Board frame** `{type:"board", schemaVersion, gameId, revision, boards:[{id,name,width,height,hexes}]}`. The
+  bridge rebuilds boards only when a board event fired (plus a 2 s safety tick) and publishes a new revision only when
+  the hexes actually differ; the frame is always published before the first state naming its revision. The client
+  keeps the last 8 revisions and draws each queued state on the map it was taken with (board frames bypass the
+  playback queue). State frames went from ~23 KB to ~7 KB raw in the duel.
+- **Exits** as a suffix on the terrain string, `"road:1@9"` (bit d = direction d), rather than a separate map: one
+  string format, the descriptors stay `string[]`. Sent for every terrain whose `Terrain.getExits()` is non-zero (the
+  engine computes automatic exits too, so ground fluff and inclines carry them; the client ignores those). Roads and
+  bridges now follow the exits exactly; without exits (an old gateway) the neighbour guess is the fallback. Cliffs:
+  `cliff_top` exits are drawn as heavy toothed edges.
+- **Attacks** (`AttackExtractor`, gateway): read from the round's `Report`s by message id (3100/3115/3150/3155/…,
+  4005/4010/4025/…, 6065/6070/6130/6175) plus the `data-entity-id` spans `Report.addDesc` writes and the engine's
+  own `success`/`miss` markup. **No engine change, no rules**: every number is the engine's. Damage transfers (6130)
+  are subtracted so each point counts once; a "Piloting Rolls"/fall/phase header ends the attack so fall damage is not
+  credited to the last weapon (both found live, both covered by `AttackExtractorTest`). Values the reports don't
+  carry (obscured double-blind copies) stay null. Current round only.
+- **Victory**: `{draw, playerId, teamId, winners[]}` only in the victory phase, from `Game.getVictoryPlayerId/Team`
+  (set by the engine before it enters the phase).
+- **Client**: `AttackLayer` draws one line per attacker→target pair (solid orange = any hit, dashed grey = all
+  missed, physical in gold), offset sideways so fire in both directions shows as two lines, with `hits/shots · dmg`
+  labels when zoomed in; attacks not seen before animate (tracer, then a flash with `-N` on a hit or a puff on a
+  miss), staggered in report order; a big batch (joining mid-round) is shown statically. `F` toggles. The unit
+  detail panel lists the unit's attacks of the round. Victory banner names the winners. Board tabs appear for
+  multi-board games (units are drawn per board).
+- Not verified live: multi-board rendering (no multi-board scenario on this machine; covered by Java + unit tests).

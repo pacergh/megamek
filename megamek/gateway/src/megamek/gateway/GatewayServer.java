@@ -79,6 +79,7 @@ public final class GatewayServer implements AutoCloseable {
     });
 
     private volatile String latestSnapshot;
+    private volatile String latestBoards;
     private String clientIndex;
     private volatile BooleanSupplier gameAttached = () -> false;
     private Javalin app;
@@ -131,10 +132,7 @@ public final class GatewayServer implements AutoCloseable {
                 spectators.put(ctx, id);
                 LOGGER.info("Spectator {} connected from {}", id, ctx.session.getRemoteAddress());
                 send(ctx, Frames.hello(id, gameAttached.getAsBoolean()));
-                String snapshot = latestSnapshot;
-                if (snapshot != null) {
-                    send(ctx, snapshot);
-                }
+                sendLatest(ctx);
             });
             ws.onClose(ctx -> {
                 Integer id = spectators.remove(ctx);
@@ -182,12 +180,33 @@ public final class GatewayServer implements AutoCloseable {
         switch (type) {
             case "ping" -> send(ctx, Frames.pong());
             case "resync" -> {
-                String snapshot = latestSnapshot;
-                send(ctx, snapshot != null ? snapshot : Frames.error("no-state", "No game state published yet"));
+                if (latestSnapshot == null) {
+                    send(ctx, Frames.error("no-state", "No game state published yet"));
+                } else {
+                    sendLatest(ctx);
+                }
             }
             default -> send(ctx, Frames.error("read-only",
                   "This gateway is a read-only spectator feed; '" + type + "' is not accepted"));
         }
+    }
+
+    /** The latest board frame (if any), then the latest state, so a state never arrives before its map. */
+    private void sendLatest(WsContext ctx) {
+        String boards = latestBoards;
+        String snapshot = latestSnapshot;
+        if (boards != null) {
+            send(ctx, boards);
+        }
+        if (snapshot != null) {
+            send(ctx, snapshot);
+        }
+    }
+
+    /** Stores the board frame (sent to every later connection) and broadcasts it to all current spectators. */
+    public void publishBoards(String boardsJson) {
+        latestBoards = boardsJson;
+        broadcast(boardsJson);
     }
 
     /** Stores the snapshot (sent to every later connection) and broadcasts it to all current spectators. */
@@ -221,6 +240,10 @@ public final class GatewayServer implements AutoCloseable {
 
     public String latestSnapshot() {
         return latestSnapshot;
+    }
+
+    public String latestBoards() {
+        return latestBoards;
     }
 
     public int spectatorCount() {

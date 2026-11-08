@@ -2,10 +2,11 @@
 //
 // Reads the Java sources that define the spectator protocol and fails when src/protocol.ts no longer matches them:
 //   - ViewModel.java          record components (names, order, basic type) for every record
-//   - ViewModelBuilderTest    the Java wire-contract test's asserted field sets (jsonMatchesTheDocumentedSchema)
+//   - ViewModelBuilderTest    the Java wire-contract test's asserted field sets (jsonMatchesTheDocumentedSchema),
+//                             for both the state and the board frame
 //   - Frames.java             hello / error / pong field sets and the protocol id
 //   - ViewModelBuilder.java   SCHEMA_VERSION
-//   - docs/sample-state-frame.json validates against the descriptors
+//   - docs/sample-state-frame.json and docs/sample-board-frame.json validate against the descriptors
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -121,20 +122,27 @@ describe("Java wire-contract test (ViewModelBuilderTest.jsonMatchesTheDocumented
   const start = contractTestJava.indexOf("void jsonMatchesTheDocumentedSchema");
   const end = contractTestJava.indexOf("private static Set<String> fieldNames", start);
   const body = contractTestJava.slice(start, end);
-  // Which JSON node each asserted field set belongs to, keyed by the last get("...") in the fieldNames(...) argument.
+  // Which JSON node each asserted field set belongs to, keyed by "<variable>.<last get("...")>" of the fieldNames(...)
+  // argument: `root` is the state frame, `boardFrame` the board frame.
   const nodeToRecord: Record<string, RecordName> = {
-    "": "State",
-    board: "BoardView",
-    hexes: "HexView",
-    units: "UnitView",
-    move: "Movement",
-    pilot: "Pilot",
-    log: "LogEntry",
+    root: "State",
+    "root.boards": "BoardSummary",
+    "root.players": "PlayerView",
+    "root.units": "UnitView",
+    "root.move": "Movement",
+    "root.pilot": "Pilot",
+    "root.attacks": "AttackView",
+    "root.victory": "VictoryView",
+    "root.log": "LogEntry",
+    boardFrame: "Boards",
+    "boardFrame.boards": "BoardView",
+    "boardFrame.hexes": "HexView",
   };
   const assertions = [...body.matchAll(/assertEquals\(Set\.of\(([^)]*)\),\s*fieldNames\(([^;]*)\);/g)].map((m) => {
     const fields = [...m[1]!.matchAll(/"(\w+)"/g)].map((f) => f[1]!);
+    const variable = /^\s*(\w+)/.exec(m[2]!)?.[1] ?? "";
     const gets = [...m[2]!.matchAll(/get\("(\w+)"\)/g)].map((g) => g[1]!);
-    return { fields, node: gets.at(-1) ?? "" };
+    return { fields, node: gets.length ? `${variable}.${gets.at(-1)}` : variable };
   });
 
   it("still asserts the same set of JSON nodes", () => {
@@ -169,10 +177,22 @@ describe("Frames.java", () => {
   it("schema version", () => expect(builderJava).toContain(`SCHEMA_VERSION = ${SCHEMA_VERSION};`));
 });
 
-describe("captured sample frame", () => {
+describe("captured sample frames", () => {
   it("docs/sample-state-frame.json validates against the descriptors", () => {
     const frame: unknown = JSON.parse(read("docs/sample-state-frame.json"));
     expect(validate(frame, "State")).toEqual([]);
+  });
+
+  it("docs/sample-board-frame.json validates against the descriptors", () => {
+    const frame: unknown = JSON.parse(read("docs/sample-board-frame.json"));
+    expect(validate(frame, "Boards")).toEqual([]);
+  });
+
+  it("the sample state frame names the sample board frame's revision", () => {
+    const state = JSON.parse(read("docs/sample-state-frame.json")) as { boardRevision: number; gameId: string };
+    const board = JSON.parse(read("docs/sample-board-frame.json")) as { revision: number; gameId: string };
+    expect(state.boardRevision).toBe(board.revision);
+    expect(state.gameId).toBe(board.gameId);
   });
 
   it("validation reports drift", () => {

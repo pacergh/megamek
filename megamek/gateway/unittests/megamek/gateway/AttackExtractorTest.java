@@ -1,0 +1,144 @@
+/*
+ * Copyright (C) 2026 The MegaMek Team. All Rights Reserved.
+ *
+ * This file is part of MegaMek.
+ *
+ * MegaMek is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License (GPL),
+ * version 3 or (at your option) any later version,
+ * as published by the Free Software Foundation.
+ *
+ * MegaMek is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty
+ * of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details.
+ *
+ * A copy of the GPL should have been included with this project;
+ * if not, see <https://www.gnu.org/licenses/>.
+ *
+ * NOTICE: The MegaMek organization is a non-profit group of volunteers
+ * creating free software for the BattleTech community.
+ *
+ * MechWarrior, BattleMech, `Mech and AeroTech are registered trademarks
+ * of The Topps Company, Inc. All Rights Reserved.
+ *
+ * Catalyst Game Labs and the Catalyst Game Labs logo are trademarks of
+ * InMediaRes Productions, LLC.
+ *
+ * MechWarrior Copyright Microsoft Corporation. MegaMek was created under
+ * Microsoft's "Game Content Usage Rules"
+ * <https://www.xbox.com/en-US/developers/rules> and it is not endorsed by or
+ * affiliated with Microsoft.
+ */
+
+package megamek.gateway;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+import java.util.List;
+
+import megamek.gateway.AttackExtractor.Line;
+import megamek.gateway.ViewModel.AttackView;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The attack extractor against report sequences shaped like the engine's (HTML as {@code Report.text()} renders it:
+ * unit names wrapped in {@code data-entity-id} spans, outcomes in {@code success} / {@code miss} spans).
+ */
+class AttackExtractorTest {
+
+    private static String unit(int id, String name, String owner) {
+        return "<span class='entity-name' data-entity-id='" + id + "'><a href='entity:" + id + "'>" + name
+              + "</a></span> (<B><font color='#ff0000'>" + owner + "</font></B>)";
+    }
+
+    private static Line line(int id, int subject, String html) {
+        return new Line(id, subject, html);
+    }
+
+    @Test
+    void weaponHitWithDamageTransfer() {
+        List<AttackView> attacks = AttackExtractor.extract(9, List.of(
+              line(3100, 101, "<B>Weapons fire for " + unit(101, "Rifleman RFL-3N", "Red") + "</B><br>"),
+              line(3115, 101, "Large Laser at <B>" + unit(201, "Marauder MAD-3R", "Blue") + "</B>;"),
+              line(3150, 101, " needs <a href='tooltip:Gunnery 4 + range 2'>7</a>,"),
+              line(3155, 101, "rolls <a href='tooltip:3 + 4'>7</a> :"),
+              line(3390, 101, "<span class='success'><B>hits</B></span>."),
+              line(6065, 201, unit(201, "Marauder MAD-3R", "Blue") + " takes 8 damage to LL."),
+              line(6130, 201, "8 damage transfers to LT."),
+              line(6065, 201, unit(201, "Marauder MAD-3R", "Blue") + " takes 8 damage to LT.")));
+        assertEquals(List.of(new AttackView(9, 0, "weapon", 101, 201, "Marauder MAD-3R", "Large Laser", 7, 7, true,
+              8, List.of("LL", "LT"))), attacks);
+    }
+
+    @Test
+    void damageFromAFallAfterTheAttackIsNotTheWeapons() {
+        List<AttackView> attacks = AttackExtractor.extract(9, List.of(
+              line(3100, 201, "<B>Weapons fire for " + unit(201, "Marauder MAD-3R", "Blue") + "</B>"),
+              line(3115, 201, "Medium Laser at <B>" + unit(101, "Rifleman RFL-3N", "Red") + "</B>;"),
+              line(3150, 201, " needs 7,"),
+              line(3155, 201, "rolls 10 :"),
+              line(3390, 201, "<span class='success'><B>hits</B></span>."),
+              line(6065, 101, unit(101, "Rifleman RFL-3N", "Red") + " takes 5 damage to CT."),
+              line(3900, -1, "<br><B>Piloting Rolls</B>"),
+              line(2280, 101, unit(101, "Rifleman RFL-3N", "Red") + " must make 1 piloting skill roll(s) (20+ damage)."),
+              line(2310, 101, unit(101, "Rifleman RFL-3N", "Red") + " falls on its rear, suffering 6 damage."),
+              line(6065, 101, unit(101, "Rifleman RFL-3N", "Red") + " takes 5 damage to RA."),
+              line(6065, 101, unit(101, "Rifleman RFL-3N", "Red") + " takes 1 damage to RTR.")));
+        assertEquals(1, attacks.size());
+        assertEquals(5, attacks.getFirst().damage());
+        assertEquals(List.of("CT"), attacks.getFirst().locations());
+    }
+
+    @Test
+    void missesImpossibleShotsAndHexTargets() {
+        List<AttackView> attacks = AttackExtractor.extract(2, List.of(
+              line(3100, 201, "<B>Weapons fire for " + unit(201, "Marauder MAD-3R", "Blue") + "</B>"),
+              line(3115, 201, "PPC at <B>" + unit(101, "Rifleman RFL-3N", "Red") + "</B>;"),
+              line(3150, 201, " needs <a href='tooltip:x'>10</a>,"),
+              line(3155, 201, "rolls <a href='tooltip:x'>6</a> :"),
+              line(3220, 201, "<span class='miss'><B>misses</B></span>"),
+              line(3115, 201, "AC/5 at <B>" + unit(101, "Rifleman RFL-3N", "Red") + "</B>;"),
+              line(3135, 201, ", but the shot is impossible (target is out of range)"),
+              line(3120, 201, "Medium Laser at <B>Hex 0507</B>"),
+              line(3145, 201, ", the shot is an automatic hit (hex target),")));
+        assertEquals(3, attacks.size(), attacks.toString());
+        assertEquals(Boolean.FALSE, attacks.get(0).hit());
+        assertEquals(10, attacks.get(0).toHit());
+        assertEquals(6, attacks.get(0).roll());
+        assertEquals(Boolean.FALSE, attacks.get(1).hit());
+        assertNull(attacks.get(1).roll());
+        assertNull(attacks.get(2).targetId());
+        assertEquals("Hex 0507", attacks.get(2).target());
+        assertEquals(Boolean.TRUE, attacks.get(2).hit());
+        assertEquals(List.of(0, 1, 2), attacks.stream().map(AttackView::index).toList());
+    }
+
+    @Test
+    void physicalAttacks() {
+        List<AttackView> attacks = AttackExtractor.extract(4, List.of(
+              line(4005, 101, "<B>Physical attacks for " + unit(101, "Rifleman RFL-3N", "Red") + "</B>"),
+              line(4055, 101, "Kick (left leg) at " + unit(201, "Marauder MAD-3R", "Blue")),
+              line(4025, 101, "; needs 6, rolls 8 :"),
+              line(4040, 101, "<span class='success'><B>hits</B></span>."),
+              line(6065, 201, unit(201, "Marauder MAD-3R", "Blue") + " takes 12 damage to RL.")));
+        assertEquals(List.of(new AttackView(4, 0, "physical", 101, 201, "Marauder MAD-3R", "Kick (left leg)", 6, 8,
+              true, 12, List.of("RL"))), attacks);
+    }
+
+    @Test
+    void obscuredReportsLeaveValuesUnknown() {
+        // A double-blind player's copy: the attacker's name and the to-hit data are hidden.
+        List<AttackView> attacks = AttackExtractor.extract(5, List.of(
+              line(3100, 201, "<B>Weapons fire for ******** (********)</B>"),
+              line(3115, 201, "******** at <B>" + unit(101, "Rifleman RFL-3N", "Red") + "</B>;"),
+              line(3150, 201, " needs ********,"),
+              line(3155, 201, "rolls ******** :")));
+        assertEquals(1, attacks.size());
+        assertNull(attacks.getFirst().toHit());
+        assertNull(attacks.getFirst().roll());
+        assertNull(attacks.getFirst().hit());
+        assertEquals(101, attacks.getFirst().targetId());
+    }
+}

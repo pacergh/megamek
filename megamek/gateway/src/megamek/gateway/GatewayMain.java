@@ -104,6 +104,7 @@ public final class GatewayMain {
         GatewayServer gateway = new GatewayServer(wsHost, wsPort).start();
         Runtime.getRuntime().addShutdownHook(new Thread(gateway::close, "Gateway shutdown"));
         if (demo) {
+            gateway.publishBoards(Frames.toJson(fakeBoards()));
             gateway.publishSnapshot(Frames.toJson(fakeState()));
             Thread.currentThread().join();
             return;
@@ -161,14 +162,8 @@ public final class GatewayMain {
         LOGGER.warn("Scenario game did not finish within the timeout; restarting it");
     }
 
-    /** SPIKE: a hardcoded state frame in the target shape, used only to prove the transport. */
-    static Map<String, Object> fakeState() {
-        Map<String, Object> state = new LinkedHashMap<>();
-        state.put("type", "state");
-        state.put("gameId", "fake");
-        state.put("phase", "movement");
-        state.put("round", 1);
-        state.put("activePlayer", "Alice");
+    /** SPIKE: a hardcoded board frame in the protocol shape, used only to prove the transport. */
+    static Map<String, Object> fakeBoards() {
         List<Map<String, Object>> hexes = new ArrayList<>();
         for (int y = 0; y < 17; y++) {
             for (int x = 0; x < 16; x++) {
@@ -176,7 +171,25 @@ public final class GatewayMain {
                       "terrain", (x * y) % 7 == 3 ? List.of("woods:1") : List.of()));
             }
         }
-        state.put("board", Map.of("width", 16, "height", 17, "hexes", hexes));
+        Map<String, Object> frame = new LinkedHashMap<>();
+        frame.put("type", "board");
+        frame.put("schemaVersion", ViewModelBuilder.SCHEMA_VERSION);
+        frame.put("gameId", "fake");
+        frame.put("revision", 1);
+        frame.put("boards", List.of(Map.of("id", 0, "name", "Fake", "width", 16, "height", 17, "hexes", hexes)));
+        return frame;
+    }
+
+    /** SPIKE: a hardcoded (partial) state frame, used only to prove the transport. */
+    static Map<String, Object> fakeState() {
+        Map<String, Object> state = new LinkedHashMap<>();
+        state.put("type", "state");
+        state.put("gameId", "fake");
+        state.put("phase", "movement");
+        state.put("round", 1);
+        state.put("activePlayer", "Alice");
+        state.put("boardRevision", 1);
+        state.put("boards", List.of(Map.of("id", 0, "name", "Fake", "width", 16, "height", 17)));
         state.put("units", List.of(
               Map.of("id", 1, "name", "Rifleman RFL-3N", "owner", "Alice", "pos", Map.of("x", 4, "y", 12),
                     "facing", 0, "armorRemaining", 84, "armorMax", 112, "internalRemaining", 60, "internalMax", 60,

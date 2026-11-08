@@ -92,9 +92,53 @@ final class SampleGames {
         hexes[5 * WIDTH + 5] = new Hex(2, "", "", new Coords(5, 5));
         hexes[8 * WIDTH + 7] = new Hex(0, "woods:1;foliage_elev:2", "", new Coords(7, 8));
         hexes[14 * WIDTH + 2] = new Hex(-1, "water:1", "", new Coords(2, 14));
+        // A road running north (exit bit 0) to south (exit bit 3): exits 1 + 8 = 9.
+        hexes[10 * WIDTH + 12] = new Hex(0, "road:1:9", "", new Coords(12, 10));
         Board board = new Board(WIDTH, HEIGHT, hexes);
         board.setBoardType(BoardType.GROUND);
         return board;
+    }
+
+    /** A small second map (board id 1) for multi-board games: 4x3 clear hexes with a level-1 hex at (1,1). */
+    static Board secondBoard() {
+        Hex[] hexes = new Hex[4 * 3];
+        for (int y = 0; y < 3; y++) {
+            for (int x = 0; x < 4; x++) {
+                hexes[y * 4 + x] = new Hex((x == 1 && y == 1) ? 1 : 0, "", "", new Coords(x, y));
+            }
+        }
+        Board board = new Board(4, 3, hexes);
+        board.setBoardType(BoardType.GROUND);
+        board.setBoardId(1);
+        return board;
+    }
+
+    /**
+     * The reports the engine writes for one weapon attack (WeaponHandler / TWGameManager.handleAttacks): announce,
+     * weapon at target, to-hit, roll, hit, damage.
+     */
+    static List<Report> weaponFire(Entity attacker, Entity target) {
+        Report announce = new Report(3100); // "Weapons fire for <data> (<data>)"
+        announce.subject = attacker.getId();
+        announce.addDesc(attacker);
+        Report weapon = new Report(3115); // "<data> at <data> (<data>);"
+        weapon.subject = attacker.getId();
+        weapon.add("Medium Laser");
+        weapon.addDesc(target);
+        Report needs = new Report(3150); // " needs <data>,"
+        needs.subject = attacker.getId();
+        needs.add(8);
+        Report rolls = new Report(3155); // "rolls <data> :"
+        rolls.subject = attacker.getId();
+        rolls.add(9);
+        Report hits = new Report(3390); // "hits."
+        hits.subject = attacker.getId();
+        Report damage = new Report(6065); // "<data> (<data>) takes <data> damage to <data>."
+        damage.subject = target.getId();
+        damage.addDesc(target);
+        damage.add(5);
+        damage.add("CT");
+        return List.of(announce, weapon, needs, rolls, hits, damage);
     }
 
     /** Two players, one 'Mek each, mid-game: round 3, movement phase, Alice to move; Bob's Atlas is damaged. */
@@ -138,6 +182,7 @@ final class SampleGames {
             report.add(round);
             game.addReports(List.of(report));
         }
+        game.addReports(weaponFire(archer, atlas));
         game.setPhase(GamePhase.MOVEMENT);
         game.setTurnVector(List.of(new GameTurn(alice.getId()), new GameTurn(bob.getId())));
         game.setTurnIndex(0, Player.PLAYER_NONE);

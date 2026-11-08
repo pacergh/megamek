@@ -57,12 +57,16 @@ public final class GameBridge implements AutoCloseable {
     /** Taken right after each snapshot reads the game: the order snapshots must be published in. */
     private final AtomicLong buildStamp = new AtomicLong();
     private final AtomicLong eventCount = new AtomicLong();
+    /** Set when a map may have changed; the next snapshot then rebuilds the board frame. */
+    private final AtomicBoolean boardsDirty = new AtomicBoolean(true);
     private final Listener listener = new Listener();
 
     // Only touched on the executor thread.
     private Game attachedGame;
     private ViewModel.State lastPublished;
     private long lastPublishedStamp;
+    private ViewModel.Boards lastBoards;
+    private long boardRevision;
 
     public GameBridge(Server server, GatewayServer gateway) {
         this.server = server;
@@ -116,9 +120,29 @@ public final class GameBridge implements AutoCloseable {
                     LOGGER.warn("Gateway supports only Total Warfare games, not {}", current.getClass().getName());
                 }
             }
+            // Safety net for map changes that fire no event; rebuilding the hexes every couple of seconds is cheap.
+            boardsDirty.set(true);
             requestSnapshot();
         } catch (RuntimeException e) {
             LOGGER.error(e, "Gateway game watch failed");
+        }
+    }
+
+    /** A snapshot read under the server lock: the state, the boards when they had to be rebuilt, the read stamp. */
+    private record Snapshot(ViewModel.State state, ViewModel.Boards boards, long stamp) {}
+
+    /** Must run while the game cannot change (under the server lock, or on the thread changing the game). */
+    private Snapshot read(Game game) {
+        boolean rebuildBoards = boardsDirty.getAndSet(false);
+        try {
+            ViewModel.Boards boards = rebuildBoards ? ViewModelBuilder.buildBoards(game, 0) : null;
+            ViewModel.State state = ViewModelBuilder.build(game, 0);
+            return new Snapshot(state, boards, buildStamp.incrementAndGet());
+        } catch (RuntimeException e) {
+            if (rebuildBoards) {
+                boardsDirty.set(true);
+            }
+            throw e;
         }
     }
 
@@ -128,13 +152,9 @@ public final class GameBridge implements AutoCloseable {
         if (game == null) {
             return;
         }
-        ViewModel.State[] built = new ViewModel.State[1];
-        long[] stamp = new long[1];
+        Snapshot[] built = new Snapshot[1];
         try {
-            server.runUnderServerLock(() -> {
-                built[0] = ViewModelBuilder.build(game, 0);
-                stamp[0] = buildStamp.incrementAndGet();
-            });
+            server.runUnderServerLock(() -> built[0] = read(game));
         } catch (RuntimeException e) {
             // A failed snapshot must never disturb the game; the next event or watch tick retries.
             LOGGER.error(e, "Gateway snapshot failed");
@@ -143,46 +163,65 @@ public final class GameBridge implements AutoCloseable {
         }
         // Not published inline: while this task waited for the server lock, the game thread may have queued
         // immediate phase/turn snapshots of older states on this executor. Queueing behind them keeps game order.
-        executor.execute(() -> publishIfChanged(built[0], stamp[0]));
+        executor.execute(() -> publishIfChanged(built[0]));
     }
 
     /** Runs on the game thread: build now, publish on the executor (FIFO, so frames stay in order). */
     private void snapshotNow(Game game) {
-        ViewModel.State state;
-        long stamp;
+        Snapshot snapshot;
         try {
-            state = ViewModelBuilder.build(game, 0);
-            stamp = buildStamp.incrementAndGet();
+            snapshot = read(game);
         } catch (RuntimeException e) {
             LOGGER.error(e, "Gateway immediate snapshot failed; falling back to a debounced one");
             requestSnapshot();
             return;
         }
-        executor.execute(() -> publishIfChanged(state, stamp));
+        executor.execute(() -> publishIfChanged(snapshot));
     }
 
     /**
-     * Only on the executor thread. {@code stamp} orders snapshots by when the game was read; one read before the last
-     * published snapshot is stale and dropped, so spectators never see the game step backwards.
+     * Only on the executor thread. The stamp orders snapshots by when the game was read; one read before the last
+     * published snapshot is stale and dropped, so spectators never see the game step backwards. A board frame is
+     * published (with a new revision) before the first state that refers to it.
      */
-    private void publishIfChanged(ViewModel.State built, long stamp) {
-        if (stamp < lastPublishedStamp) {
-            LOGGER.debug("Dropping stale snapshot (read #{}, last published #{})", stamp, lastPublishedStamp);
+    private void publishIfChanged(Snapshot snapshot) {
+        if (snapshot.stamp() < lastPublishedStamp) {
+            LOGGER.debug("Dropping stale snapshot (read #{}, last published #{})", snapshot.stamp(),
+                  lastPublishedStamp);
+            if (snapshot.boards() != null) {
+                // Its board rebuild must not be lost with it.
+                boardsDirty.set(true);
+                requestSnapshot();
+            }
             return;
         }
-        lastPublishedStamp = stamp;
+        lastPublishedStamp = snapshot.stamp();
+        ViewModel.Boards boards = snapshot.boards();
+        if ((boards != null) && ((lastBoards == null) || !lastBoards.gameId().equals(boards.gameId())
+              || !lastBoards.boards().equals(boards.boards()))) {
+            lastBoards = boards;
+            boardRevision++;
+            gateway.publishBoards(Frames.toJson(withRevision(boards, boardRevision)));
+            LOGGER.debug("Published board revision {} ({} boards)", boardRevision, boards.boards().size());
+        }
+        ViewModel.State built = withSeq(snapshot.state(), 0, boardRevision);
         if (built.equals(lastPublished)) {
             return;
         }
         lastPublished = built;
-        ViewModel.State state = withSeq(built, seq.incrementAndGet());
+        ViewModel.State state = withSeq(built, seq.incrementAndGet(), boardRevision);
         gateway.publishSnapshot(Frames.toJson(state));
         LOGGER.debug("Published snapshot {} ({} / {})", state.seq(), state.phase(), state.round());
     }
 
-    private static ViewModel.State withSeq(ViewModel.State s, long seq) {
+    private static ViewModel.Boards withRevision(ViewModel.Boards b, long revision) {
+        return new ViewModel.Boards(b.type(), b.schemaVersion(), b.gameId(), revision, b.boards());
+    }
+
+    static ViewModel.State withSeq(ViewModel.State s, long seq, long boardRevision) {
         return new ViewModel.State(s.type(), s.schemaVersion(), seq, s.gameId(), s.phase(), s.round(),
-              s.activePlayerId(), s.activePlayer(), s.players(), s.board(), s.units(), s.log());
+              s.activePlayerId(), s.activePlayer(), boardRevision, s.boards(), s.players(), s.units(), s.attacks(),
+              s.victory(), s.log());
     }
 
     @Override
@@ -237,11 +276,13 @@ public final class GameBridge implements AutoCloseable {
 
         @Override
         public void gameBoardNew(GameBoardNewEvent e) {
+            boardsDirty.set(true);
             changed(e);
         }
 
         @Override
         public void gameBoardChanged(GameBoardChangeEvent e) {
+            boardsDirty.set(true);
             changed(e);
         }
 

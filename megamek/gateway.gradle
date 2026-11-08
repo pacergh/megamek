@@ -96,6 +96,10 @@ tasks.register('gatewayTest', Test) {
     // Tests read unit files from testresources/ and data/ relative to the project directory, like the engine tests.
     workingDir = projectDir
     jvmArgs gatewayJvmArgs
+    // -PgatewayDumpAttacks=file writes the live test's last structured attacks there (for eyeballing the parser).
+    if (project.hasProperty('gatewayDumpAttacks')) {
+        systemProperty 'gateway.dumpAttacks', project.property('gatewayDumpAttacks')
+    }
     maxHeapSize = '2g'
     testLogging {
         events 'passed', 'skipped', 'failed'

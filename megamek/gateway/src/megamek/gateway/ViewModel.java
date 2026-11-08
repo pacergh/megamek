@@ -38,9 +38,13 @@ import java.util.List;
 import com.fasterxml.jackson.annotation.JsonInclude;
 
 /**
- * The JSON view model sent to spectators. These records are the wire contract: field names and nesting map one to
- * one onto the JSON (Jackson serializes record components in declaration order). Coordinates are MegaMek's native
- * 0-based board coordinates (the Java client displays them 1-based, e.g. x=3,y=11 is hex "0412").
+ * The JSON view model sent to spectators and players. These records are the wire contract: field names and nesting map
+ * one to one onto the JSON (Jackson serializes record components in declaration order). Coordinates are MegaMek's
+ * native 0-based board coordinates (the Java client displays them 1-based, e.g. x=3,y=11 is hex "0412").
+ *
+ * <p>Protocol 0.2 splits the map out of {@code state}: the hexes of every board travel in a separate {@link Boards}
+ * frame, sent on connect and whenever a map changes, and {@code state} names the {@code boardRevision} it belongs
+ * to.</p>
  */
 public final class ViewModel {
 
@@ -48,14 +52,24 @@ public final class ViewModel {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record State(String type, int schemaVersion, long seq, String gameId, String phase, int round,
-          Integer activePlayerId, String activePlayer, List<PlayerView> players, BoardView board,
-          List<UnitView> units, List<LogEntry> log) {}
+          Integer activePlayerId, String activePlayer, long boardRevision, List<BoardSummary> boards,
+          List<PlayerView> players, List<UnitView> units, List<AttackView> attacks, VictoryView victory,
+          List<LogEntry> log) {}
+
+    /** The {@code board} frame: every board of the game, with all hexes. */
+    public record Boards(String type, int schemaVersion, String gameId, long revision, List<BoardView> boards) {}
+
+    public record BoardSummary(int id, String name, int width, int height) {}
 
     public record PlayerView(int id, String name, int team, String colour, boolean bot, boolean observer) {}
 
-    public record BoardView(int id, String name, int width, int height, int boardCount, List<HexView> hexes) {}
+    public record BoardView(int id, String name, int width, int height, List<HexView> hexes) {}
 
-    /** {@code terrain} entries are {@code "<terrain name>:<level>"}, using MegaMek's internal terrain names. */
+    /**
+     * {@code terrain} entries are {@code "<terrain name>:<level>"}, using MegaMek's internal terrain names, followed by
+     * {@code "@<exits>"} when the terrain has exits (a bit mask, bit d set = connects towards direction d, 0 = north,
+     * clockwise), e.g. {@code "road:1@9"} for a road running north to south.
+     */
     public record HexView(int x, int y, int elevation, List<String> terrain) {}
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
@@ -70,6 +84,19 @@ public final class ViewModel {
     public record Movement(int walk, int run, int jump) {}
 
     public record Pilot(String name, int gunnery, int piloting, int hits, boolean unconscious, boolean dead) {}
+
+    /**
+     * One resolved attack of the current round, read from the engine's own reports (see {@link AttackExtractor}).
+     * {@code kind} is {@code "weapon"} or {@code "physical"}; {@code targetId} is null for hex/building targets;
+     * {@code toHit}/{@code roll}/{@code hit} are null when the report does not say (e.g. obscured in double-blind).
+     */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record AttackView(int round, int index, String kind, int attackerId, Integer targetId, String target,
+          String weapon, Integer toHit, Integer roll, Boolean hit, int damage, List<String> locations) {}
+
+    /** Present only in the victory phase. {@code playerId} for a solo winner, {@code teamId} for a team win. */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record VictoryView(boolean draw, Integer playerId, Integer teamId, List<String> winners) {}
 
     public record LogEntry(int round, String text) {}
 }

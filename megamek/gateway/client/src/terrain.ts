@@ -1,21 +1,58 @@
 // MegaMek spectator client - terrain parsing and the board palette. GPLv3, part of MegaMek.
 //
-// Terrain arrives as "<name>:<level>" using MegaMek's internal names (Terrains.getName). The palette is our own flat
+// Terrain arrives as "<name>:<level>" using MegaMek's internal names (Terrains.getName), plus "@<exits>" when the
+// terrain has exits (protocol 0.2: bit d set = connects towards direction d, 0 = N, clockwise). The palette is our own flat
 // tinting, not MegaMek's tile art: one fill per hex from the dominant terrain over an elevation ramp, plus a small
 // overlay glyph (trees, rubble dots, water ripples, a building block, a road/bridge band).
 import type { HexView } from "./protocol";
 
 export type TerrainMap = ReadonlyMap<string, number>;
 
+interface TerrainEntry {
+  name: string;
+  level: number;
+  /** Exit bit mask, or undefined when the wire gave none. */
+  exits: number | undefined;
+}
+
+export function parseEntry(entry: string): TerrainEntry | null {
+  const at = entry.indexOf("@");
+  const body = at >= 0 ? entry.slice(0, at) : entry;
+  const i = body.lastIndexOf(":");
+  if (i <= 0) return null;
+  const level = Number(body.slice(i + 1));
+  const exits = at >= 0 ? Number(entry.slice(at + 1)) : NaN;
+  return {
+    name: body.slice(0, i),
+    level: Number.isFinite(level) ? level : 0,
+    exits: Number.isInteger(exits) ? exits : undefined,
+  };
+}
+
 export function parseTerrain(entries: readonly string[]): TerrainMap {
   const map = new Map<string, number>();
   for (const entry of entries) {
-    const i = entry.lastIndexOf(":");
-    if (i <= 0) continue;
-    const level = Number(entry.slice(i + 1));
-    map.set(entry.slice(0, i), Number.isFinite(level) ? level : 0);
+    const e = parseEntry(entry);
+    if (e) map.set(e.name, e.level);
   }
   return map;
+}
+
+/** Terrain name -> exit bit mask, for the terrains the wire sent exits for. */
+export function parseExits(entries: readonly string[]): ReadonlyMap<string, number> {
+  const map = new Map<string, number>();
+  for (const entry of entries) {
+    const e = parseEntry(entry);
+    if (e && e.exits !== undefined) map.set(e.name, e.exits);
+  }
+  return map;
+}
+
+/** The directions (0-5) set in an exit bit mask. */
+export function exitDirections(exits: number): number[] {
+  const dirs: number[] = [];
+  for (let d = 0; d < 6; d++) if (exits & (1 << d)) dirs.push(d);
+  return dirs;
 }
 
 /**
@@ -175,7 +212,10 @@ export function hexStyle(hex: HexView, terrain: TerrainMap = parseTerrain(hex.te
 
 /** Human-readable terrain summary for tooltips: fluff/automatic terrain left out. */
 export function describeTerrain(hex: HexView): string {
-  const parts = hex.terrain.filter((t) => !IGNORED_TERRAIN.has(t.slice(0, t.lastIndexOf(":"))));
+  const parts = hex.terrain
+    .map(parseEntry)
+    .filter((e): e is TerrainEntry => e !== null && !IGNORED_TERRAIN.has(e.name))
+    .map((e) => `${e.name}:${e.level}`);
   return parts.length ? parts.join(", ") : "clear";
 }
 

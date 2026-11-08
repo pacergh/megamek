@@ -119,9 +119,11 @@ class LiveBotGameEndToEndTest {
         seeder = new ScenarioSeeder(server);
         seeder.load(SCENARIO);
         bridge.syncNow();
-        seeder.connectBots(3, 0);
+        seeder.connectBots(12, 0);
 
         List<JsonNode> states = new ArrayList<>();
+        List<JsonNode> boardFrames = new ArrayList<>();
+        List<JsonNode> attackFrames = new ArrayList<>();
         Set<String> phases = new TreeSet<>();
         long deadline = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(3);
         while (System.currentTimeMillis() < deadline) {
@@ -130,12 +132,21 @@ class LiveBotGameEndToEndTest {
                 continue;
             }
             JsonNode node = mapper.readTree(frame);
+            if ("board".equals(node.get("type").asText())) {
+                boardFrames.add(node);
+                continue;
+            }
             if (!"state".equals(node.get("type").asText())) {
                 continue;
             }
+            assertTrue(!boardFrames.isEmpty(), "the board frame arrives before the first state");
+            assertEquals(boardFrames.getLast().get("revision").asLong(), node.get("boardRevision").asLong());
             states.add(node);
             phases.add(node.get("phase").asText());
-            if (phases.contains("firing") && node.get("round").asInt() >= 2) {
+            if (!node.get("attacks").isEmpty()) {
+                attackFrames.add(node);
+            }
+            if (phases.contains("firing") && node.get("round").asInt() >= 2 && !attackFrames.isEmpty()) {
                 break;
             }
         }
@@ -147,9 +158,10 @@ class LiveBotGameEndToEndTest {
         }
 
         JsonNode last = states.getLast();
-        assertEquals(16, last.get("board").get("width").asInt());
-        assertEquals(17, last.get("board").get("height").asInt());
-        assertEquals(16 * 17, last.get("board").get("hexes").size());
+        assertEquals(16, last.get("boards").get(0).get("width").asInt());
+        assertEquals(17, last.get("boards").get(0).get("height").asInt());
+        JsonNode board = boardFrames.getLast().get("boards").get(0);
+        assertEquals(16 * 17, board.get("hexes").size());
         Set<String> names = new TreeSet<>();
         for (JsonNode unit : last.get("units")) {
             names.add(unit.get("name").asText());
@@ -157,6 +169,36 @@ class LiveBotGameEndToEndTest {
         }
         assertTrue(names.containsAll(Set.of("Rifleman RFL-3N", "Marauder MAD-3R")), names.toString());
         assertTrue(states.stream().anyMatch(s -> !s.get("log").isEmpty()), "game log lines expected");
+        // Princess fires once the 'Meks close in; the attacks come back structured, read from the engine's reports.
+        boolean sawAttack = false;
+        for (JsonNode state : attackFrames) {
+            Set<Integer> unitIds = new TreeSet<>();
+            state.get("units").forEach(u -> unitIds.add(u.get("id").asInt()));
+            for (JsonNode attack : state.get("attacks")) {
+                sawAttack = true;
+                assertTrue(unitIds.contains(attack.get("attackerId").asInt()), attack.toString());
+                assertTrue(!attack.get("weapon").asText("").isBlank(), attack.toString());
+                if (attack.get("damage").asInt() > 0) {
+                    assertEquals(Boolean.TRUE, attack.get("hit").asBoolean(), attack.toString());
+                }
+            }
+        }
+        if (System.getProperty("gateway.dumpAttacks") != null && !attackFrames.isEmpty()) {
+            StringBuilder dump = new StringBuilder(attackFrames.getLast().get("attacks").toPrettyString());
+            for (JsonNode frame : boardFrames) {
+                dump.append("\nboard frame rev ").append(frame.get("revision")).append(" game ")
+                      .append(frame.get("gameId")).append(" boards ").append(frame.get("boards").size());
+                if (frame.get("boards").size() > 0) {
+                    dump.append(" first hexes ").append(frame.get("boards").get(0).get("hexes").get(0));
+                }
+            }
+            java.nio.file.Files.writeString(java.nio.file.Path.of(System.getProperty("gateway.dumpAttacks")),
+                  dump.toString());
+        }
+        assertTrue(sawAttack, "expected structured attacks in the firing phases");
+        // Hexes are sent when a map changes, not in every frame.
+        assertTrue(boardFrames.size() * 4 < states.size(), "board frames: " + boardFrames.size() + " for "
+              + states.size() + " states");
 
         // The units' state actually changes over the game (movement, facing, damage or heat - whatever Princess did).
         Set<String> unitStates = new TreeSet<>();

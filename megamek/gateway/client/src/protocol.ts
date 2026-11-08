@@ -1,16 +1,16 @@
 // MegaMek spectator client - the wire contract of the gateway's spectator protocol. GPLv3, part of MegaMek.
 //
-// Hand-written from megamek/gateway/src/megamek/gateway/ViewModel.java (the `state` frame) and Frames.java (hello,
-// error, pong). test/contract.test.ts parses both Java files plus the Java wire-contract test and fails if any field
+// Hand-written from megamek/gateway/src/megamek/gateway/ViewModel.java (the `state` and `board` frames) and
+// Frames.java (hello, error, pong). test/contract.test.ts parses both Java files plus the Java wire-contract test and fails if any field
 // set, order or basic type here drifts from them, so a Java-side change cannot slip past `npm run build`.
 //
 // Coordinates are MegaMek-native and 0-based (the Java client shows x=3,y=11 as hex "0412").
 
 /** Protocol identifier the gateway sends in its hello frame (Frames.PROTOCOL). */
-export const PROTOCOL = "mm-spectator/0.1";
+export const PROTOCOL = "mm-spectator/0.2";
 
 /** The `state` schema version this client was written against (ViewModelBuilder.SCHEMA_VERSION). */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 // ---------------------------------------------------------------------------------------------------------------
 // state frame (ViewModel.State and its nested records)
@@ -28,11 +28,34 @@ export interface StateFrame {
   round: number;
   activePlayerId?: number;
   activePlayer?: string;
+  /** The `board` frame revision this state belongs to (board frames are sent separately, on connect and on change). */
+  boardRevision: number;
+  /** Every board of the game, without hexes; ordered by id. */
+  boards: BoardSummary[];
   players: PlayerView[];
-  board?: BoardView;
   units: UnitView[];
+  /** The current round's resolved attacks, in report order. */
+  attacks: AttackView[];
+  /** Present only in the victory phase. */
+  victory?: VictoryView;
   /** Previous and current round's reports as plain text lines, at most 150. */
   log: LogEntry[];
+}
+
+/** ViewModel.Boards: the `board` frame, every map with all hexes. */
+export interface BoardFrame {
+  type: "board";
+  schemaVersion: number;
+  gameId: string;
+  revision: number;
+  boards: BoardView[];
+}
+
+export interface BoardSummary {
+  id: number;
+  name: string;
+  width: number;
+  height: number;
 }
 
 export interface PlayerView {
@@ -50,8 +73,6 @@ export interface BoardView {
   name: string;
   width: number;
   height: number;
-  /** Number of boards in the game; only board 0 is serialized. */
-  boardCount: number;
   hexes: HexView[];
 }
 
@@ -60,7 +81,10 @@ export interface HexView {
   y: number;
   /** Hex level (MegaMek Hex.getLevel()). */
   elevation: number;
-  /** "<terrain name>:<level>" using MegaMek's internal terrain names, e.g. "woods:1", "water:2". */
+  /**
+   * "<terrain name>:<level>" using MegaMek's internal terrain names, e.g. "woods:1", "water:2", followed by
+   * "@<exits>" when the terrain has exits (bit d = connects towards direction d), e.g. "road:1@9".
+   */
   terrain: string[];
 }
 
@@ -120,6 +144,32 @@ export interface Pilot {
   dead: boolean;
 }
 
+/** One resolved attack, read by the gateway from the engine's reports. ALWAYS: nullable fields are sent as null. */
+export interface AttackView {
+  round: number;
+  /** Position in the round's attack sequence. */
+  index: number;
+  kind: "weapon" | "physical" | string;
+  attackerId: number;
+  /** null for hex / building targets. */
+  targetId: number | null;
+  target: string | null;
+  weapon: string | null;
+  toHit: number | null;
+  roll: number | null;
+  /** null when the reports don't say (e.g. obscured in double-blind). */
+  hit: boolean | null;
+  damage: number;
+  locations: string[];
+}
+
+export interface VictoryView {
+  draw: boolean;
+  playerId: number | null;
+  teamId: number | null;
+  winners: string[];
+}
+
 export interface LogEntry {
   round: number;
   text: string;
@@ -150,7 +200,7 @@ export interface PongFrame {
   type: "pong";
 }
 
-export type ServerFrame = HelloFrame | StateFrame | ErrorFrame | PongFrame;
+export type ServerFrame = HelloFrame | BoardFrame | StateFrame | ErrorFrame | PongFrame;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Client -> server requests. Anything else is answered with error/read-only.
@@ -178,11 +228,22 @@ export const RECORDS = {
     round: "number",
     activePlayerId: "number?",
     activePlayer: "string?",
+    boardRevision: "number",
+    boards: "BoardSummary[]",
     players: "PlayerView[]",
-    board: "BoardView?",
     units: "UnitView[]",
+    attacks: "AttackView[]",
+    victory: "VictoryView?",
     log: "LogEntry[]",
   } satisfies Descriptor<StateFrame>,
+  Boards: {
+    type: "string",
+    schemaVersion: "number",
+    gameId: "string",
+    revision: "number",
+    boards: "BoardView[]",
+  } satisfies Descriptor<BoardFrame>,
+  BoardSummary: { id: "number", name: "string", width: "number", height: "number" } satisfies Descriptor<BoardSummary>,
   PlayerView: {
     id: "number",
     name: "string",
@@ -196,7 +257,6 @@ export const RECORDS = {
     name: "string",
     width: "number",
     height: "number",
-    boardCount: "number",
     hexes: "HexView[]",
   } satisfies Descriptor<BoardView>,
   HexView: {
@@ -244,6 +304,26 @@ export const RECORDS = {
     unconscious: "boolean",
     dead: "boolean",
   } satisfies Descriptor<Pilot>,
+  AttackView: {
+    round: "number",
+    index: "number",
+    kind: "string",
+    attackerId: "number",
+    targetId: "number|null",
+    target: "string|null",
+    weapon: "string|null",
+    toHit: "number|null",
+    roll: "number|null",
+    hit: "boolean|null",
+    damage: "number",
+    locations: "string[]",
+  } satisfies Descriptor<AttackView>,
+  VictoryView: {
+    draw: "boolean",
+    playerId: "number|null",
+    teamId: "number|null",
+    winners: "string[]",
+  } satisfies Descriptor<VictoryView>,
   LogEntry: { round: "number", text: "string" } satisfies Descriptor<LogEntry>,
 } as const;
 

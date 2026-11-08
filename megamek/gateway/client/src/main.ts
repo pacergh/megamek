@@ -1,19 +1,21 @@
 // MegaMek spectator client - entry point: layout, wiring and the frame pipeline. GPLv3, part of MegaMek.
 //
-//   socket (net.ts) -> playback queue (playback.ts) -> render(state) -> board + units + side panels
+//   socket (net.ts) -> playback queue (playback.ts) -> render(state) -> board + units + attacks + side panels
+//                   \-> board frames, kept by revision; each state names the revision of its map
 //
 // Query parameters: ?step=ms (playback pacing, default 700, 0 = live), ?ws=url (gateway socket), ?demo (render the
 // captured sample frame with no gateway).
 import "./style.css";
+import { AttackLayer } from "./attackLayer";
 import { BoardCanvas } from "./boardCanvas";
 import { playerColour } from "./colours";
-import { h } from "./dom";
+import { h, replace } from "./dom";
 import { LogPanel } from "./gameLog";
 import { hexLabel } from "./hex";
 import { Connection, resolveSocketUrl, type ConnectionStatus } from "./net";
 import { Playback, stepFromQuery } from "./playback";
 import { PlayersPanel } from "./playersPanel";
-import type { StateFrame } from "./protocol";
+import type { BoardFrame, BoardView, StateFrame } from "./protocol";
 import { describeTerrain } from "./terrain";
 import { UnitLayer } from "./unitLayer";
 import { UnitPanel } from "./unitPanel";
@@ -63,7 +65,9 @@ const info = h("span", { class: "info" }, "–");
 const zoomIn = h("button", { class: "small", title: "Zoom in (+)" }, "+");
 const zoomOut = h("button", { class: "small", title: "Zoom out (−)" }, "−");
 const zoomFit = h("button", { class: "small", title: "Fit board (0, double-click)" }, "⤢");
+const fireBtn = h("button", { class: "small", title: "Show fire lines and hit flashes (F)", "aria-pressed": "true" }, "Fire");
 const boardTitle = h("div", { class: "board-title" });
+const boardTabs = h("div", { class: "board-tabs", hidden: true });
 const empty = h("div", { class: "empty" }, "Waiting for the game state…");
 const banner = h("div", { class: "banner", hidden: true });
 const boardWrap = h(
@@ -71,9 +75,10 @@ const boardWrap = h(
   { class: "board-wrap" },
   canvas,
   boardTitle,
+  boardTabs,
   banner,
   empty,
-  h("div", { class: "board-hud" }, h("div", { class: "zoom" }, zoomIn, zoomOut, zoomFit), info),
+  h("div", { class: "board-hud" }, h("div", { class: "zoom" }, zoomIn, zoomOut, zoomFit, fireBtn), info),
 );
 const side = h("aside", { class: "side" });
 const toast = h("div", { class: "toast", role: "status" });
@@ -99,6 +104,8 @@ const board = new BoardCanvas(canvas, {
     select(unit ? unit.id : null);
   },
 });
+const attacks = new AttackLayer(() => board.requestDraw());
+board.addLayer(attacks);
 const units = new UnitLayer(() => board.requestDraw());
 board.addLayer(units);
 
@@ -132,18 +139,24 @@ function render(state: StateFrame): void {
   );
   document.title = `${state.phase.replace(/_/g, " ")} · R${state.round} — MegaMek Spectator`;
 
-  board.setBoard(state.board);
-  const hasBoard = Boolean(state.board?.width);
+  const boards = boardsFor(state);
+  const shown = boards.find((b) => b.id === shownBoardId) ?? boards[0];
+  shownBoardId = shown?.id ?? 0;
+  board.setBoard(shown);
+  renderBoardTabs(state, boards);
+  const hasBoard = Boolean(shown?.width);
   empty.hidden = hasBoard;
   if (!hasBoard) empty.textContent = state.phase === "lounge" ? "In the lobby — waiting for the next game…" : "No board in this game state.";
   banner.hidden = !(hasBoard && (state.phase === "lounge" || state.phase === "victory"));
-  banner.textContent = state.phase === "victory" ? "Game over" : "Lobby — waiting for the next game";
-  boardTitle.textContent = state.board
-    ? `${state.board.name} · ${state.board.width}×${state.board.height}${state.board.boardCount > 1 ? ` · showing board 1 of ${state.board.boardCount}` : ""}`
+  banner.textContent = state.phase === "victory" ? victoryText(state) : "Lobby — waiting for the next game";
+  banner.classList.toggle("victory", state.phase === "victory");
+  boardTitle.textContent = shown
+    ? `${shown.name} · ${shown.width}×${shown.height}${boards.length > 1 ? ` · board ${boards.indexOf(shown) + 1} of ${boards.length}` : ""}`
     : "";
 
+  attacks.update(state.gameId, state.attacks, state.units, shownBoardId, performance.now());
   units.tweenMs = tweenFor(playback.effectiveStep);
-  units.update(state.units, state.players, state.board?.id ?? 0, state.activePlayerId, performance.now());
+  units.update(state.units, state.players, shownBoardId, state.activePlayerId, performance.now());
   unitPanel.update(state);
   playersPanel.update(state);
   logPanel.update(state);
@@ -151,6 +164,60 @@ function render(state: StateFrame): void {
   board.setHighlight(selected?.pos ?? null);
   framesShown++;
   updateQueue();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Boards: board frames arrive outside the playback queue and are kept by revision, so a queued state is always drawn
+// on the map it was taken with.
+// ---------------------------------------------------------------------------------------------------------------
+
+const MAX_BOARD_REVISIONS = 8;
+const boardFrames = new Map<number, BoardFrame>();
+let shownBoardId = 0;
+
+function storeBoards(frame: BoardFrame): void {
+  boardFrames.set(frame.revision, frame);
+  while (boardFrames.size > MAX_BOARD_REVISIONS) boardFrames.delete(Math.min(...boardFrames.keys()));
+}
+
+function boardsFor(state: StateFrame): BoardView[] {
+  const exact = boardFrames.get(state.boardRevision);
+  if (exact) return exact.boards;
+  // Not expected (the gateway sends a board frame before the first state that names it); fall back to the newest
+  // map of the same game.
+  const sameGame = [...boardFrames.values()].filter((f) => f.gameId === state.gameId);
+  return sameGame.length ? sameGame.reduce((a, b) => (a.revision > b.revision ? a : b)).boards : [];
+}
+
+function renderBoardTabs(state: StateFrame, boards: BoardView[]): void {
+  boardTabs.hidden = boards.length < 2;
+  if (boards.length < 2) return;
+  const counts = new Map<number, number>();
+  for (const u of state.units) if (u.pos && !u.removed) counts.set(u.boardId, (counts.get(u.boardId) ?? 0) + 1);
+  replace(
+    boardTabs,
+    ...boards.map((b) => {
+      const tab = h(
+        "button",
+        { class: "small", "aria-pressed": String(b.id === shownBoardId), title: `${b.name} (${b.width}×${b.height})` },
+        `${b.name}${counts.get(b.id) ? ` · ${counts.get(b.id)}` : ""}`,
+      );
+      tab.addEventListener("click", () => {
+        shownBoardId = b.id;
+        if (latest) render(latest);
+        board.fit();
+      });
+      return tab;
+    }),
+  );
+}
+
+function victoryText(state: StateFrame): string {
+  const v = state.victory;
+  if (!v) return "Game over";
+  if (v.draw) return "Game over — draw";
+  const names = v.winners.length ? v.winners.join(", ") : v.playerId !== null ? `player #${v.playerId}` : `team ${v.teamId}`;
+  return `Victory — ${names}${v.teamId !== null ? ` (team ${v.teamId})` : ""}`;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -201,6 +268,12 @@ liveBtn.addEventListener("click", () => playback.flush());
 zoomIn.addEventListener("click", () => board.zoomBy(1.25));
 zoomOut.addEventListener("click", () => board.zoomBy(0.8));
 zoomFit.addEventListener("click", () => board.fit());
+function toggleFire(): void {
+  attacks.visible = !attacks.visible;
+  fireBtn.setAttribute("aria-pressed", String(attacks.visible));
+  board.requestDraw();
+}
+fireBtn.addEventListener("click", toggleFire);
 
 window.addEventListener("keydown", (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.metaKey || e.ctrlKey) return;
@@ -213,6 +286,7 @@ window.addEventListener("keydown", (e) => {
     playback.setPaused(!playback.paused);
   } else if (e.key === "ArrowRight") playback.next();
   else if (e.key === "l" || e.key === "L") playback.flush();
+  else if (e.key === "f" || e.key === "F") toggleFire();
 });
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -238,7 +312,12 @@ if (params.has("demo")) {
   // Offline: render the captured sample frame (docs/sample-state-frame.json) without a gateway.
   setConnection("open", "demo (sample frame)");
   resyncBtn.disabled = true;
-  import("../../docs/sample-state-frame.json").then((m) => playback.push(m.default as unknown as StateFrame));
+  Promise.all([import("../../docs/sample-board-frame.json"), import("../../docs/sample-state-frame.json")]).then(
+    ([b, st]) => {
+      storeBoards(b.default as unknown as BoardFrame);
+      playback.push(st.default as unknown as StateFrame);
+    },
+  );
 } else {
   const url = resolveSocketUrl(location, import.meta.env.DEV);
   const connection = new Connection(
@@ -253,6 +332,9 @@ if (params.has("demo")) {
       hello(f) {
         serverInfo = `${f.server} · ${f.protocol} · spectator #${f.spectatorId}${f.gameAttached ? "" : " · no game attached yet"}`;
         connEl.title = `${url}\n${serverInfo}`;
+      },
+      boards(f) {
+        storeBoards(f);
       },
       state(f) {
         framesReceived++;

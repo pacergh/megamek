@@ -24,6 +24,11 @@ socket.onmessage = (event) => {
   const text = String(event.data);
   if (out) appendFileSync(out, text + "\n");
   const f = JSON.parse(text);
+  if (f.type === "board") {
+    const maps = (f.boards ?? []).map((b) => `${b.id}:${b.name} ${b.width}x${b.height} (${b.hexes.length} hexes)`);
+    console.log(`#${frames} board rev=${f.revision} ${maps.join(", ")} (${text.length} B)`);
+    return;
+  }
   if (f.type !== "state") {
     console.log(`#${frames} ${f.type} ${JSON.stringify(f)}`);
     return;
@@ -35,7 +40,7 @@ socket.onmessage = (event) => {
     .join(" | ");
   const changed = units !== lastUnits ? " *units changed*" : "";
   lastUnits = units;
-  console.log(`#${frames} seq=${f.seq} r${f.round} ${f.phase} active=${f.activePlayer ?? "-"} ${units} log=${(f.log ?? []).length}${changed} (${text.length} B)`);
+  console.log(`#${frames} seq=${f.seq} r${f.round} ${f.phase} active=${f.activePlayer ?? "-"} ${units} log=${(f.log ?? []).length} attacks=${(f.attacks ?? []).length}${f.victory ? " victory=" + JSON.stringify(f.victory) : ""}${changed} (${text.length} B)`);
 };
 
 setTimeout(() => {

@@ -9,7 +9,8 @@ import { facingName, heatBand, isEjectedCrew, statusFlags, unitGlyph } from "../
 
 const here = dirname(fileURLToPath(import.meta.url));
 const sample = JSON.parse(readFileSync(resolve(here, "../../docs/sample-state-frame.json"), "utf8")) as StateFrame;
-const rifleman = sample.units[0]!;
+// A fresh, undamaged, not-yet-acted copy of the sample's first unit, so the assertions do not depend on the capture.
+const rifleman: UnitView = { ...sample.units[0]!, done: false, destroyed: false, doomed: false, shutdown: false, prone: false };
 
 describe("unit helpers", () => {
   it("names facings clockwise from north", () => {

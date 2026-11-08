@@ -1,11 +1,22 @@
 // MegaMek spectator client - WebSocket connection to the gateway. GPLv3, part of MegaMek.
-import { PROTOCOL, parseFrame, validate, type ClientRequest, type ErrorFrame, type HelloFrame, type StateFrame } from "./protocol";
+import {
+  PROTOCOL,
+  parseFrame,
+  validate,
+  type BoardFrame,
+  type ClientRequest,
+  type ErrorFrame,
+  type HelloFrame,
+  type StateFrame,
+} from "./protocol";
 
 export type ConnectionStatus = "connecting" | "open" | "closed";
 
 export interface ConnectionEvents {
   status(status: ConnectionStatus, detail: string): void;
   hello(frame: HelloFrame): void;
+  /** Every map with its hexes; sent on connect and whenever a map changes, before the states that use it. */
+  boards(frame: BoardFrame): void;
   state(frame: StateFrame): void;
   error(frame: ErrorFrame): void;
   /** Round-trip time of the last ping, in ms. */
@@ -35,6 +46,7 @@ export class Connection {
   private pingSentAt = 0;
   private stopped = false;
   private warnedDrift = false;
+  private warnedBoardDrift = false;
 
   constructor(
     private readonly url: string,
@@ -114,6 +126,16 @@ export class Connection {
           console.warn(`Gateway speaks ${frame.protocol}; this client was written for ${PROTOCOL}`);
         }
         this.events.hello(frame);
+        break;
+      case "board":
+        if (this.checkContract && !this.warnedBoardDrift) {
+          const problems = validate(frame, "Boards");
+          if (problems.length) {
+            this.warnedBoardDrift = true;
+            console.warn("board frame does not match src/protocol.ts:", problems.slice(0, 20));
+          }
+        }
+        this.events.boards(frame);
         break;
       case "state":
         if (this.checkContract && !this.warnedDrift) {

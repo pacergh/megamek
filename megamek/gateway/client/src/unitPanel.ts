@@ -2,7 +2,7 @@
 import { playerColour } from "./colours";
 import { h, replace } from "./dom";
 import { hexLabel } from "./hex";
-import type { StateFrame, UnitView } from "./protocol";
+import type { AttackView, StateFrame, UnitView } from "./protocol";
 import { HEAT_COLOURS, facingName, fraction, heatBand, isActive, isEjectedCrew, statusFlags } from "./units";
 
 export class UnitPanel {
@@ -160,7 +160,40 @@ function unitDetail(u: UnitView, state: StateFrame): Node[] {
       h("dd", {}, pilot ? hitBoxes(pilot.hits) : "—"),
     ),
     h("div", { class: "flags" }, ...statusFlags(u).map((f) => h("span", { class: `flag ${f.tone}`.trim() }, f.label))),
+    ...attackList(u, state),
   ];
+}
+
+/** This round's attacks by and on the unit, as the engine reported them. */
+function attackList(u: UnitView, state: StateFrame): Node[] {
+  const mine = state.attacks.filter((a) => a.attackerId === u.id || a.targetId === u.id);
+  if (!mine.length) return [];
+  const name = (id: number | null, fallback: string | null) =>
+    (id !== null ? state.units.find((x) => x.id === id)?.name : undefined) ?? fallback ?? "?";
+  return [
+    h("div", { class: "attacks-title" }, `Attacks, round ${state.round}`),
+    h(
+      "ul",
+      { class: "attacks" },
+      ...mine.map((a) => {
+        const out = a.attackerId === u.id;
+        return h(
+          "li",
+          { class: a.hit === true ? "hit" : a.hit === false ? "miss" : "" },
+          h("span", { class: "dir" }, out ? "→" : "←"),
+          `${out ? name(a.targetId, a.target) : name(a.attackerId, null)} · ${a.weapon ?? "?"}`,
+          h("span", { class: "res" }, attackResult(a)),
+        );
+      }),
+    ),
+  ];
+}
+
+export function attackResult(a: AttackView): string {
+  const roll = a.toHit !== null || a.roll !== null ? ` ${a.roll ?? "?"} vs ${a.toHit ?? "?"}` : "";
+  if (a.hit === true) return `hit${roll}${a.damage ? ` · ${a.damage} ${a.locations.join("/")}`.trimEnd() : ""}`;
+  if (a.hit === false) return `miss${roll}`;
+  return `?${roll}`;
 }
 
 function formatTons(t: number): string {

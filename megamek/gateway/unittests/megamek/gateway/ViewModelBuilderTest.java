@@ -46,6 +46,8 @@ import java.util.TreeSet;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import megamek.common.Player;
+import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
 import megamek.common.interfaces.IEntityRemovalConditions;
 import megamek.gateway.ViewModel.HexView;
@@ -79,12 +81,15 @@ class ViewModelBuilderTest {
     }
 
     @Test
-    void boardHasEveryHexWithElevationAndTerrain() {
-        var board = ViewModelBuilder.build(game, 1).board();
-        assertNotNull(board);
+    void boardFrameHasEveryHexWithElevationAndTerrain() {
+        ViewModel.Boards frame = ViewModelBuilder.buildBoards(game, 4);
+        assertEquals("board", frame.type());
+        assertEquals(4, frame.revision());
+        assertEquals(game.getUUIDString(), frame.gameId());
+        assertEquals(1, frame.boards().size());
+        var board = frame.boards().getFirst();
         assertEquals(SampleGames.WIDTH, board.width());
         assertEquals(SampleGames.HEIGHT, board.height());
-        assertEquals(1, board.boardCount());
         assertEquals(SampleGames.WIDTH * SampleGames.HEIGHT, board.hexes().size());
 
         HexView hill = hexAt(board.hexes(), 5, 5);
@@ -98,6 +103,66 @@ class ViewModelBuilderTest {
         HexView water = hexAt(board.hexes(), 2, 14);
         assertEquals(-1, water.elevation());
         assertEquals(List.of("water:1"), water.terrain());
+    }
+
+    @Test
+    void terrainCarriesItsExits() {
+        HexView road = hexAt(ViewModelBuilder.buildBoards(game, 1).boards().getFirst().hexes(), 12, 10);
+        assertEquals(List.of("road:1@9"), road.terrain());
+    }
+
+    @Test
+    void stateNamesTheBoardsButCarriesNoHexes() {
+        State state = ViewModelBuilder.build(game, 1, 7);
+        assertEquals(7, state.boardRevision());
+        assertEquals(List.of(new ViewModel.BoardSummary(0, game.getBoard(0).getBoardName(), SampleGames.WIDTH,
+              SampleGames.HEIGHT)), state.boards());
+    }
+
+    @Test
+    void everyBoardOfAMultiBoardGameIsSent() {
+        game.setBoard(1, SampleGames.secondBoard());
+        ViewModel.Boards frame = ViewModelBuilder.buildBoards(game, 1);
+        assertEquals(List.of(0, 1), frame.boards().stream().map(ViewModel.BoardView::id).toList());
+        var second = frame.boards().get(1);
+        assertEquals(4 * 3, second.hexes().size());
+        assertEquals(1, hexAt(second.hexes(), 1, 1).elevation());
+        assertEquals(List.of(0, 1), ViewModelBuilder.build(game, 1).boards().stream()
+              .map(ViewModel.BoardSummary::id).toList());
+    }
+
+    @Test
+    void attacksAreReadFromTheRoundReports() {
+        List<ViewModel.AttackView> attacks = ViewModelBuilder.build(game, 1).attacks();
+        assertEquals(1, attacks.size(), attacks.toString());
+        ViewModel.AttackView attack = attacks.getFirst();
+        assertEquals(3, attack.round());
+        assertEquals("weapon", attack.kind());
+        assertEquals(101, attack.attackerId());
+        assertEquals(202, attack.targetId());
+        assertEquals("Atlas AS7-D", attack.target());
+        assertEquals("Medium Laser", attack.weapon());
+        assertEquals(8, attack.toHit());
+        assertEquals(9, attack.roll());
+        assertEquals(Boolean.TRUE, attack.hit());
+        assertEquals(5, attack.damage());
+        assertEquals(List.of("CT"), attack.locations());
+    }
+
+    @Test
+    void victoryIsOnlyReportedInTheVictoryPhase() {
+        assertNull(ViewModelBuilder.build(game, 1).victory());
+        game.setPhase(GamePhase.VICTORY);
+        game.setVictoryPlayerId(1);
+        game.setVictoryTeam(Player.TEAM_NONE);
+        assertEquals(new ViewModel.VictoryView(false, 1, null, List.of("Bob")), ViewModelBuilder.build(game, 1)
+              .victory());
+        game.setVictoryPlayerId(Player.PLAYER_NONE);
+        game.setVictoryTeam(1);
+        assertEquals(new ViewModel.VictoryView(false, null, 1, List.of("Alice")), ViewModelBuilder.build(game, 1)
+              .victory());
+        game.setVictoryTeam(Player.TEAM_NONE);
+        assertTrue(ViewModelBuilder.build(game, 1).victory().draw());
     }
 
     @Test
@@ -156,7 +221,9 @@ class ViewModelBuilderTest {
         List<ViewModel.LogEntry> log = ViewModelBuilder.build(game, 1).log();
         // The previous round is included for context.
         assertEquals(List.of(new ViewModel.LogEntry(2, "Initiative Phase for Round #2"),
-              new ViewModel.LogEntry(3, "Initiative Phase for Round #3")), log);
+              new ViewModel.LogEntry(3, "Initiative Phase for Round #3")), log.subList(0, 2));
+        assertTrue(log.stream().anyMatch(l -> l.round() == 3 && l.text().contains("Medium Laser at Atlas AS7-D")),
+              log.toString());
     }
 
     @Test
@@ -169,12 +236,15 @@ class ViewModelBuilderTest {
     /** The wire contract: the exact JSON field names a web client may rely on. */
     @Test
     void jsonMatchesTheDocumentedSchema() throws Exception {
+        game.setPhase(GamePhase.VICTORY);
         JsonNode root = new ObjectMapper().readTree(ViewModelBuilder.buildJson(game, 7));
+        JsonNode boardFrame = new ObjectMapper().readTree(Frames.toJson(ViewModelBuilder.buildBoards(game, 1)));
         assertEquals(Set.of("type", "schemaVersion", "seq", "gameId", "phase", "round", "activePlayerId",
-              "activePlayer", "players", "board", "units", "log"), fieldNames(root));
+              "activePlayer", "boardRevision", "boards", "players", "units", "attacks", "victory", "log"),
+              fieldNames(root));
         assertEquals("state", root.get("type").asText());
-        assertEquals(Set.of("id", "name", "width", "height", "boardCount", "hexes"), fieldNames(root.get("board")));
-        assertEquals(Set.of("x", "y", "elevation", "terrain"), fieldNames(root.get("board").get("hexes").get(0)));
+        assertEquals(Set.of("id", "name", "width", "height"), fieldNames(root.get("boards").get(0)));
+        assertEquals(Set.of("id", "name", "team", "colour", "bot", "observer"), fieldNames(root.get("players").get(0)));
         assertEquals(Set.of("id", "name", "chassis", "model", "unitType", "ownerId", "owner", "pos", "boardId",
                     "facing", "secondaryFacing", "elevation", "tonnage", "move", "armorRemaining", "armorMax",
                     "internalRemaining", "internalMax", "heat", "shutdown", "prone", "destroyed", "doomed", "deployed",
@@ -183,8 +253,17 @@ class ViewModelBuilderTest {
         assertEquals(Set.of("walk", "run", "jump"), fieldNames(root.get("units").get(0).get("move")));
         assertEquals(Set.of("name", "gunnery", "piloting", "hits", "unconscious", "dead"),
               fieldNames(root.get("units").get(0).get("pilot")));
+        assertEquals(Set.of("round", "index", "kind", "attackerId", "targetId", "target", "weapon", "toHit", "roll",
+              "hit", "damage", "locations"), fieldNames(root.get("attacks").get(0)));
+        assertEquals(Set.of("draw", "playerId", "teamId", "winners"), fieldNames(root.get("victory")));
         assertEquals(Set.of("round", "text"), fieldNames(root.get("log").get(0)));
         assertEquals(4, root.get("units").get(0).get("pos").get("x").asInt());
+
+        assertEquals(Set.of("type", "schemaVersion", "gameId", "revision", "boards"), fieldNames(boardFrame));
+        assertEquals("board", boardFrame.get("type").asText());
+        assertEquals(Set.of("id", "name", "width", "height", "hexes"), fieldNames(boardFrame.get("boards").get(0)));
+        assertEquals(Set.of("x", "y", "elevation", "terrain"),
+              fieldNames(boardFrame.get("boards").get(0).get("hexes").get(0)));
     }
 
     private static Set<String> fieldNames(JsonNode node) {

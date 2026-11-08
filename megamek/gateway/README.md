@@ -20,13 +20,14 @@ only reads.
 | `src/megamek/gateway/GatewayServer.java` | Javalin: `/ws`, `/state`, `/health`, static spectator page |
 | `src/megamek/gateway/GameBridge.java` | Game listener → snapshots (immediate on phase/turn, debounced otherwise) |
 | `src/megamek/gateway/ViewModel*.java` | The JSON view model and its builder |
+| `src/megamek/gateway/AttackExtractor.java` | Structured attacks read from the engine's round reports |
 | `src/megamek/gateway/ScenarioSeeder.java` | Loads an MMS scenario into the running server; optional Princess bots |
 | `client/` | HTML5 spectator client (Vite + TypeScript), served at `/` when built — see below and `client/NOTES.md` |
 | `resources/megamek/gateway/web/spectator-test.html` | The spike's minimal canvas page, kept as a fallback at `/spectator-test.html` |
 | `scenarios/GatewaySpikeDuel.mms` | Rifleman vs Marauder, 16×17 |
 | `unittests/` | View-model, transport and live bot-game tests (`./gradlew :megamek:gatewayTest`) |
 | `tools/record-frames.mjs` | Headless spectator: logs every frame (Node 22+) |
-| `docs/sample-state-frame.json` | A real captured `state` frame |
+| `docs/sample-state-frame.json`, `docs/sample-board-frame.json` | Real captured `state` and `board` frames |
 | `../gateway.gradle` | Source sets, `runGateway`, `gatewayServerJar`, `gatewayServerDist` |
 | `../../docker/gateway/` | Multi-stage Dockerfile (mm-data as a BuildKit named context) |
 
@@ -81,10 +82,18 @@ Esc deselect.
 `client/test/contract.test.ts` parses `ViewModel.java`, `Frames.java` and the Java wire-contract test and fails
 `npm run build` if the TypeScript types (`client/src/protocol.ts`) drift from them.
 
-## Protocol (`mm-spectator/0.1`)
+## Protocol (`mm-spectator/0.2`)
 
-Server → client frames: `hello` (on connect), `state` (full snapshot; latest one sent right after `hello`), `error`,
-`pong`. Client → server: `{"type":"ping"}`, `{"type":"resync"}`; anything else gets `error` / `read-only`.
-See `ViewModel.java` for the `state` shape and `docs/sample-state-frame.json` for a real example.
+Server → client frames: `hello` (on connect), `board` (every map with its hexes; on connect and whenever a map
+changes), `state` (full snapshot without hexes; names its `boardRevision`), `error`, `pong`. On connect and on
+`resync` the latest `board` frame is sent before the latest `state`. Client → server: `{"type":"ping"}`,
+`{"type":"resync"}`; anything else gets `error` / `read-only`.
+See `ViewModel.java` for the shapes and `docs/sample-board-frame.json` / `docs/sample-state-frame.json` for real
+captured frames.
 
-The view is omniscient (no double-blind filtering) — fine for open arena spectating, not for players.
+- Terrain: `"name:level"`, plus `"@exits"` when the terrain has exits (bit d = connects towards direction d).
+- `state.attacks`: the current round's resolved attacks (attacker, target, weapon, to-hit, roll, hit, damage,
+  locations), read from the engine's reports by `AttackExtractor`.
+- `state.victory`: winners, only in the victory phase.
+
+The spectator view is omniscient (no double-blind filtering) — fine for open arena spectating, not for players.

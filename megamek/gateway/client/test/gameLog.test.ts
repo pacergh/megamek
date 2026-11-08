@@ -5,13 +5,16 @@ import type { StateFrame } from "../src/protocol";
 
 const frame = (gameId: string, log: [number, string][]): StateFrame => ({
   type: "state",
-  schemaVersion: 1,
+  schemaVersion: 2,
   seq: 1,
   gameId,
   phase: "movement",
   round: Math.max(1, ...log.map(([r]) => r)),
+  boardRevision: 1,
+  boards: [],
   players: [],
   units: [],
+  attacks: [],
   log: log.map(([round, text]) => ({ round, text })),
 });
 

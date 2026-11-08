@@ -5,7 +5,7 @@
 // units every frame; the per-frame cost is one drawImage regardless of board size.
 import { HEX_EDGES, HEX_H, HEX_POLY, HEX_W, boardPixelSize, hexLabel, hexTopLeft, neighbor } from "./hex";
 import type { BoardView, HexView } from "./protocol";
-import { hexStyle, type HexStyle } from "./terrain";
+import { exitDirections, hexStyle, parseExits, type HexStyle } from "./terrain";
 
 /** Largest cached bitmap edge / area; very large boards are cached at a lower resolution. */
 const MAX_EDGE = 8192;
@@ -65,8 +65,9 @@ export function renderBoardLayer(board: BoardView, preferredResolution: number):
     ctx.restore();
   }
 
-  // Pass 1b: roads and bridges. The wire carries no exits, so (like MegaMek's automatic exits) a road or bridge
-  // connects towards each neighbour that also has road, bridge or pavement.
+  // Pass 1b: roads and bridges, along the engine's exits (protocol 0.2), exactly where the Java client draws them.
+  // Without exits on the wire (an older gateway), fall back to MegaMek's automatic-exit rule: connect towards each
+  // neighbour that also has road, bridge or pavement.
   const linkable = (hex: HexView | undefined) =>
     !!hex && hex.terrain.some((t) => t.startsWith("road:") || t.startsWith("bridge:") || t.startsWith("pavement:"));
   for (const hex of board.hexes) {
@@ -74,11 +75,8 @@ export function renderBoardLayer(board: BoardView, preferredResolution: number):
     const road = style.overlays.includes("road");
     const bridge = style.overlays.includes("bridge");
     if (!road && !bridge) continue;
-    const dirs: number[] = [];
-    for (let dir = 0; dir < 6; dir++) {
-      const n = neighbor(hex.x, hex.y, dir);
-      if (linkable(byCoord.get(key(n.x, n.y)))) dirs.push(dir);
-    }
+    const exits = parseExits(hex.terrain).get(bridge ? "bridge" : "road");
+    const dirs = exits !== undefined ? exitDirections(exits) : guessDirections(hex);
     const tl = hexTopLeft(hex.x, hex.y);
     ctx.save();
     ctx.translate(tl.x, tl.y);
@@ -87,6 +85,16 @@ export function renderBoardLayer(board: BoardView, preferredResolution: number):
     drawLinks(ctx, dirs, bridge ? "bridge" : "road");
     ctx.restore();
   }
+
+  function guessDirections(hex: HexView): number[] {
+    const dirs: number[] = [];
+    for (let dir = 0; dir < 6; dir++) {
+      const n = neighbor(hex.x, hex.y, dir);
+      if (linkable(byCoord.get(key(n.x, n.y)))) dirs.push(dir);
+    }
+    return dirs;
+  }
+
 
   // Pass 2: grid.
   ctx.lineWidth = 1;
@@ -115,6 +123,40 @@ export function renderBoardLayer(board: BoardView, preferredResolution: number):
       ctx.lineTo(tl.x + bx, tl.y + by);
       ctx.strokeStyle = drop >= 3 ? "rgba(48, 26, 10, 0.95)" : "rgba(60, 38, 16, 0.75)";
       ctx.lineWidth = Math.min(1.5 + drop * 1.25, 7);
+      ctx.stroke();
+    }
+  }
+
+  // Pass 3b: cliffs. A cliff_top's exits name the hex sides that are sheer (TO:AR p.39); draw them as a heavy
+  // toothed edge the way the Java client marks them.
+  for (const hex of board.hexes) {
+    const exits = parseExits(hex.terrain).get("cliff_top");
+    if (!exits) continue;
+    const tl = hexTopLeft(hex.x, hex.y);
+    for (const dir of exitDirections(exits)) {
+      const [[ax, ay], [bx, by]] = HEX_EDGES[dir]!;
+      ctx.beginPath();
+      ctx.moveTo(tl.x + ax, tl.y + ay);
+      ctx.lineTo(tl.x + bx, tl.y + by);
+      ctx.strokeStyle = "rgba(30, 16, 6, 0.95)";
+      ctx.lineWidth = 6;
+      ctx.stroke();
+      // Teeth pointing down the cliff.
+      const steps = 4;
+      const nx = -(by - ay);
+      const ny = bx - ax;
+      const len = Math.hypot(nx, ny) || 1;
+      // (nx, ny) points into the hex for HEX_POLY's winding; the teeth point out of it.
+      const ox = -(nx / len) * 7;
+      const oy = -(ny / len) * 7;
+      ctx.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const px = tl.x + ax + ((bx - ax) * i) / steps;
+        const py = tl.y + ay + ((by - ay) * i) / steps;
+        ctx.moveTo(px, py);
+        ctx.lineTo(px + ox, py + oy);
+      }
+      ctx.lineWidth = 2;
       ctx.stroke();
     }
   }

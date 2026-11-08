@@ -45,13 +45,18 @@ import megamek.common.Player;
 import megamek.common.Report;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
+import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
 import megamek.common.game.GameTurn;
 import megamek.common.units.Crew;
 import megamek.common.units.Entity;
 import megamek.common.units.Terrains;
+import megamek.common.units.Terrain;
 import megamek.common.units.UnitType;
+import megamek.gateway.ViewModel.AttackView;
+import megamek.gateway.ViewModel.BoardSummary;
 import megamek.gateway.ViewModel.BoardView;
+import megamek.gateway.ViewModel.Boards;
 import megamek.gateway.ViewModel.HexView;
 import megamek.gateway.ViewModel.LogEntry;
 import megamek.gateway.ViewModel.Movement;
@@ -60,18 +65,17 @@ import megamek.gateway.ViewModel.PlayerView;
 import megamek.gateway.ViewModel.Position;
 import megamek.gateway.ViewModel.State;
 import megamek.gateway.ViewModel.UnitView;
+import megamek.gateway.ViewModel.VictoryView;
 
 /**
- * Builds the spectator {@link ViewModel.State} from the authoritative server {@link Game}. Read-only: it never
- * changes the game. It is not thread-safe with respect to the game; callers must hold whatever lock guards the game
- * (see {@link GameBridge}).
- *
- * <p>SPIKE: this is an omniscient spectator view. It ignores double-blind / hidden-unit visibility and report
- * obscuring, so it must not be offered to players of a hidden-information game as-is.</p>
+ * Builds the {@link ViewModel.State} and {@link ViewModel.Boards} frames from a {@link Game}: the server's
+ * authoritative game for spectators, or a seated player's own client-side copy (which the server has already filtered
+ * for that player) for player views. Read-only: it never changes the game. It is not thread-safe with respect to the
+ * game; callers must hold whatever lock guards the game (see {@link GameBridge}).
  */
 public final class ViewModelBuilder {
 
-    public static final int SCHEMA_VERSION = 1;
+    public static final int SCHEMA_VERSION = 2;
 
     /** Most recent game log lines kept in a snapshot. */
     static final int MAX_LOG_LINES = 150;
@@ -83,6 +87,11 @@ public final class ViewModelBuilder {
     private ViewModelBuilder() {}
 
     public static State build(Game game, long seq) {
+        return build(game, seq, 0);
+    }
+
+    public static State build(Game game, long seq, long boardRevision) {
+        List<RoundReports> rounds = reports(game);
         return new State("state",
               SCHEMA_VERSION,
               seq,
@@ -91,14 +100,26 @@ public final class ViewModelBuilder {
               game.getCurrentRound(),
               activePlayerId(game),
               activePlayerName(game),
+              boardRevision,
+              boardSummaries(game),
               players(game),
-              board(game),
               units(game),
-              log(game));
+              attacks(game, rounds),
+              victory(game),
+              log(rounds));
     }
 
     public static String buildJson(Game game, long seq) {
         return Frames.toJson(build(game, seq));
+    }
+
+    /** The {@code board} frame: all boards of the game with their hexes, ordered by board id. */
+    public static Boards buildBoards(Game game, long revision) {
+        List<BoardView> boards = new ArrayList<>();
+        for (Board board : sortedBoards(game)) {
+            boards.add(board(board));
+        }
+        return new Boards("board", SCHEMA_VERSION, game.getUUIDString(), revision, boards);
     }
 
     private static @Nullable Integer activePlayerId(Game game) {
@@ -122,12 +143,23 @@ public final class ViewModelBuilder {
         return players;
     }
 
-    /** SPIKE-TODO: only board 0 is serialized; multi-board games report boardCount but not the other maps. */
-    static @Nullable BoardView board(Game game) {
-        Board board = game.getBoard(0);
-        if (board == null) {
-            return null;
+    static List<Board> sortedBoards(Game game) {
+        List<Board> boards = new ArrayList<>(game.getBoards().values());
+        boards.removeIf(b -> (b == null) || (b.getWidth() <= 0) || (b.getHeight() <= 0));
+        boards.sort(Comparator.comparingInt(Board::getBoardId));
+        return boards;
+    }
+
+    static List<BoardSummary> boardSummaries(Game game) {
+        List<BoardSummary> summaries = new ArrayList<>();
+        for (Board board : sortedBoards(game)) {
+            summaries.add(new BoardSummary(board.getBoardId(), board.getBoardName(), board.getWidth(),
+                  board.getHeight()));
         }
+        return summaries;
+    }
+
+    static BoardView board(Board board) {
         List<HexView> hexes = new ArrayList<>(board.getWidth() * board.getHeight());
         for (int y = 0; y < board.getHeight(); y++) {
             for (int x = 0; x < board.getWidth(); x++) {
@@ -137,14 +169,18 @@ public final class ViewModelBuilder {
                 }
             }
         }
-        return new BoardView(board.getBoardId(), board.getBoardName(), board.getWidth(), board.getHeight(),
-              game.getBoards().size(), hexes);
+        return new BoardView(board.getBoardId(), board.getBoardName(), board.getWidth(), board.getHeight(), hexes);
     }
 
     static HexView hex(int x, int y, Hex hex) {
         List<String> terrain = new ArrayList<>();
         for (int type : hex.getTerrainTypes()) {
-            terrain.add(Terrains.getName(type) + ":" + hex.terrainLevel(type));
+            String entry = Terrains.getName(type) + ":" + hex.terrainLevel(type);
+            Terrain t = hex.getTerrain(type);
+            if ((t != null) && (t.getExits() != 0)) {
+                entry += "@" + t.getExits();
+            }
+            terrain.add(entry);
         }
         terrain.sort(null);
         return new HexView(x, y, hex.getLevel(), terrain);
@@ -206,12 +242,15 @@ public final class ViewModelBuilder {
               crew.isUnconscious(), crew.isDead());
     }
 
+    /** The rendered reports of one round (rendered once per snapshot; Report.text() is stateful). */
+    record RoundReports(int round, List<AttackExtractor.Line> lines) {}
+
     /**
-     * The tail of the game log: the current round's reports, preceded by the previous round's so a new spectator
-     * sees context. Report HTML is flattened to plain text lines.
+     * The previous and the current round's reports: the log shows both so a new viewer sees context, attacks are read
+     * from the current round only.
      */
-    static List<LogEntry> log(Game game) {
-        List<LogEntry> lines = new ArrayList<>();
+    static List<RoundReports> reports(Game game) {
+        List<RoundReports> rounds = new ArrayList<>();
         int round = game.getCurrentRound();
         // GameReports files round 0 (initial deployment) under round 1, so start at 1 to avoid listing it twice.
         for (int r = Math.max(1, round - 1); r <= Math.max(1, round); r++) {
@@ -219,12 +258,62 @@ public final class ViewModelBuilder {
             if (reports == null) {
                 continue;
             }
-            StringBuilder text = new StringBuilder();
+            List<AttackExtractor.Line> lines = new ArrayList<>(reports.size());
             for (Report report : reports) {
-                text.append(report.text());
+                lines.add(new AttackExtractor.Line(report.messageId, report.subject, report.text()));
+            }
+            rounds.add(new RoundReports(r, lines));
+        }
+        return rounds;
+    }
+
+    /** The attacks of the current round, read from its reports. */
+    static List<AttackView> attacks(Game game, List<RoundReports> rounds) {
+        int round = Math.max(1, game.getCurrentRound());
+        for (RoundReports reports : rounds) {
+            if (reports.round() == round) {
+                return AttackExtractor.extract(round, reports.lines());
+            }
+        }
+        return List.of();
+    }
+
+    /** Who won, in the victory phase only (the engine sets the winner before it enters that phase). */
+    static @Nullable VictoryView victory(Game game) {
+        if (game.getPhase() != GamePhase.VICTORY) {
+            return null;
+        }
+        int playerId = game.getVictoryPlayerId();
+        int teamId = game.getVictoryTeam();
+        List<String> winners = new ArrayList<>();
+        if (playerId != Player.PLAYER_NONE) {
+            Player player = game.getPlayer(playerId);
+            if (player != null) {
+                winners.add(player.getName());
+            }
+        } else if (teamId != Player.TEAM_NONE) {
+            for (Player player : game.getPlayersList()) {
+                if (player.getTeam() == teamId) {
+                    winners.add(player.getName());
+                }
+            }
+            winners.sort(null);
+        }
+        boolean draw = (playerId == Player.PLAYER_NONE) && (teamId == Player.TEAM_NONE);
+        return new VictoryView(draw, (playerId == Player.PLAYER_NONE) ? null : playerId,
+              (teamId == Player.TEAM_NONE) ? null : teamId, winners);
+    }
+
+    /** The log tail: report HTML flattened to plain text lines, at most {@link #MAX_LOG_LINES}. */
+    static List<LogEntry> log(List<RoundReports> rounds) {
+        List<LogEntry> lines = new ArrayList<>();
+        for (RoundReports reports : rounds) {
+            StringBuilder text = new StringBuilder();
+            for (AttackExtractor.Line line : reports.lines()) {
+                text.append(line.html());
             }
             for (String line : plainTextLines(text.toString())) {
-                lines.add(new LogEntry(r, line));
+                lines.add(new LogEntry(reports.round(), line));
             }
         }
         return (lines.size() > MAX_LOG_LINES) ? List.copyOf(lines.subList(lines.size() - MAX_LOG_LINES, lines.size()))
