@@ -43,3 +43,18 @@ Short log of the decisions behind `megamek/gateway/client/` (branch `feature/spe
 - **Camera:** fit-to-view until the user pans/zooms (double-click or `0` refits); wheel/trackpad zoom at the cursor,
   drag to pan, two-finger pinch, `+`/`-` keys. Redraws only on demand via `requestAnimationFrame`.
 - `?demo` renders `docs/sample-state-frame.json` without a gateway (lazy chunk; not loaded otherwise).
+
+## M3 — units
+- Tokens: owner colour = MegaMek's default `PlayerColour` RGB from `GUIPreferences` (a test checks the map covers
+  every enum constant), black-outlined disc, white facing wedge pointing at the faced hex side, inner bar for a
+  differing secondary (torso/turret) facing, `UnitType` glyph (M, T, V, BA, I, P, ...; `EJ` for ejected MekWarriors,
+  which arrive as Infantry), heat badge when heat > 0 (amber ≥5, orange ≥10, red ≥15), armor + internal bars, short
+  model label when zoomed in enough, `SD`/`PR` pips for shutdown/prone, grey with a red X when destroyed/doomed.
+- The acting player's units that are not `done` get a dashed ring; `done` units are slightly dimmed.
+- Several units in one hex (a 'Mek and its ejected pilot) are offset into a small stack instead of overdrawing.
+- Movement and facing tween over 260 ms (ease-out, short way round), capped below the playback step in M4, so the
+  replay reads as motion instead of teleporting.
+- Click a token (or a hex with units) or a list row to select; the detail panel shows chassis/model, owner, type,
+  tonnage, position (MegaMek hex number + 0-based x,y) and facing, elevation, armor/internal current/max bars, heat,
+  walk/run/jump MP, pilot name, gunnery/piloting, pilot hits as six boxes, and status flags. Selection survives new
+  frames by unit id; Esc clears it.

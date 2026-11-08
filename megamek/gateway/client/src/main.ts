@@ -6,6 +6,8 @@ import { hexLabel } from "./hex";
 import { Connection, resolveSocketUrl, type ConnectionStatus } from "./net";
 import type { StateFrame } from "./protocol";
 import { describeTerrain } from "./terrain";
+import { UnitLayer } from "./unitLayer";
+import { UnitPanel } from "./unitPanel";
 
 const params = new URLSearchParams(location.search);
 
@@ -38,15 +40,39 @@ const boardWrap = h(
   h("div", { class: "board-hud" }, h("div", { class: "zoom" }, zoomIn, zoomOut, zoomFit), info),
 );
 
-document.getElementById("app")!.append(header, h("main", {}, boardWrap, h("aside", { class: "side" })));
+const side = h("aside", { class: "side" });
+document.getElementById("app")!.append(header, h("main", {}, boardWrap, side));
+
+let latest: StateFrame | null = null;
+
+function select(id: number | null): void {
+  unitPanel.select(id);
+  units.setSelected(id);
+  const unit = latest?.units.find((u) => u.id === id);
+  board.setHighlight(unit?.pos ?? null);
+  const at = id === null ? null : units.positionOf(id, performance.now());
+  if (at) board.reveal(at);
+}
+
+const unitPanel = new UnitPanel(select);
+side.append(unitPanel.detailSection, unitPanel.listSection);
 
 const board = new BoardCanvas(canvas, {
   hover(hex) {
     const data = hex ? board.hexData(hex.x, hex.y) : undefined;
-    info.textContent = data && hex ? `${hexLabel(hex.x, hex.y)}  (${hex.x},${hex.y})  level ${data.elevation}  ${describeTerrain(data)}` : "–";
+    const here = hex ? units.unitsInHex(hex.x, hex.y).map((u) => u.name) : [];
+    info.textContent =
+      data && hex
+        ? `${hexLabel(hex.x, hex.y)}  (${hex.x},${hex.y})  level ${data.elevation}  ${describeTerrain(data)}${here.length ? "  ·  " + here.join(", ") : ""}`
+        : "–";
   },
-  click() {},
+  click(hex, at) {
+    const unit = units.unitAt(at, performance.now()) ?? (hex ? units.unitsInHex(hex.x, hex.y)[0] : undefined);
+    select(unit ? unit.id : null);
+  },
 });
+const units = new UnitLayer(() => board.requestDraw());
+board.addLayer(units);
 zoomIn.addEventListener("click", () => board.zoomBy(1.25));
 zoomOut.addEventListener("click", () => board.zoomBy(0.8));
 zoomFit.addEventListener("click", () => board.fit());
@@ -55,12 +81,18 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "+" || e.key === "=") board.zoomBy(1.25);
   else if (e.key === "-") board.zoomBy(0.8);
   else if (e.key === "0") board.fit();
+  else if (e.key === "Escape") select(null);
 });
 
 function render(state: StateFrame): void {
   phaseEl.textContent = state.phase.replace(/_/g, " ");
   roundEl.textContent = String(state.round);
+  latest = state;
   board.setBoard(state.board);
+  units.update(state.units, state.players, state.board?.id ?? 0, state.activePlayerId, performance.now());
+  unitPanel.update(state);
+  const selected = state.units.find((u) => u.id === unitPanel.selected);
+  board.setHighlight(selected?.pos ?? null);
   empty.hidden = Boolean(state.board?.width);
   boardTitle.textContent = state.board ? `${state.board.name} · ${state.board.width}×${state.board.height}` : "";
 }

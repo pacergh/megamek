@@ -1,0 +1,155 @@
+// MegaMek spectator client - unit list and unit detail panels. GPLv3, part of MegaMek.
+import { playerColour } from "./colours";
+import { h, replace } from "./dom";
+import { hexLabel } from "./hex";
+import type { StateFrame, UnitView } from "./protocol";
+import { HEAT_COLOURS, facingName, fraction, heatBand, isActive, statusFlags } from "./units";
+
+export class UnitPanel {
+  readonly listSection: HTMLElement;
+  readonly detailSection: HTMLElement;
+  private readonly list = h("ul", { class: "unit-list" });
+  private readonly count = h("span");
+  private readonly detail = h("div", { class: "detail" });
+  private state: StateFrame | null = null;
+  private selectedId: number | null = null;
+
+  constructor(private readonly onSelect: (id: number | null) => void) {
+    this.listSection = h("section", { class: "panel" }, h("h2", {}, "Units", this.count), this.list);
+    this.detailSection = h("section", { class: "panel" }, h("h2", {}, "Selected unit"), this.detail);
+    this.list.addEventListener("click", (e) => {
+      const li = (e.target as HTMLElement).closest("li[data-id]");
+      if (li) this.onSelect(Number(li.getAttribute("data-id")));
+    });
+    this.renderDetail();
+  }
+
+  get selected(): number | null {
+    return this.selectedId;
+  }
+
+  select(id: number | null): void {
+    this.selectedId = id;
+    this.render();
+  }
+
+  update(state: StateFrame): void {
+    this.state = state;
+    this.render();
+  }
+
+  private render(): void {
+    this.renderList();
+    this.renderDetail();
+  }
+
+  private renderList(): void {
+    const state = this.state;
+    if (!state) return;
+    const live = state.units.filter(isActive).length;
+    this.count.textContent = `${live} active / ${state.units.length}`;
+    // Keep the list's scroll position: rebuild rows in place.
+    const rows = state.units.map((u) => {
+      const gone = !isActive(u);
+      const mini = u.removed
+        ? "out"
+        : u.destroyed
+          ? "destroyed"
+          : `A${u.armorRemaining}/${u.armorMax}${u.heat ? ` H${u.heat}` : ""}`;
+      return h(
+        "li",
+        {
+          "data-id": u.id,
+          class: [gone ? "gone" : "", u.id === this.selectedId ? "selected" : ""].join(" ").trim() || undefined,
+          title: `#${u.id} ${u.name} (${u.owner ?? "?"})`,
+        },
+        h("span", { class: "swatch", style: `background:${playerColour(state.players, u.ownerId)}` }),
+        h("span", { class: "nm" }, u.name),
+        h("span", { class: "mini" }, mini),
+      );
+    });
+    replace(this.list, ...rows);
+  }
+
+  private renderDetail(): void {
+    const state = this.state;
+    const unit = state?.units.find((u) => u.id === this.selectedId);
+    if (!state || !unit) {
+      replace(
+        this.detail,
+        h("div", { class: "hint" }, this.selectedId !== null ? "That unit is no longer in the game state." : "Click a unit on the board or in the list."),
+      );
+      return;
+    }
+    replace(this.detail, ...unitDetail(unit, state));
+  }
+}
+
+function bar(current: number, max: number, cls = ""): HTMLElement {
+  const f = fraction(current, max);
+  return h(
+    "div",
+    { class: `bar ${cls}`.trim(), role: "meter", "aria-valuenow": current, "aria-valuemax": max },
+    h("span", { style: `width:${(f * 100).toFixed(1)}%;${cls ? "" : `background:${f > 0.66 ? "#6cc070" : f > 0.33 ? "#e0b34a" : "#e2604f"}`}` }),
+    h("em", {}, `${current} / ${max}`),
+  );
+}
+
+function hitBoxes(hits: number): HTMLElement {
+  // MegaMek pilots take up to 6 hits; the 6th kills.
+  const boxes = Array.from({ length: 6 }, (_, i) =>
+    h("span", {
+      style: `display:inline-block;width:10px;height:10px;margin-right:2px;border:1px solid #8b96a2;border-radius:2px;${i < hits ? "background:#e2604f;border-color:#e2604f" : ""}`,
+    }),
+  );
+  return h("span", { title: `${hits} hit(s)` }, ...boxes);
+}
+
+function unitDetail(u: UnitView, state: StateFrame): Node[] {
+  const owner = state.players.find((p) => p.id === u.ownerId);
+  const band = heatBand(u.heat);
+  const pos = u.pos
+    ? `${hexLabel(u.pos.x, u.pos.y)}  (${u.pos.x},${u.pos.y}) · facing ${facingName(u.facing)}${
+        u.secondaryFacing !== u.facing ? `, torso ${facingName(u.secondaryFacing)}` : ""
+      }`
+    : u.removed
+      ? "left the game"
+      : "off board";
+  const pilot = u.pilot;
+  return [
+    h("div", { class: "title" }, `${u.chassis} ${u.model}`.trim() || u.name),
+    h(
+      "div",
+      { class: "sub" },
+      h("span", { class: "swatch", style: `background:${playerColour(state.players, u.ownerId)}` }),
+      `${u.owner ?? owner?.name ?? "?"} · ${u.unitType} · ${formatTons(u.tonnage)} · #${u.id}`,
+    ),
+    h(
+      "dl",
+      {},
+      h("dt", {}, "Position"),
+      h("dd", {}, pos),
+      h("dt", {}, "Elevation"),
+      h("dd", {}, String(u.elevation)),
+      h("dt", {}, "Armor"),
+      h("dd", {}, bar(u.armorRemaining, u.armorMax)),
+      h("dt", {}, "Internal"),
+      h("dd", {}, bar(u.internalRemaining, u.internalMax, "is")),
+      h("dt", {}, "Heat"),
+      h("dd", { style: `color:${HEAT_COLOURS[band]};font-weight:600` }, String(u.heat)),
+      h("dt", {}, "Move (MP)"),
+      h("dd", {}, `walk ${u.move.walk} · run ${u.move.run} · jump ${u.move.jump}`),
+      h("dt", {}, "Pilot"),
+      h("dd", {}, pilot ? pilot.name : "—"),
+      h("dt", {}, "Gunnery/Pilot"),
+      h("dd", {}, pilot ? `${pilot.gunnery} / ${pilot.piloting}` : "—"),
+      h("dt", {}, "Pilot hits"),
+      h("dd", {}, pilot ? hitBoxes(pilot.hits) : "—"),
+    ),
+    h("div", { class: "flags" }, ...statusFlags(u).map((f) => h("span", { class: `flag ${f.tone}`.trim() }, f.label))),
+  ];
+}
+
+function formatTons(t: number): string {
+  return `${Number.isInteger(t) ? t : t.toFixed(1)} t`;
+}
