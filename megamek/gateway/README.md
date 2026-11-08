@@ -85,7 +85,9 @@ bout through its local orchestrator. It writes the generated `scenario.mms` and,
   is +N to gunnery and piloting; at 3 or more (the manager's Critical tier) the pilot starts unconscious. A bad
   document fails the launch (exit 2).
 - **Play**: humans take the two seats by faction name in the web client, or `--bots` gives both factions to Princess
-  (no retreat in the arena). `--rounds N` is the engine's game turn limit: still undecided after N rounds = a draw.
+  (no retreat in the arena). Without `--bots`, Princess still takes any faction the scenario itself declares as a
+  bot (an MMS `bot:` block, played with that behavior), and the others stay open seats: the manager's training
+  simulator uses this for "human vs Princess" (and declares both sides for a bout that plays itself). `--rounds N` is the engine's game turn limit: still undecided after N rounds = a draw.
   An ejected pilot leaves the field (the engine's "ejected pilots flee"), so ejecting concedes the bout.
 - **Result out** (`S7Bout`, `S7BoutResult`, `S7ResultReporter`): when the engine enters the victory phase, the
   gateway builds `s7.bout-result/1` (winner and reason, each unit's armor/internal remaining and max, its state, pilot

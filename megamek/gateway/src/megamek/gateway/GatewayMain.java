@@ -61,7 +61,9 @@ import megamek.server.Server;
  *   --ws-port N        gateway HTTP/WebSocket port (default 8080)
  *   --ws-host H        gateway bind address (default 0.0.0.0)
  *   --scenario FILE    load an MMS scenario into the server after it starts
- *   --bots             with --scenario: first faction = headless watcher, all others = Princess bots (self-playing)
+ *   --bots             with --scenario: first faction = headless watcher, all others = Princess bots (self-playing).
+ *                      Without it, Princess takes only the factions the scenario declares as bots (MMS "bot:"),
+ *                      and the others are open seats
  *   --rounds N         with --bots: request victory after N rounds (default 0 = play to the end)
  *   --pace MS          with --bots: the watcher waits MS milliseconds in every report phase (default 0)
  *   --loop             with --bots: when a game ends, reload the scenario and play again (demo kiosk mode);
@@ -221,6 +223,11 @@ public final class GatewayMain {
                 }
                 bridge.syncNow();
                 if (!bots) {
+                    List<String> declared = seeder.connectDeclaredBots();
+                    if (!declared.isEmpty()) {
+                        LOGGER.info("Princess plays the scenario's bot factions {}; the others are open seats",
+                              declared);
+                    }
                     break;
                 }
                 seeder.connectBots(rounds, pace);

@@ -44,7 +44,7 @@ import megamek.server.totalWarfare.TWGameManager;
  * the report phases so the game never waits on it) and every other faction by a Princess bot, so the game plays itself
  * and spectators see it move. A scenario whose first faction has units (e.g. a campaign bout) has no watcher slot:
  * Princess then plays every faction. Without bots the factions stay open seats for Java clients to join by player
- * name.</p>
+ * name, except those the scenario declares as bots ({@link #connectDeclaredBots}).</p>
  */
 public final class ScenarioSeeder {
     private static final MMLogger LOGGER = MMLogger.create(ScenarioSeeder.class);
@@ -161,6 +161,22 @@ public final class ScenarioSeeder {
         waitFor(watcher.getName(), () -> watcher.getLocalPlayer() != null);
 
         connectPrincess(players.subList(1, players.size()));
+    }
+
+    /**
+     * Without bots for every faction: Princess takes only the factions the scenario itself declares as bots (an MMS
+     * {@code bot:} block, whose behavior she plays), and every other faction stays an open seat for a human. A Solaris
+     * VII training bout uses this for "human vs Princess", and declares both sides for a bout that plays itself.
+     *
+     * @return the factions Princess took, in player order
+     */
+    public List<String> connectDeclaredBots() throws Exception {
+        List<Player> declared = game.getPlayersList().stream()
+              .filter(player -> scenario.hasBotInfo(player.getName()))
+              .sorted(Comparator.comparingInt(Player::getId))
+              .toList();
+        connectPrincess(declared);
+        return declared.stream().map(Player::getName).toList();
     }
 
     private void connectPrincess(List<Player> slots) throws Exception {
