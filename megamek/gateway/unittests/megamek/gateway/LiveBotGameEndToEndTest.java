@@ -124,6 +124,7 @@ class LiveBotGameEndToEndTest {
         List<JsonNode> states = new ArrayList<>();
         List<JsonNode> boardFrames = new ArrayList<>();
         List<JsonNode> attackFrames = new ArrayList<>();
+        Set<String> seenUnitStates = new TreeSet<>();
         Set<String> phases = new TreeSet<>();
         long deadline = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(3);
         while (System.currentTimeMillis() < deadline) {
@@ -146,7 +147,14 @@ class LiveBotGameEndToEndTest {
             if (!node.get("attacks").isEmpty()) {
                 attackFrames.add(node);
             }
-            if (phases.contains("firing") && node.get("round").asInt() >= 2 && !attackFrames.isEmpty()) {
+            String signature = unitSignature(node);
+            if (!signature.isEmpty()) {
+                seenUnitStates.add(signature);
+            }
+            // Enough seen: both phases, structured attacks, and the units' state changing (Princess may stand still
+            // and miss for a round or two, so stopping at the first attack is not enough).
+            if (phases.contains("firing") && node.get("round").asInt() >= 2 && !attackFrames.isEmpty()
+                  && (seenUnitStates.size() > 1)) {
                 break;
             }
         }
@@ -201,20 +209,18 @@ class LiveBotGameEndToEndTest {
               + states.size() + " states");
 
         // The units' state actually changes over the game (movement, facing, damage or heat - whatever Princess did).
-        Set<String> unitStates = new TreeSet<>();
-        for (JsonNode state : states) {
-            StringBuilder signature = new StringBuilder();
-            for (JsonNode unit : state.get("units")) {
-                if (!unit.get("pos").isNull()) {
-                    signature.append(unit.get("id")).append(unit.get("pos")).append(unit.get("facing"))
-                          .append(unit.get("armorRemaining")).append(unit.get("heat")).append(';');
-                }
-            }
-            if (!signature.isEmpty()) {
-                unitStates.add(signature.toString());
+        assertTrue(seenUnitStates.size() > 1, "expected unit state to change over the game, saw " + seenUnitStates);
+    }
+
+    private static String unitSignature(JsonNode state) {
+        StringBuilder signature = new StringBuilder();
+        for (JsonNode unit : state.get("units")) {
+            if (!unit.get("pos").isNull()) {
+                signature.append(unit.get("id")).append(unit.get("pos")).append(unit.get("facing"))
+                      .append(unit.get("armorRemaining")).append(unit.get("heat")).append(';');
             }
         }
-        assertTrue(unitStates.size() > 1, "expected unit state to change over the game, saw " + unitStates);
+        return signature.toString();
     }
 
     private static WebSocket.Listener collector(BlockingQueue<String> frames) {
