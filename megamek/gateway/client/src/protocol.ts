@@ -167,6 +167,10 @@ export interface UnitView {
    * frames, so read it as `unit.locations ?? []`.
    */
   locations: LocationView[];
+  /** 0.8: the heat the unit sinks per turn; null when it does not track heat. Absent from older gateways. */
+  heatCapacity: number | null;
+  /** 0.8: heat built up this round so far (movement, declared fire), added in the end phase. */
+  heatBuildup: number;
 }
 
 /** ViewModel.LocationView (0.8): one location's armor (front, and rear where it has one) and internal structure. */
@@ -512,6 +516,8 @@ export interface WeaponOption {
   canFire: boolean;
   /** Shots left in the linked ammo; null for weapons that need none. */
   shotsLeft: number | null;
+  /** 0.8: the heat firing it adds, as the engine charges it (modes, rate of fire). */
+  heat: number;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -630,6 +636,8 @@ export const RECORDS = {
     pilot: "Pilot|null",
     icon: "string|null",
     locations: "LocationView[]",
+    heatCapacity: "number|null",
+    heatBuildup: "number",
   } satisfies Descriptor<UnitView>,
   LocationView: {
     abbr: "string",
@@ -816,6 +824,7 @@ export const COMMAND_RECORDS = {
     reason: "string",
     canFire: "boolean",
     shotsLeft: "number|null",
+    heat: "number",
   } satisfies Descriptor<WeaponOption>,
 } as const;
 

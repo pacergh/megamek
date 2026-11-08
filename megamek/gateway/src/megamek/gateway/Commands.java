@@ -169,9 +169,9 @@ public final class Commands {
     /**
      * One weapon against the planned target: the engine's to-hit number (null when the shot is impossible or
      * automatic, see {@code toHitText}) and its reason, whether it can fire this phase, and shots left (null = no
-     * ammo needed).
+     * ammo needed). {@code heat} (0.8): the heat firing it adds, as the engine charges it (modes, rate of fire).
      */
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record WeaponOption(int weaponId, String name, String location, Integer toHit, String toHitText,
-          String reason, boolean canFire, Integer shotsLeft) {}
+          String reason, boolean canFire, Integer shotsLeft, int heat) {}
 }

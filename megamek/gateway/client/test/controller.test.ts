@@ -43,6 +43,8 @@ const unit = (id: number, ownerId: number, extra: Partial<UnitView> = {}): UnitV
   pilot: null,
   icon: null,
   locations: [],
+  heatCapacity: null,
+  heatBuildup: 0,
   ...extra,
 });
 
@@ -192,11 +194,11 @@ describe("PlayController steps and Done", () => {
 
   it("firing: pick a target, untick everything, tick again, fire", async () => {
     const enemy = unit(20, 2, { pos: { x: 5, y: 8 } });
-    play.update(state("firing", [unit(10, 1), enemy]));
+    play.update(state("firing", [unit(10, 1, { heat: 4, heatCapacity: 10 }), enemy]));
     expect(play.step).toBe("pick-target");
     expect(play.click({ x: 5, y: 8 }, [enemy])).toBe(true);
     expect(last()).toMatchObject({ type: "planAttack", unitId: 10, targetId: 20 });
-    const weapon = { name: "Medium Laser", location: "RA", toHitText: "7", reason: "", shotsLeft: null };
+    const weapon = { name: "Medium Laser", location: "RA", toHitText: "7", reason: "", shotsLeft: null, heat: 1 };
     await reply({
       type: "attackPlan",
       unitId: 10,
@@ -209,6 +211,9 @@ describe("PlayController steps and Done", () => {
     });
     expect(play.step).toBe("aim");
     expect(done()).toMatchObject({ enabled: true, hint: "fire 1" });
+    // B3: the weapon table shows each weapon's heat, and the gauge what the ticked ones would do.
+    expect([...play.section.querySelectorAll("table.weapons td.heat")].map((td) => td.textContent)).toEqual(["1", "1"]);
+    expect(play.section.querySelector(".heat-text")!.textContent).toBe("4 now + 1 planned − 10 sunk → about 0 next turn");
 
     const box = play.section.querySelector<HTMLInputElement>("table.weapons input:not([disabled])")!;
     box.checked = false;

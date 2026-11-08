@@ -3,6 +3,7 @@ import { playerColour } from "./colours";
 import { h, replace } from "./dom";
 import { hexLabel } from "./hex";
 import type { AttackView, StateFrame, UnitView } from "./protocol";
+import { heatGauge } from "./readout/heat";
 import { locationReadout } from "./readout/locations";
 import { HEAT_COLOURS, facingName, fraction, heatBand, isActive, isEjectedCrew, statusFlags } from "./units";
 
@@ -161,9 +162,16 @@ function unitDetail(u: UnitView, state: StateFrame): Node[] {
       h("dd", {}, pilot ? hitBoxes(pilot.hits) : "—"),
     ),
     h("div", { class: "flags" }, ...statusFlags(u).map((f) => h("span", { class: `flag ${f.tone}`.trim() }, f.label))),
+    ...heatSection(u),
     ...dollSection(u),
     ...attackList(u, state),
   ];
+}
+
+/** The heat gauge against the heat scale, for units that track heat (0.8 gateways). */
+function heatSection(u: UnitView): Node[] {
+  const gauge = heatGauge(u);
+  return gauge ? [h("div", { class: "attacks-title" }, "Heat"), gauge] : [];
 }
 
 /** Armor and structure per location (0.8 gateways), with a key to the numbers. */

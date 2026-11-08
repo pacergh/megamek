@@ -238,6 +238,17 @@ class SeatCommandTest {
         assertTrue(plan.get("range").asInt() > 0, plan.toString());
         List<Integer> ids = new ArrayList<>();
         List<String> names = new ArrayList<>();
+        // 0.8: each weapon's heat, as the engine charges it (Rifleman and Marauder: lasers, PPCs, autocannon).
+        Map<String, Integer> heatOf = Map.of("Medium Laser", 3, "Large Laser", 8, "PPC", 10, "AC/5", 1);
+        int checked = 0;
+        for (JsonNode weapon : plan.get("weapons")) {
+            Integer expected = heatOf.get(weapon.get("name").asText());
+            if (expected != null) {
+                assertEquals(expected.intValue(), weapon.get("heat").asInt(), weapon.toString());
+                checked++;
+            }
+        }
+        assertTrue(checked >= 2, "known weapons' heat checked: " + plan);
         for (JsonNode weapon : plan.get("weapons")) {
             if (weapon.get("canFire").asBoolean() && !weapon.get("toHit").isNull()) {
                 ids.add(weapon.get("weaponId").asInt());

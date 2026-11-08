@@ -103,13 +103,16 @@ public final class ViewModel {
      * {@code icon}: the URL path of the unit's MegaMek icon on this gateway ({@code /art/units/...}, see
      * {@link UnitArt}), or null when unit art is off or there is no icon file for the unit (draw the glyph token).
      * {@code locations} (0.8): armor and internal structure per location, in the engine's location order.
+     * {@code heatCapacity} (0.8): the heat the unit sinks per turn (null when it does not track heat);
+     * {@code heatBuildup} (0.8): heat built up so far this round (movement, fire), added in the end phase.
      */
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record UnitView(int id, String name, String chassis, String model, String unitType, int ownerId,
           String owner, Position pos, int boardId, int facing, int secondaryFacing, int elevation, double tonnage,
           Movement move, int armorRemaining, int armorMax, int internalRemaining, int internalMax, int heat,
           boolean shutdown, boolean prone, boolean destroyed, boolean doomed, boolean deployed, boolean done,
-          boolean removed, Pilot pilot, String icon, List<LocationView> locations) {}
+          boolean removed, Pilot pilot, String icon, List<LocationView> locations, Integer heatCapacity,
+          int heatBuildup) {}
 
     /**
      * One location's armor and internal structure, current and original, as the engine keeps them (0.8):

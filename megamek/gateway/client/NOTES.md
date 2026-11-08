@@ -522,3 +522,18 @@ Java client would send, validated by the server.
   first"), 6 s; `init N ★` tags in the Players panel; a turn-order row of owner-coloured chips (played dimmed, current
   ringed). The guidance strip gains a second line from `turnOutlook()`: "2 of your units still to move this phase.",
   "You move next.", "You move after Starlight Racers.", "Your units are done for this phase." (`GUIDE_TEXT.order`).
+
+## B3 — heat readout
+- `UnitView.heatCapacity` (the heat the unit sinks per turn — `getHeatCapacityWithWater()`, what the end phase
+  dissipates; null when it tracks no heat) and `heatBuildup` (heat built up so far this round: movement, declared
+  fire). `WeaponOption.heat` = `WeaponMounted.getCurrentHeat()` (modes, rate of fire, quirks) — checked live in
+  `SeatCommandTest` (Medium Laser 3, Large Laser 8, PPC 10, AC/5 1).
+- **The heat scale is display data, not engine data.** The server's thresholds are hardcoded in `HeatResolver`
+  (only `HeatShutdownTargets.FIRST_SHUTDOWN_HEAT` is a constant), and the Java client shows its own text table
+  (`HeatEffects`, messages.properties). The web client does the same: `HEAT_SCALE` in `src/readout/heat.ts`
+  (MP −1 per 5; +1 to-hit at 8/13/17/24; shutdown rolls from 14, +2 every 4; ammo rolls at 19/23/28; automatic
+  shutdown at 30), tested against those numbers. The TacOps extended scale is not drawn.
+- Gauge: 0–30 with zones and ticks at 14/19/30, current heat, a marker for the projection "heat + buildup + planned
+  − sinks" (an estimate; water, engine hits etc. are the engine's), the effects in force now, and a warning when the
+  projection reaches a shutdown or ammo roll. In the unit panel, and in the firing panel where "planned" is the sum of
+  the ticked weapons' heat; the weapon table gains a Heat column (and column headers).

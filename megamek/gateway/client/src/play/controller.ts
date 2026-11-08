@@ -26,6 +26,7 @@ import type {
   StateFrame,
   UnitView,
 } from "../protocol";
+import { heatGauge } from "../readout/heat";
 import { FACING_NAMES } from "../units";
 import { ACTING_MODES, facingTowards, ordersFor, rotate, type OrderMode, type Orders, type PlanStep } from "./orders";
 import type { OverlayLayer } from "./overlayLayer";
@@ -635,7 +636,11 @@ export class PlayController {
     } else {
       const target = this.unit(plan.targetId);
       lines.push(h("div", { class: "plan" }, `Target: ${target?.name ?? `#${plan.targetId}`} · range ${plan.range}`));
-      const table = h("table", { class: "weapons" });
+      const table = h(
+        "table",
+        { class: "weapons" },
+        h("tr", { class: "head" }, h("th", {}), h("th", {}, "Weapon"), h("th", { class: "num" }, "To-hit"), h("th", { class: "num" }, "Ammo"), h("th", { class: "num", title: "Heat each weapon adds" }, "Heat")),
+      );
       for (const w of plan.weapons) {
         const usable = w.canFire && w.toHit !== null;
         const box = h("input", { type: "checkbox", disabled: !usable }) as HTMLInputElement;
@@ -653,10 +658,15 @@ export class PlayController {
             h("td", {}, `${w.name} `, h("span", { class: "loc" }, w.location)),
             h("td", { class: "num" }, w.toHit !== null ? `${w.toHit}+` : w.toHitText),
             h("td", { class: "num" }, w.shotsLeft !== null ? `${w.shotsLeft}` : ""),
+            h("td", { class: "num heat" }, w.heat !== undefined ? `${w.heat}` : ""),
           ),
         );
       }
       lines.push(table);
+      // What the ticked weapons would do to the unit's heat (0.8 gateways send each weapon's heat).
+      const planned = plan.weapons.filter((w) => this.chosenWeapons.has(w.weaponId)).reduce((sum, w) => sum + (w.heat ?? 0), 0);
+      const gauge = heatGauge(unit, planned);
+      if (gauge) lines.push(gauge);
     }
     lines.push(
       h(

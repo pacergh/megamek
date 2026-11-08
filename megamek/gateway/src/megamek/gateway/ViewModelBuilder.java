@@ -336,7 +336,18 @@ public final class ViewModelBuilder {
               removed,
               pilot(entity.getCrew()),
               UnitArt.iconFor(entity),
-              locations(entity));
+              locations(entity),
+              heatCapacity(entity),
+              entity.heatBuildup);
+    }
+
+    /** The heat the unit sinks each turn, as the end phase dissipates it; null for units that do not track heat. */
+    static @Nullable Integer heatCapacity(Entity entity) {
+        if (!entity.tracksHeat()) {
+            return null;
+        }
+        int capacity = entity.getHeatCapacityWithWater();
+        return (capacity == Entity.DOES_NOT_TRACK_HEAT) ? null : capacity;
     }
 
     /**

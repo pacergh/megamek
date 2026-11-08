@@ -278,6 +278,18 @@ class ViewModelBuilderTest {
     }
 
     @Test
+    void unitsCarryTheirHeatSinkingAndThisRoundsBuildup() {
+        Entity atlas = game.getEntity(202);
+        atlas.heatBuildup = 6;
+        UnitView view = ViewModelBuilder.build(game, 1).units().get(1);
+        // The Atlas AS7-D has 20 single heat sinks.
+        assertEquals(20, view.heatCapacity());
+        assertEquals(atlas.getHeatCapacityWithWater(), view.heatCapacity());
+        assertEquals(6, view.heatBuildup());
+        assertEquals(7, view.heat());
+    }
+
+    @Test
     void aDestroyedLocationReadsZeroAndDestroyed() {
         Entity atlas = game.getEntity(202);
         atlas.destroyLocation(Mek.LOC_LEFT_ARM);
@@ -337,7 +349,7 @@ class ViewModelBuilderTest {
         assertEquals(Set.of("id", "name", "chassis", "model", "unitType", "ownerId", "owner", "pos", "boardId",
                     "facing", "secondaryFacing", "elevation", "tonnage", "move", "armorRemaining", "armorMax",
                     "internalRemaining", "internalMax", "heat", "shutdown", "prone", "destroyed", "doomed", "deployed",
-                    "done", "removed", "pilot", "icon", "locations"),
+                    "done", "removed", "pilot", "icon", "locations", "heatCapacity", "heatBuildup"),
               fieldNames(root.get("units").get(0)));
         assertEquals(Set.of("abbr", "name", "armor", "armorMax", "rear", "rearMax", "internal", "internalMax",
               "destroyed"), fieldNames(root.get("units").get(0).get("locations").get(0)));

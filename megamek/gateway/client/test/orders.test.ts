@@ -47,6 +47,8 @@ const unit = (id: number, ownerId: number, extra: Partial<UnitView> = {}): UnitV
   pilot: null,
   icon: null,
   locations: [],
+  heatCapacity: null,
+  heatBuildup: 0,
   ...extra,
 });
 

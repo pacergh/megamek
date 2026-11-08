@@ -484,7 +484,7 @@ final class CommandHandler {
             }
             weapons.add(new WeaponOption(weaponId, weapon.getDesc(), attacker.getLocationAbbr(weapon.getLocation()),
                   automatic ? null : value, toHit.getValueAsString(), toHit.getDesc(),
-                  weapon.canFire() && !weapon.isUsedThisRound(), shots));
+                  weapon.canFire() && !weapon.isUsedThisRound(), shots, weapon.getCurrentHeat()));
         }
         int range = ((attacker.getPosition() == null) || (target.getPosition() == null)) ? -1
               : Compute.effectiveDistance(game(), attacker, target);
