@@ -20,3 +20,26 @@ Short log of the decisions behind `megamek/gateway/client/` (branch `feature/spe
 - Dev builds also validate the first live `state` frame and `console.warn` any drift (warn, not error).
 - Socket URL: `?ws=` overrides; the Vite dev server defaults to `ws://localhost:8080/ws`; a build served by the gateway
   uses its own origin's `/ws`. Reconnect with exponential backoff (0.5 s → 10 s), `ping` every 10 s for latency.
+
+## M2 — hex board
+- **Geometry is MegaMek's, not a regular hexagon:** 84×72 px hexes (`HexTileset.HEX_W/H`), columns 63 px apart
+  (`BoardView.HEX_WC`), odd 0-based columns 36 px lower, outline = `BoardView.HEX_POLY`, neighbours =
+  `Coords.xInDir/yInDir`. `test/hex.test.ts` checks `hexTopLeft` and `neighbor` against straight ports of those Java
+  methods, compass directions of all six neighbours (0 = N, clockwise), and hit-testing of every hex on a 16×17 board.
+- Facing vectors point at the actual neighbour centre (60.3° rather than 60° in the 84×72 geometry), so a facing tick
+  points exactly at the faced hex.
+- **Board cache:** the board is drawn once into an offscreen canvas (2× resolution, capped at 8192 px / 48 Mpx) and
+  blitted every frame; a content hash of the hexes skips re-rendering when consecutive `state` frames carry the same
+  map (they always do today — see recommendations). 16×17 renders in ~15 ms.
+- **Palette:** our own flat tinting, not MegaMek tile art. Ground colour from an elevation ramp; terrain fills for
+  water (by depth), woods/jungle (by density), rough, rubble, swamp, sand, snow, pavement, buildings, etc., with small
+  procedural overlays (trees, ripples, rubble dots) seeded per hex so they never flicker. Contour lines on every hex
+  side where the level drops, thicker for bigger drops. Badges: `L<level>`, `D<depth>`, `B<height>`, `Br<elev>`.
+- Ignored as visual noise: `ground_fluff`, the other `*_fluff`, the engine's automatic `incline_*`/`cliff_bottom`,
+  `foliage_elev`, and building/bridge/fuel-tank attribute terrains (`*_cf`, `*_elev`, ...), which only feed badges.
+- **Roads and bridges:** the wire has no terrain exits, so — like MegaMek's automatic exits — a road/bridge strip runs
+  towards each neighbour that also has road, bridge or pavement. Correct for the sample map; a board with deliberate
+  non-connecting exits would look different from the Java client (recommendation: put exits on the wire).
+- **Camera:** fit-to-view until the user pans/zooms (double-click or `0` refits); wheel/trackpad zoom at the cursor,
+  drag to pan, two-finger pinch, `+`/`-` keys. Redraws only on demand via `requestAnimationFrame`.
+- `?demo` renders `docs/sample-state-frame.json` without a gateway (lazy chunk; not loaded otherwise).
