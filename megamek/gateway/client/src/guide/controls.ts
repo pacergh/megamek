@@ -142,6 +142,18 @@ export const CONTROLS = [
     mouse: "**↶ Twist** / **Twist ↷**, or **Flip arms**",
     does: "Turn the torso a hexside (or flip the arms) for this attack: the engine's to-hit numbers and the arc on the board follow.",
   },
+  {
+    id: "aim-shot",
+    groups: ["firing"],
+    mouse: "Click a location on the target's doll",
+    does: "Aim at it — offered when the target can't move or your targeting computer is set to aim; the weapons that can aim get a ✓.",
+  },
+  {
+    id: "called-shot",
+    groups: ["firing"],
+    mouse: "**High**, **Low**, **Left**, **Right**",
+    does: "Call the shot (TacOps option): +3 to-hit, and it steers where the hit lands.",
+  },
   { id: "fire-confirm", groups: ["firing"], sameKeys: "confirm", mouse: "**Done** or **Fire**", does: "Declare the attack." },
   {
     id: "physical-target",

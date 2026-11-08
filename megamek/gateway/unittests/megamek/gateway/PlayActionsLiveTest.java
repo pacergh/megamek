@@ -251,4 +251,100 @@ class PlayActionsLiveTest {
         assertEquals(right, unit(after.state, shooter.unitId).get("secondaryFacing").asInt(),
               "the engine twisted the torso");
     }
+
+    // -----------------------------------------------------------------------------------------------------------------
+    // A3 aimed and called shots
+    // -----------------------------------------------------------------------------------------------------------------
+
+    private static JsonNode weapon(JsonNode plan, int weaponId) {
+        for (JsonNode w : plan.get("weapons")) {
+            if (w.get("weaponId").asInt() == weaponId) {
+                return w;
+            }
+        }
+        return null;
+    }
+
+    /** The engine's resolved attack of that weapon in this round's firing report, as the attacker's seat sees it. */
+    private JsonNode resolved(Player shooter, String weaponName) throws Exception {
+        Player after = until(p -> (p == shooter) && (p.state != null)
+              && "firing_report".equals(p.state.path("phase").asText()), 90);
+        for (JsonNode attack : after.state.get("attacks")) {
+            if ((attack.get("attackerId").asInt() == shooter.unitId) && weaponName.equals(attack.get("weapon").asText())) {
+                return attack;
+            }
+        }
+        throw new AssertionError("no resolved " + weaponName + " in " + after.state.get("attacks"));
+    }
+
+    @Test
+    @Timeout(value = 3, unit = TimeUnit.MINUTES)
+    void anAimedShotAtAnImmobileTargetIsResolvedAsAimed() throws Exception {
+        // Blue's Marauder is shut down: immobile, so it can be aimed at (TW: aimed shots against immobile targets).
+        start(CLOSE_DUEL, game -> game.getEntity(BLUE_UNIT).setShutDown(true));
+        Player red = until(p -> (p.unitId == RED_UNIT) && p.myTurn("firing"), 150);
+
+        JsonNode plain = planAttack(red, BLUE_UNIT, null, null);
+        assertEquals("immobile", plain.get("aimMode").asText(), plain.toString());
+        List<String> aimable = new ArrayList<>();
+        plain.get("aimable").forEach(a -> aimable.add(a.asText()));
+        assertTrue(aimable.contains("HD") && aimable.contains("CT"), aimable.toString());
+
+        JsonNode aimed = red.request("{\"type\":\"planAttack\",\"unitId\":" + RED_UNIT + ",\"targetId\":" + BLUE_UNIT
+              + ",\"aimAt\":\"HD\"}");
+        assertEquals("HD", aimed.get("aimAt").asText());
+        // Aiming at an immobile 'Mek's head trades the immobile bonus for a penalty: the engine's numbers change.
+        JsonNode chosen = null;
+        for (JsonNode w : aimed.get("weapons")) {
+            JsonNode before = weapon(plain, w.get("weaponId").asInt());
+            if (w.get("aimable").asBoolean() && !w.get("toHit").isNull() && !before.get("toHit").isNull()
+                  && w.get("canFire").asBoolean()) {
+                assertTrue(w.get("toHit").asInt() > before.get("toHit").asInt(), w + " vs " + before);
+                chosen = w;
+            }
+        }
+        assertNotNull(chosen, "an aimable weapon in range: " + aimed);
+
+        JsonNode ack = red.request("{\"type\":\"fire\",\"unitId\":" + RED_UNIT + ",\"targetId\":" + BLUE_UNIT
+              + ",\"weaponIds\":[" + chosen.get("weaponId").asInt() + "],\"aimAt\":\"HD\"}");
+        assertTrue(ack.get("sent").asBoolean(), ack.toString());
+        JsonNode attack = resolved(red, chosen.get("name").asText());
+        assertEquals(chosen.get("toHit").asInt(), attack.get("toHit").asInt(), "the engine resolved the aimed shot: " + attack);
+    }
+
+    @Test
+    @Timeout(value = 3, unit = TimeUnit.MINUTES)
+    void aCalledShotIsSentAndResolvedWithItsModifier() throws Exception {
+        start(CLOSE_DUEL, game -> game.getOptions()
+              .getOption(megamek.common.options.OptionsConstants.ADVANCED_COMBAT_TAC_OPS_CALLED_SHOTS).setValue(true));
+        Player shooter = until(p -> p.myTurn("firing"), 150);
+        int targetId = (shooter.unitId == RED_UNIT) ? BLUE_UNIT : RED_UNIT;
+
+        JsonNode plain = planAttack(shooter, targetId, null, null);
+        List<String> calls = new ArrayList<>();
+        plain.get("calls").forEach(c -> calls.add(c.asText()));
+        assertEquals(List.of("high", "low", "left", "right"), calls, "a 'Mek can be called high or low too");
+        JsonNode high = shooter.request("{\"type\":\"planAttack\",\"unitId\":" + shooter.unitId + ",\"targetId\":"
+              + targetId + ",\"called\":\"high\"}");
+        assertEquals("high", high.get("called").asText());
+        JsonNode chosen = null;
+        for (JsonNode w : high.get("weapons")) {
+            JsonNode before = weapon(plain, w.get("weaponId").asInt());
+            if (!w.get("toHit").isNull() && !before.get("toHit").isNull() && w.get("canFire").asBoolean()) {
+                assertEquals(before.get("toHit").asInt() + 3, w.get("toHit").asInt(), "a called shot is +3: " + w);
+                chosen = w;
+            }
+        }
+        assertNotNull(chosen, "a weapon in range: " + high);
+        // The seat's own copy is left uncalled after the preview.
+        JsonNode again = planAttack(shooter, targetId, null, null);
+        assertEquals(weapon(plain, chosen.get("weaponId").asInt()).get("toHit"),
+              weapon(again, chosen.get("weaponId").asInt()).get("toHit"));
+
+        JsonNode ack = shooter.request("{\"type\":\"fire\",\"unitId\":" + shooter.unitId + ",\"targetId\":" + targetId
+              + ",\"weaponIds\":[" + chosen.get("weaponId").asInt() + "],\"called\":\"high\"}");
+        assertTrue(ack.get("sent").asBoolean(), ack.toString());
+        JsonNode attack = resolved(shooter, chosen.get("name").asText());
+        assertEquals(chosen.get("toHit").asInt(), attack.get("toHit").asInt(), "the engine resolved the called shot: " + attack);
+    }
 }

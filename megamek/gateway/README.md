@@ -192,6 +192,9 @@ matter.
   start ticked; untick what shouldn't fire.
 - **↶ Twist** / **Twist ↷** turns the torso a hexside for the attack (or **Flip arms** to fire the arm weapons
   backwards): the engine's numbers are recomputed and the forward arc is tinted on the board.
+- **Aimed shots:** when the target can't move (or your targeting computer is set to aim) the target's paper doll
+  appears; click a location to aim there (weapons that can aim get a ✓). **Called shots** (TacOps option): **High**,
+  **Low**, **Left**, **Right** — +3 to-hit. Aiming and calling don't mix, as in the engine.
 - `Enter`, **Done** or **Fire** declares the attack; **No attack** holds fire; `Esc` / **Undo** picks another target.
 - `F` (or **Fire** on the board) shows or hides fire lines and hit flashes.
 

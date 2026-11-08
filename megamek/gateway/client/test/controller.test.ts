@@ -258,7 +258,7 @@ describe("PlayController steps and Done", () => {
     expect(play.step).toBe("pick-target");
     expect(play.click({ x: 5, y: 8 }, [enemy])).toBe(true);
     expect(last()).toMatchObject({ type: "planAttack", unitId: 10, targetId: 20 });
-    const weapon = { name: "Medium Laser", location: "RA", toHitText: "7", reason: "", shotsLeft: null, heat: 1 };
+    const weapon = { name: "Medium Laser", location: "RA", toHitText: "7", reason: "", shotsLeft: null, heat: 1, aimable: false };
     await reply({
       type: "attackPlan",
       unitId: 10,
@@ -273,6 +273,11 @@ describe("PlayController steps and Done", () => {
       canFlipArms: false,
       armsFlipped: false,
       arc: [],
+      aimMode: "none",
+      aimable: [] as string[],
+      aimAt: null,
+      calls: [] as string[],
+      called: null,
     });
     expect(play.step).toBe("aim");
     // No twist or flip possible: no torso row.
@@ -300,7 +305,7 @@ describe("PlayController steps and Done", () => {
     const enemy = unit(20, 2, { pos: { x: 5, y: 8 } });
     play.update(state("firing", [unit(10, 1), enemy]));
     play.click({ x: 5, y: 8 }, [enemy]);
-    const weapon = { weaponId: 1, name: "Medium Laser", location: "RA", toHit: 7, toHitText: "7", reason: "", canFire: true, shotsLeft: null, heat: 3 };
+    const weapon = { weaponId: 1, name: "Medium Laser", location: "RA", toHit: 7, toHitText: "7", reason: "", canFire: true, shotsLeft: null, heat: 3, aimable: false };
     const plan = (secondaryFacing: number, armsFlipped = false) => ({
       type: "attackPlan" as const,
       unitId: 10,
@@ -312,6 +317,11 @@ describe("PlayController steps and Done", () => {
       canFlipArms: true,
       armsFlipped,
       arc: [{ x: 5, y: 8 }],
+      aimMode: "none",
+      aimable: [] as string[],
+      aimAt: null,
+      calls: [] as string[],
+      called: null,
     });
     await reply(plan(0));
     const button = (label: string) => [...play.section.querySelectorAll<HTMLButtonElement>(".torso button")].find((b) => b.textContent === label)!;
@@ -326,11 +336,89 @@ describe("PlayController steps and Done", () => {
     expect(last()).not.toHaveProperty("flipArms");
   });
 
+  it("aimed and called shots (A3): pick a location on the target's doll, or call the shot", async () => {
+    const biped = ["HD", "CT", "RT", "LT", "RA", "LA", "RL", "LL"].map((abbr) => ({
+      abbr,
+      name: abbr,
+      armor: 10,
+      armorMax: 10,
+      rear: null,
+      rearMax: null,
+      internal: 5,
+      internalMax: 5,
+      destroyed: false,
+    }));
+    const enemy = unit(20, 2, { pos: { x: 5, y: 8 }, shutdown: true, locations: biped });
+    play.update(state("firing", [unit(10, 1), enemy]));
+    play.click({ x: 5, y: 8 }, [enemy]);
+    const weapon = { weaponId: 1, name: "Medium Laser", location: "RA", toHit: 3, toHitText: "3", reason: "", canFire: true, shotsLeft: null, heat: 3, aimable: true };
+    const plan = (extra: { aimAt?: string; called?: string; toHit?: number } = {}) => ({
+      type: "attackPlan" as const,
+      unitId: 10,
+      targetId: 20,
+      range: 3,
+      weapons: [{ ...weapon, toHit: extra.toHit ?? 3 }],
+      secondaryFacing: 0,
+      twists: [] as number[],
+      canFlipArms: false,
+      armsFlipped: false,
+      arc: [],
+      aimMode: "immobile",
+      aimable: ["HD", "CT", "LT", "RT", "LA", "RA", "LL", "RL"],
+      aimAt: extra.aimAt ?? null,
+      calls: ["high", "low", "left", "right"],
+      called: extra.called ?? null,
+    });
+    await reply(plan());
+    expect(play.section.querySelector(".aim")!.textContent).toContain("the target can't move");
+    const head = [...play.section.querySelectorAll<HTMLButtonElement>(".doll button.loc")].find((b) => b.querySelector(".ab")!.textContent === "HD")!;
+    head.click();
+    expect(last()).toMatchObject({ type: "planAttack", targetId: 20, aimAt: "HD" });
+    expect(last()).not.toHaveProperty("called");
+    await reply(plan({ aimAt: "HD", toHit: 10 }));
+    expect(play.section.querySelector(".doll .chosen .ab")!.textContent).toBe("HD");
+    expect(play.section.querySelector("table.weapons .aimed")).not.toBeNull();
+    expect(enter()).toMatchObject({ type: "fire", weaponIds: [1], aimAt: "HD" });
+  });
+
+  it("a called shot replaces an aim, and goes with the attack (A3)", async () => {
+    const enemy = unit(20, 2, { pos: { x: 5, y: 8 } });
+    play.update(state("firing", [unit(10, 1), enemy]));
+    play.click({ x: 5, y: 8 }, [enemy]);
+    const weapon = { weaponId: 1, name: "AC/5", location: "RT", toHit: 6, toHitText: "6", reason: "", canFire: true, shotsLeft: 10, heat: 1, aimable: false };
+    const plan = (called: string | null) => ({
+      type: "attackPlan" as const,
+      unitId: 10,
+      targetId: 20,
+      range: 3,
+      weapons: [weapon],
+      secondaryFacing: 0,
+      twists: [] as number[],
+      canFlipArms: false,
+      armsFlipped: false,
+      arc: [],
+      aimMode: "none",
+      aimable: [] as string[],
+      aimAt: null,
+      calls: ["high", "low", "left", "right"],
+      called,
+    });
+    await reply(plan(null));
+    expect(play.section.querySelector(".aim")).toBeNull();
+    const calls = [...play.section.querySelectorAll<HTMLButtonElement>(".torso button")];
+    expect(calls.map((b) => b.textContent)).toEqual(["High", "Low", "Left", "Right", "No call"]);
+    calls[0]!.click();
+    expect(last()).toMatchObject({ type: "planAttack", called: "high" });
+    expect(last()).not.toHaveProperty("aimAt");
+    await reply(plan("high"));
+    expect(enter()).toMatchObject({ type: "fire", weaponIds: [1], called: "high" });
+  });
+
   it("flipped arms go with the attack instead of a twist (A2)", async () => {
     const enemy = unit(20, 2, { pos: { x: 5, y: 8 } });
     play.update(state("firing", [unit(10, 1), enemy]));
     play.click({ x: 5, y: 8 }, [enemy]);
-    const weapon = { weaponId: 1, name: "AC/5", location: "RT", toHit: 6, toHitText: "6", reason: "", canFire: true, shotsLeft: 10, heat: 1 };
+    const weapon = { weaponId: 1, name: "AC/5", location: "RT", toHit: 6, toHitText: "6", reason: "", canFire: true, shotsLeft: 10, heat: 1, aimable: false };
     const plan = (armsFlipped: boolean) => ({
       type: "attackPlan" as const,
       unitId: 10,
@@ -342,6 +430,11 @@ describe("PlayController steps and Done", () => {
       canFlipArms: true,
       armsFlipped,
       arc: [],
+      aimMode: "none",
+      aimable: [] as string[],
+      aimAt: null,
+      calls: [] as string[],
+      called: null,
     });
     await reply(plan(false));
     [...play.section.querySelectorAll<HTMLButtonElement>(".torso button")].find((b) => b.textContent === "Flip arms")!.click();

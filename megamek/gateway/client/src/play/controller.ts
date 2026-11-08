@@ -27,6 +27,7 @@ import type {
   UnitView,
 } from "../protocol";
 import { heatGauge } from "../readout/heat";
+import { locationReadout } from "../readout/locations";
 import { FACING_NAMES } from "../units";
 import { ACTING_MODES, facingTowards, ordersFor, rotate, type OrderMode, type Orders, type PlanStep } from "./orders";
 import type { OverlayLayer } from "./overlayLayer";
@@ -77,6 +78,9 @@ export class PlayController {
   private twist: number | null = null;
   private flipArms = false;
   private targetUnit: UnitView | null = null;
+  /** Firing (0.8): an aimed shot at a target location, or a called shot — one or the other, as the engine allows. */
+  private aimAt: string | null = null;
+  private called: string | null = null;
   private busy = false;
   private pending: Pending | null = null;
   private readonly hoverPlans = new Latest();
@@ -165,6 +169,8 @@ export class PlayController {
     this.twist = null;
     this.flipArms = false;
     this.targetUnit = null;
+    this.aimAt = null;
+    this.called = null;
     this.hoverPlans.reset();
     this.host.overlay.clear();
   }
@@ -394,6 +400,8 @@ export class PlayController {
         targetId: enemy.id,
         ...(this.twist !== null ? { twist: this.twist } : {}),
         ...(this.flipArms ? { flipArms: true } : {}),
+        ...(this.aimAt !== null ? { aimAt: this.aimAt } : {}),
+        ...(this.called !== null ? { called: this.called } : {}),
       });
       if (!plan || plan.type !== "attackPlan" || this.actor !== id) return;
       this.attackPlan = plan;
@@ -514,9 +522,27 @@ export class PlayController {
         weaponIds: [...this.chosenWeapons],
         ...(twist !== null ? { twist } : {}),
         ...(this.flipArms ? { flipArms: true } : {}),
+        ...(this.aimAt !== null ? { aimAt: this.aimAt } : {}),
+        ...(this.called !== null ? { called: this.called } : {}),
       },
       id,
     );
+  }
+
+  /** Aim at a location of the target (0.8 gateways; only what `attackPlan.aimable` offers), or stop aiming. */
+  setAim(location: string | null): void {
+    if (this.orders.mode !== "firing" || !this.targetUnit) return;
+    this.aimAt = location;
+    if (location !== null) this.called = null;
+    void this.target(this.targetUnit);
+  }
+
+  /** A called shot (0.8 gateways; TacOps option): high, low, left, right, or none. */
+  setCalled(call: string | null): void {
+    if (this.orders.mode !== "firing" || !this.targetUnit) return;
+    this.called = call;
+    if (call !== null) this.aimAt = null;
+    void this.target(this.targetUnit);
   }
 
   /** Torso twist (0.8 gateways): the engine's numbers and arc are asked for again from that facing. */
@@ -774,6 +800,7 @@ export class PlayController {
       lines.push(h("div", { class: "plan" }, `Target: ${target?.name ?? `#${plan.targetId}`} · range ${plan.range}`));
       const torso = this.torsoRow(unit, plan);
       if (torso) lines.push(torso);
+      lines.push(...this.aimRows(plan));
       const table = h(
         "table",
         { class: "weapons" },
@@ -793,7 +820,13 @@ export class PlayController {
             "tr",
             { class: usable ? "" : "off", title: w.reason },
             h("td", {}, box),
-            h("td", {}, `${w.name} `, h("span", { class: "loc" }, w.location)),
+            h(
+              "td",
+              {},
+              `${w.name} `,
+              h("span", { class: "loc" }, w.location),
+              plan.aimAt && w.aimable ? h("span", { class: "aimed", title: `Aimed at ${plan.aimAt}` }, " ✓") : null,
+            ),
             h("td", { class: "num" }, w.toHit !== null ? `${w.toHit}+` : w.toHitText),
             h("td", { class: "num" }, w.shotsLeft !== null ? `${w.shotsLeft}` : ""),
             h("td", { class: "num heat" }, w.heat !== undefined ? `${w.heat}` : ""),
@@ -821,6 +854,50 @@ export class PlayController {
       ),
     );
     return lines;
+  }
+
+  /**
+   * Aimed shots: the target's paper doll, its aimable locations as buttons (only when the engine's aiming mode allows
+   * one). Called shots: High / Low / Left / Right when the option is on. Both from the 0.8 attack plan.
+   */
+  private aimRows(plan: AttackPlanFrame): Node[] {
+    const rows: Node[] = [];
+    const target = this.unit(plan.targetId);
+    const aimable = plan.aimable ?? [];
+    if (target && plan.aimMode && plan.aimMode !== "none" && aimable.length) {
+      const doll = locationReadout(target, (abbr) => this.setAim(plan.aimAt === abbr ? null : abbr), plan.aimAt, new Set(aimable));
+      const why = plan.aimMode === "immobile" ? "the target can't move" : "your targeting computer is in aimed-shot mode";
+      rows.push(
+        h(
+          "div",
+          { class: "aim" },
+          h("span", { class: "k" }, "Aim"),
+          plan.aimAt ? `at ${plan.aimAt} — weapons that can aim (✓) use it` : `Pick a location to aim at (${why})`,
+          plan.aimAt ? this.button("Not aimed", "Fire without aiming", () => this.setAim(null)) : null,
+        ),
+      );
+      if (doll) rows.push(doll);
+    }
+    const calls = plan.calls ?? [];
+    if (calls.length) {
+      rows.push(
+        h(
+          "div",
+          { class: "torso" },
+          h("span", { class: "k" }, "Call"),
+          ...[...calls, "none"].map((c) => {
+            const on = (plan.called ?? "none") === c;
+            const b = this.button(c === "none" ? "No call" : c[0]!.toUpperCase() + c.slice(1), c === "none" ? "No called shot" : `Call the shot ${c} (+3 to-hit)`, () =>
+              this.setCalled(c === "none" ? null : c),
+            );
+            b.classList.toggle("on", on);
+            b.setAttribute("aria-pressed", String(on));
+            return b;
+          }),
+        ),
+      );
+    }
+    return rows;
   }
 
   /** Twist the torso a hexside either way, or flip the arms (0.8 attack plans say what the engine allows). */

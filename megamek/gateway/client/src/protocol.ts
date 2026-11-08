@@ -398,6 +398,10 @@ export interface PlanAttackRequest {
   twist?: number;
   /** 0.8: as if the arms were flipped. */
   flipArms?: boolean;
+  /** 0.8: an aimed shot at this location of the target (an abbreviation from `attackPlan.aimable`). */
+  aimAt?: string;
+  /** 0.8: a called shot: "high", "low", "left" or "right" (TacOps option; see `attackPlan.calls`). */
+  called?: string;
 }
 export interface FireRequest {
   type: "fire";
@@ -410,6 +414,10 @@ export interface FireRequest {
   twist?: number;
   /** 0.8: flip the arms to fire backwards. */
   flipArms?: boolean;
+  /** 0.8: an aimed shot at this location (set on each weapon that can aim). */
+  aimAt?: string;
+  /** 0.8: a called shot for each fired weapon (sent before the attack, as the Java client does). */
+  called?: string;
 }
 export interface PlanPhysicalRequest {
   type: "planPhysical";
@@ -553,6 +561,15 @@ export interface AttackPlanFrame {
   armsFlipped: boolean;
   /** 0.8: hexes in the forward arc from `secondaryFacing`, as the engine's ComputeArc decides. */
   arc: Position[];
+  /** 0.8: "none", "immobile" (the target can't move) or "targeting-computer". */
+  aimMode: string;
+  /** 0.8: the target locations the Java client offers to aim at (empty: no aimed shot). */
+  aimable: string[];
+  /** 0.8: the aimed location these numbers are for, or null. */
+  aimAt: string | null;
+  /** 0.8: the called shots allowed against this target (empty when the option is off). */
+  calls: string[];
+  called: string | null;
 }
 
 export interface WeaponOption {
@@ -568,6 +585,8 @@ export interface WeaponOption {
   shotsLeft: number | null;
   /** 0.8: the heat firing it adds, as the engine charges it (modes, rate of fire). */
   heat: number;
+  /** 0.8: the weapon can make an aimed shot in the plan's aiming mode. */
+  aimable: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -804,6 +823,8 @@ export const COMMAND_RECORDS = {
     targetId: "number",
     twist: "number?",
     flipArms: "boolean?",
+    aimAt: "string?",
+    called: "string?",
   } satisfies Descriptor<PlanAttackRequest>,
   Fire: {
     type: "string",
@@ -813,6 +834,8 @@ export const COMMAND_RECORDS = {
     weaponIds: "number[]?",
     twist: "number?",
     flipArms: "boolean?",
+    aimAt: "string?",
+    called: "string?",
   } satisfies Descriptor<FireRequest>,
   PlanPhysical: { type: "string", requestId: "string?", unitId: "number", targetId: "number" } satisfies Descriptor<PlanPhysicalRequest>,
   Physical: {
@@ -877,6 +900,11 @@ export const COMMAND_RECORDS = {
     canFlipArms: "boolean",
     armsFlipped: "boolean",
     arc: "Position[]",
+    aimMode: "string",
+    aimable: "string[]",
+    aimAt: "string|null",
+    calls: "string[]",
+    called: "string|null",
   } satisfies Descriptor<AttackPlanFrame>,
   PhysicalPlan: {
     type: "string",
@@ -903,6 +931,7 @@ export const COMMAND_RECORDS = {
     canFire: "boolean",
     shotsLeft: "number|null",
     heat: "number",
+    aimable: "boolean",
   } satisfies Descriptor<WeaponOption>,
 } as const;
 

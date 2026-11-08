@@ -46,6 +46,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.SharedUtility;
+import megamek.common.CalledShot;
+import megamek.common.LosEffects;
 import megamek.common.ManeuverType;
 import megamek.common.ToHitData;
 import megamek.common.actions.EntityAction;
@@ -59,6 +61,8 @@ import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.compute.Compute;
 import megamek.common.compute.ComputeArc;
+import megamek.common.compute.ComputeSideTable;
+import megamek.common.enums.AimingMode;
 import megamek.common.enums.GamePhase;
 import megamek.common.enums.MoveStepType;
 import megamek.common.equipment.AmmoMounted;
@@ -73,7 +77,11 @@ import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementMode;
 import megamek.common.units.EntityMovementType;
+import megamek.common.battleArmor.BattleArmor;
+import megamek.common.units.LargeSupportTank;
 import megamek.common.units.Mek;
+import megamek.common.units.SuperHeavyTank;
+import megamek.common.units.Tank;
 import megamek.common.units.QuadVee;
 import megamek.gateway.Commands.Ack;
 import megamek.gateway.Commands.AttackPlan;
@@ -270,8 +278,24 @@ final class CommandHandler {
                 throw new BadRequest("bad-request", "fire with weapons needs a targetId");
             }
             Entity target = unit(request.targetId());
+            AimingMode mode = aimingMode(entity, target);
+            int aimAt = location(target, request.aimAt());
+            int call = calledShot(request.called());
             for (int weaponId : weaponIds) {
-                actions.add(weaponAttack(entity, target, weaponId));
+                WeaponAttackAction attack = weaponAttack(entity, target, weaponId);
+                // As FiringDisplay.fire: the aimed location goes on each weapon that can aim in this mode.
+                if ((aimAt != Entity.LOC_NONE) && !mode.isNone()
+                      && (entity.getEquipment(weaponId) instanceof WeaponMounted weapon)
+                      && Compute.allowAimedShotWith(weapon, mode)) {
+                    attack.setAimedLocation(aimAt);
+                    attack.setAimingMode(mode);
+                }
+                // As FiringDisplay.applyCalledShot: a called shot is the weapon's own setting, sent before the attack.
+                if ((call != CalledShot.CALLED_NONE) && (entity.getEquipment(weaponId) instanceof WeaponMounted weapon)) {
+                    weapon.getCalledShot().setCall(call);
+                    client.sendCalledShotChange(entity.getId(), weaponId, call);
+                }
+                actions.add(attack);
             }
         }
         client.sendAttackData(entity.getId(), actions);
@@ -552,11 +576,28 @@ final class CommandHandler {
     }
 
     private void planAttack(PlanAttack request, Entity attacker, Entity target, List<Integer> twists,
-          boolean canFlip) {
+          boolean canFlip) throws BadRequest {
+        AimingMode mode = aimingMode(attacker, target);
+        int aimAt = location(target, request.aimAt());
+        int call = calledShot(request.called());
         List<WeaponOption> weapons = new ArrayList<>();
+        int cover = LosEffects.COVER_NONE;
+        boolean firstWeapon = true;
         for (WeaponMounted weapon : attacker.getWeaponList()) {
             int weaponId = attacker.getEquipmentNum(weapon);
-            ToHitData toHit = WeaponAttackAction.toHit(game(), attacker.getId(), target, weaponId, false);
+            boolean aimable = !mode.isNone() && Compute.allowAimedShotWith(weapon, mode);
+            // A called shot is set on the weapon itself (as the Java client does on its copy), then put back.
+            int previousCall = weapon.getCalledShot().getCall();
+            weapon.getCalledShot().setCall(call);
+            ToHitData toHit = (aimable && (aimAt != Entity.LOC_NONE))
+                  ? WeaponAttackAction.toHit(game(), attacker.getId(), target, weaponId, aimAt, mode, false)
+                  : WeaponAttackAction.toHit(game(), attacker.getId(), target, weaponId, false);
+            weapon.getCalledShot().setCall(previousCall);
+            if (firstWeapon) {
+                // As FiringDisplay hands the aimed-shot dialog the cover of its to-hit data.
+                cover = toHit.getCover();
+                firstWeapon = false;
+            }
             int value = toHit.getValue();
             boolean automatic = (value == TargetRoll.IMPOSSIBLE) || (value == TargetRoll.AUTOMATIC_FAIL)
                   || (value == TargetRoll.AUTOMATIC_SUCCESS);
@@ -566,12 +607,145 @@ final class CommandHandler {
             }
             weapons.add(new WeaponOption(weaponId, weapon.getDesc(), attacker.getLocationAbbr(weapon.getLocation()),
                   automatic ? null : value, toHit.getValueAsString(), toHit.getDesc(),
-                  weapon.canFire() && !weapon.isUsedThisRound(), shots, weapon.getCurrentHeat()));
+                  weapon.canFire() && !weapon.isUsedThisRound(), shots, weapon.getCurrentHeat(), aimable));
         }
         int range = ((attacker.getPosition() == null) || (target.getPosition() == null)) ? -1
               : Compute.effectiveDistance(game(), attacker, target);
         send(new AttackPlan("attackPlan", request.requestId(), attacker.getId(), target.getId(), range, weapons,
-              attacker.getSecondaryFacing(), twists, canFlip, attacker.getArmsFlipped(), forwardArc(attacker)));
+              attacker.getSecondaryFacing(), twists, canFlip, attacker.getArmsFlipped(), forwardArc(attacker),
+              aimModeName(mode), aimableLocations(attacker, target, mode, cover),
+              (aimAt == Entity.LOC_NONE) ? null : target.getLocationAbbr(aimAt), calls(target),
+              (call == CalledShot.CALLED_NONE) ? null : request.called()));
+    }
+
+    /** As AimedShotHandler.setAimingMode: a targeting computer in aimed mode, or a target that can't move. */
+    static AimingMode aimingMode(Entity attacker, Entity target) {
+        if (attacker instanceof BattleArmor) {
+            return AimingMode.NONE;
+        }
+        if (attacker.hasAimModeTargComp()
+              && ((target instanceof Mek) || (target instanceof Tank) || (target instanceof BattleArmor))) {
+            return AimingMode.TARGETING_COMPUTER;
+        }
+        if ((target.isImmobile() && ((target instanceof Mek) || (target instanceof Tank)))
+              || target.isBuildingEntityOrGunEmplacement()) {
+            return AimingMode.IMMOBILE;
+        }
+        return AimingMode.NONE;
+    }
+
+    static String aimModeName(AimingMode mode) {
+        return mode.isTargetingComputer() ? "targeting-computer" : mode.isImmobile() ? "immobile" : "none";
+    }
+
+    /**
+     * The locations the Java client's aimed-shot dialog offers (AimedShotHandler.createEnabledMask): every location of
+     * the target but a vehicle's body, a missing turret and the side it can't be seen from (standard vehicles), a
+     * battle armor squad slot, a 'Mek's locations hidden by partial cover, and the head for a targeting computer.
+     * None when no aimed shot is possible. (Large support and super-heavy vehicles keep all their sides here.)
+     */
+    static List<String> aimableLocations(Entity attacker, Entity target, AimingMode mode, int cover) {
+        if (mode.isNone()) {
+            return List.of();
+        }
+        boolean[] mask = new boolean[target.locations()];
+        java.util.Arrays.fill(mask, true);
+        int side = ComputeSideTable.sideTable(attacker, target);
+        if (target instanceof Tank tank) {
+            mask[Tank.LOC_BODY] = false;
+            if (tank.hasNoTurret() && (tank.getLocTurret() >= 0) && (tank.getLocTurret() < mask.length)) {
+                mask[tank.getLocTurret()] = false;
+            }
+            if (!(target instanceof LargeSupportTank) && !(target instanceof SuperHeavyTank)) {
+                if (side == ToHitData.SIDE_LEFT) {
+                    mask[Tank.LOC_RIGHT] = false;
+                } else if (side == ToHitData.SIDE_RIGHT) {
+                    mask[Tank.LOC_LEFT] = false;
+                } else if (side == ToHitData.SIDE_REAR) {
+                    mask[Tank.LOC_FRONT] = false;
+                } else if (side == ToHitData.SIDE_FRONT) {
+                    mask[Tank.LOC_REAR] = false;
+                }
+            }
+        }
+        if (target instanceof BattleArmor) {
+            mask[BattleArmor.LOC_SQUAD] = false;
+        }
+        if (target instanceof Mek) {
+            if ((cover & LosEffects.COVER_HORIZONTAL) != 0) {
+                mask[Mek.LOC_LEFT_LEG] = false;
+                mask[Mek.LOC_RIGHT_LEG] = false;
+            }
+            boolean front = side == ToHitData.SIDE_FRONT;
+            if ((cover & LosEffects.COVER_LOW_LEFT) != 0) {
+                mask[front ? Mek.LOC_RIGHT_LEG : Mek.LOC_LEFT_LEG] = false;
+            }
+            if ((cover & LosEffects.COVER_LOW_RIGHT) != 0) {
+                mask[front ? Mek.LOC_LEFT_LEG : Mek.LOC_RIGHT_LEG] = false;
+            }
+            if ((cover & LosEffects.COVER_LEFT) != 0) {
+                mask[front ? Mek.LOC_RIGHT_ARM : Mek.LOC_LEFT_ARM] = false;
+                mask[front ? Mek.LOC_RIGHT_TORSO : Mek.LOC_LEFT_TORSO] = false;
+            }
+            if ((cover & LosEffects.COVER_RIGHT) != 0) {
+                mask[front ? Mek.LOC_LEFT_ARM : Mek.LOC_RIGHT_ARM] = false;
+                mask[front ? Mek.LOC_LEFT_TORSO : Mek.LOC_RIGHT_TORSO] = false;
+            }
+            if (mode.isTargetingComputer()) {
+                // Can't target the head with a targeting computer (TW p.143).
+                mask[Mek.LOC_HEAD] = false;
+            }
+        }
+        List<String> locations = new ArrayList<>();
+        for (int loc = 0; loc < mask.length; loc++) {
+            if (mask[loc]) {
+                locations.add(target.getLocationAbbr(loc));
+            }
+        }
+        return locations;
+    }
+
+    /** A target location by its abbreviation (null = none); unknown ones are a bad request. */
+    private static int location(Entity target, @Nullable String abbr) throws BadRequest {
+        if (abbr == null) {
+            return Entity.LOC_NONE;
+        }
+        for (int loc = 0; loc < target.locations(); loc++) {
+            if (abbr.equals(target.getLocationAbbr(loc))) {
+                return loc;
+            }
+        }
+        throw new BadRequest("bad-request", target.getShortName() + " has no location '" + abbr + "'");
+    }
+
+    static final List<String> CALLS = List.of("high", "low", "left", "right");
+
+    /** A called shot by name (null = none): CalledShot.CALLED_HIGH ... CALLED_RIGHT. */
+    private static int calledShot(@Nullable String called) throws BadRequest {
+        if (called == null) {
+            return CalledShot.CALLED_NONE;
+        }
+        int i = CALLS.indexOf(called);
+        if (i < 0) {
+            throw new BadRequest("bad-request", "called must be one of " + CALLS);
+        }
+        return CalledShot.CALLED_HIGH + i;
+    }
+
+    /** The calls allowed against the target when the TacOps called-shots option is on (CalledShot.isValid). */
+    private List<String> calls(Entity target) {
+        if (!game().getOptions().booleanOption(OptionsConstants.ADVANCED_COMBAT_TAC_OPS_CALLED_SHOTS)) {
+            return List.of();
+        }
+        List<String> calls = new ArrayList<>();
+        for (String name : CALLS) {
+            CalledShot shot = new CalledShot();
+            shot.setCall(CalledShot.CALLED_HIGH + CALLS.indexOf(name));
+            if (shot.isValid(target) == null) {
+                calls.add(name);
+            }
+        }
+        return calls;
     }
 
     /** Hexes of the unit's board in the forward arc of its torso facing, within 30 hexes. */

@@ -57,7 +57,17 @@ describe("HelpPanel", () => {
       "move-still",
       "move-undo",
     ]);
-    expect(ids("firing")).toEqual(["fire-target", "fire-weapons", "torso-twist", "fire-confirm", "fire-none", "fire-undo", "fire-lines"]);
+    expect(ids("firing")).toEqual([
+      "fire-target",
+      "fire-weapons",
+      "torso-twist",
+      "aim-shot",
+      "called-shot",
+      "fire-confirm",
+      "fire-none",
+      "fire-undo",
+      "fire-lines",
+    ]);
     expect(ids("physical")).toEqual(["physical-target", "physical-confirm", "fire-none", "fire-undo"]);
   });
 

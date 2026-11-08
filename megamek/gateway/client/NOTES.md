@@ -601,3 +601,23 @@ Java client would send, validated by the server.
 - Found on the way: a gateway JVM left running while the classes were rebuilt threw `NoSuchMethodError` on the
   changed `AttackPlan` record (an `Error`, not caught as a failed request, so the browser timed out). Only a dev-loop
   hazard: restart the gateway after rebuilding.
+
+## A3 — aimed and called shots
+- `planAttack` / `fire` take `aimAt` (a target location abbreviation) and `called` (`high`, `low`, `left`, `right`).
+- **Aiming mode** as `AimedShotHandler.setAimingMode`: battle armor never; a targeting computer in aimed mode against
+  a 'Mek, vehicle or battle armor → `targeting-computer`; an immobile 'Mek or vehicle (shut down, pilot out, ...) or a
+  building/gun emplacement → `immobile`; else `none`. **Aimable locations** mirror `createEnabledMask`: all of the
+  target's locations but a vehicle's body, a missing turret and (standard vehicles) the hidden side, a battle-armor
+  squad slot, a 'Mek's locations hidden by the partial cover of the first weapon's to-hit data, and the head for a
+  targeting computer. Large support / super-heavy vehicles keep all sides here (the Java client hides some) — noted.
+- Per weapon `aimable` = `Compute.allowAimedShotWith(weapon, mode)`; the preview uses the engine's aiming `toHit`
+  overload; `fire` sets `setAimedLocation` / `setAimingMode` on exactly those weapons (as `FiringDisplay.fire`).
+- **Called shots** are a weapon setting, not an action field: the preview sets the call on the seat copy's weapons
+  and puts it back; `fire` sets it and sends `sendCalledShotChange` for each fired weapon before the attack (the
+  server doesn't echo it). `calls` = the option is on and `CalledShot.isValid(target)` (high/low only against 'Meks).
+- Client: an **Aim** row with the target's B1 paper doll — only aimable cells are buttons, the chosen one ringed,
+  aimable weapons ✓'d — and a **Call** row (High / Low / Left / Right / No call); aiming and calling are exclusive.
+- Live tests: against a shut-down Marauder the plan is `immobile` with HD and CT aimable, head-aimed numbers rise
+  (immobile bonus traded for the head penalty) and the engine resolved the fired shot at exactly the planned number;
+  with the TacOps option, every weapon's called-high number is +3 and the engine resolved it at that number. Not
+  played by hand: the dev gateway can't start with a shut-down target or the option set.

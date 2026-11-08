@@ -100,11 +100,13 @@ public final class Commands {
 
     /**
      * To-hit numbers for every weapon of the unit against a target unit. {@code twist} / {@code flipArms} (0.8): as if
-     * the torso were twisted to that facing, or the arms flipped (the Java firing display's preview).
+     * the torso were twisted to that facing, or the arms flipped (the Java firing display's preview). {@code aimAt}
+     * (0.8): an aimed shot at this location of the target (its abbreviation, see {@code attackPlan.aimable});
+     * {@code called} (0.8): a called shot, {@code high}, {@code low}, {@code left} or {@code right} (TacOps option).
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record PlanAttack(String type, String requestId, int unitId, int targetId, Integer twist,
-          Boolean flipArms) {}
+          Boolean flipArms, String aimAt, String called) {}
 
     /**
      * Declares weapon fire at a target unit; an empty {@code weaponIds} (or null target) declares no attack, ending the
@@ -113,7 +115,7 @@ public final class Commands {
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Fire(String type, String requestId, int unitId, Integer targetId, List<Integer> weaponIds,
-          Integer twist, Boolean flipArms) {}
+          Integer twist, Boolean flipArms, String aimAt, String called) {}
 
     /** Physical attack options (punches, kicks, push) of the unit against an adjacent target unit. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -171,12 +173,17 @@ public final class Commands {
     /**
      * 0.8: {@code secondaryFacing} the torso facing the numbers are for; {@code twists} the facings the torso may turn
      * to now (empty when it can't twist); {@code canFlipArms} / {@code armsFlipped}; {@code arc} the hexes in the
-     * forward arc from that facing, as the engine's {@code ComputeArc} decides.
+     * forward arc from that facing, as the engine's {@code ComputeArc} decides. Aimed shots (0.8): {@code aimMode}
+     * {@code none}, {@code immobile} (the target can't move) or {@code targeting-computer}; {@code aimable} the
+     * locations the Java client offers to aim at; {@code aimAt} the one these numbers are for (null = not aimed).
+     * Called shots (0.8): {@code calls} the calls allowed against this target (empty when the option is off),
+     * {@code called} the one these numbers are for.
      */
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record AttackPlan(String type, String requestId, int unitId, int targetId, int range,
           List<WeaponOption> weapons, int secondaryFacing, List<Integer> twists, boolean canFlipArms,
-          boolean armsFlipped, List<Position> arc) {}
+          boolean armsFlipped, List<Position> arc, String aimMode, List<String> aimable, String aimAt,
+          List<String> calls, String called) {}
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record PhysicalPlan(String type, String requestId, int unitId, int targetId, List<PhysicalOption> options) {}
@@ -192,8 +199,9 @@ public final class Commands {
      * One weapon against the planned target: the engine's to-hit number (null when the shot is impossible or
      * automatic, see {@code toHitText}) and its reason, whether it can fire this phase, and shots left (null = no
      * ammo needed). {@code heat} (0.8): the heat firing it adds, as the engine charges it (modes, rate of fire).
+     * {@code aimable} (0.8): the weapon can make an aimed shot in the plan's aiming mode.
      */
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record WeaponOption(int weaponId, String name, String location, Integer toHit, String toHitText,
-          String reason, boolean canFire, Integer shotsLeft, int heat) {}
+          String reason, boolean canFire, Integer shotsLeft, int heat, boolean aimable) {}
 }

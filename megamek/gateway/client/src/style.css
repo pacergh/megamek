@@ -408,3 +408,9 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 /* A2: torso twist / arm flip */
 .orders-body .torso { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 6px; }
 .orders-body .torso .k { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: #9aa5b1; margin-right: 2px; }
+
+/* A3: aimed and called shots */
+.orders-body .aim { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; font-size: 12px; color: #c9d1d9; }
+.orders-body .aim .k { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: #9aa5b1; }
+.orders-body .doll .loc.blocked { opacity: .45; }
+.orders-body .aimed { color: #ffd75e; font-weight: 700; }

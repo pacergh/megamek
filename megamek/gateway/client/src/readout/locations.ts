@@ -61,20 +61,26 @@ export function locationTitle(l: LocationView): string {
 
 /**
  * The readout for a unit: a doll when its locations fit one, else a table. {@code pick} makes the cells buttons
- * (aimed shots); {@code chosen} highlights one.
+ * (aimed shots) — only those in {@code allowed}, when given; {@code chosen} highlights one.
  */
-export function locationReadout(unit: UnitView, pick?: (abbr: string) => void, chosen?: string | null): HTMLElement | null {
+export function locationReadout(
+  unit: UnitView,
+  pick?: (abbr: string) => void,
+  chosen?: string | null,
+  allowed?: ReadonlySet<string>,
+): HTMLElement | null {
   const locations = unit.locations ?? [];
   if (!locations.length) return null;
   const byAbbr = new Map(locations.map((l) => [l.abbr, l]));
   const layout = dollLayout(locations);
   const cell = (l: LocationView) => {
     const tone = healthTone(locationHealth(l), l.destroyed);
+    const pickable = Boolean(pick) && (!allowed || allowed.has(l.abbr));
     const attrs = {
-      class: `loc tone-${tone}${chosen === l.abbr ? " chosen" : ""}`,
+      class: `loc tone-${tone}${chosen === l.abbr ? " chosen" : ""}${pick && !pickable ? " blocked" : ""}`,
       title: locationTitle(l),
       "aria-label": locationTitle(l),
-      ...(pick ? { type: "button", "aria-pressed": String(chosen === l.abbr) } : {}),
+      ...(pickable ? { type: "button", "aria-pressed": String(chosen === l.abbr) } : {}),
     };
     const body = [
       h("span", { class: "ab" }, l.abbr),
@@ -82,8 +88,8 @@ export function locationReadout(unit: UnitView, pick?: (abbr: string) => void, c
       l.rear !== null ? h("span", { class: "rr" }, `r${l.destroyed ? "—" : l.rear}`) : null,
       h("span", { class: "is" }, l.destroyed ? "✕" : `${l.internal}`),
     ];
-    const el = pick ? h("button", attrs, ...body) : h("div", attrs, ...body);
-    if (pick && !l.destroyed) el.addEventListener("click", () => pick(l.abbr));
+    const el = pickable ? h("button", attrs, ...body) : h("div", attrs, ...body);
+    if (pickable && pick && !l.destroyed) el.addEventListener("click", () => pick(l.abbr));
     return el;
   };
   if (layout) {
