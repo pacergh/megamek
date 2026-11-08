@@ -11,8 +11,8 @@ import { UnitPanel } from "../src/unitPanel";
 const sample = JSON.parse(
   readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../docs/sample-state-frame.json"), "utf8"),
 ) as StateFrame;
-/** The captured frame: the Marauder (201) lost its right-arm PPC and Medium Laser this round. */
-const marauder = sample.units.find((u) => u.id === 201)!;
+/** A unit of the captured frame with lasting critical damage. */
+const damaged = sample.units.find((u) => u.crits.length > 0)!;
 
 const event = (index: number, kind: string, unitId: number | null = 201, round = 10): EventView => ({
   round,
@@ -66,7 +66,7 @@ describe("lasting critical damage", () => {
   const crit = (kind: string, location: string | null, name: string, hits = 1): CritView => ({ kind, location, name, hits });
 
   it("labels each kind", () => {
-    expect(marauder.crits.map(critLabel)).toEqual(["RA +PPC ✕", "RA Medium Laser ✕"]);
+    expect(critLabel(crit("weapon", "RA", "+PPC"))).toBe("RA +PPC ✕");
     expect(critLabel(crit("engine", null, "Engine", 2))).toBe("Engine ×2");
     expect(critLabel(crit("gyro", null, "Standard Gyro"))).toBe("Standard Gyro");
     expect(critLabel(crit("actuator", "LA", "Lower Arm"))).toBe("LA Lower Arm");
@@ -74,18 +74,19 @@ describe("lasting critical damage", () => {
   });
 
   it("shows chips and a list badge; none for an undamaged unit or an older frame", () => {
-    const chips = critChips(marauder)!;
-    expect([...chips.querySelectorAll(".crit")].map((c) => c.textContent)).toEqual(["RA +PPC ✕", "RA Medium Laser ✕"]);
-    expect(critChips({ ...marauder, crits: [] })).toBeNull();
-    const old = { ...marauder } as Partial<UnitView>;
+    const chips = critChips(damaged)!;
+    expect([...chips.querySelectorAll(".crit")].map((c) => c.textContent)).toEqual(damaged.crits.map(critLabel));
+    expect(critChips({ ...damaged, crits: [] })).toBeNull();
+    const old = { ...damaged } as Partial<UnitView>;
     delete old.crits;
     expect(critChips(old as UnitView)).toBeNull();
 
     const panel = new UnitPanel(() => {});
     panel.update(sample);
-    const row = panel.listSection.querySelector('li[data-id="201"] .mini')!;
-    expect(row.textContent).toMatch(/⚠2$/);
-    panel.select(201);
+    const row = panel.listSection.querySelector(`li[data-id="${damaged.id}"] .mini`)!;
+    // A destroyed unit's row says so instead of its numbers; a live one ends with the crit count.
+    if (!damaged.destroyed && !damaged.removed) expect(row.textContent).toMatch(new RegExp(`⚠${damaged.crits.length}$`));
+    panel.select(damaged.id);
     expect(panel.detailSection.querySelector(".crits")).not.toBeNull();
   });
 });

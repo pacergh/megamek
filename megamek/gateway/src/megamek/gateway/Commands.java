@@ -170,10 +170,14 @@ public final class Commands {
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record Ack(String type, String requestId, String command, boolean sent, String code, String message) {}
 
-    /** {@code canUnjam} (0.8): a jammed autocannon can be cleared this turn (the {@code unjam_rac} step). */
+    /**
+     * {@code canUnjam} (0.8): a jammed autocannon can be cleared this turn (the {@code unjam_rac} step).
+     * {@code stances} (0.8): the stance steps the Java client would offer where the path ends — {@code go_prone},
+     * {@code get_up}, {@code careful_stand}, {@code hull_down}.
+     */
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record MoveEnvelope(String type, String requestId, int unitId, String gear, int maxMp,
-          List<ReachableHex> hexes, boolean canUnjam) {}
+          List<ReachableHex> hexes, boolean canUnjam, List<String> stances) {}
 
     /** {@code moveType}: the engine's movement type for the cheapest path there ("walk", "run", "jump", ...). */
     public record ReachableHex(int x, int y, int mp, String moveType, int facing) {}

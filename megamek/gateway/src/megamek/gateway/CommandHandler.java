@@ -520,7 +520,49 @@ final class CommandHandler {
         hexes.sort((a, b) -> (a.y() != b.y()) ? Integer.compare(a.y(), b.y()) : Integer.compare(a.x(), b.x()));
         // As MovementDisplay.updateRACButton: a jammed autocannon, walking or backing up (the server checks the MP).
         boolean canUnjam = entity.canUnjamRAC() && !"jump".equals(gear);
-        send(new MoveEnvelope("moveEnvelope", request.requestId(), entity.getId(), gear, maxMp, hexes, canUnjam));
+        send(new MoveEnvelope("moveEnvelope", request.requestId(), entity.getId(), gear, maxMp, hexes, canUnjam,
+              stances(game(), entity, start)));
+    }
+
+    /**
+     * As MovementDisplay.updateProneButtons, judged where the path ends: prone → stand up (or a careful stand, with
+     * the TacOps option and more than 2 walking MP) and hull down; hull down → stand up (unless the 'Mek can't from
+     * there) and go prone; standing → go prone ('Meks) and hull down when the unit can (its own rules, incl. the TacOps
+     * option). A vehicle's fortified-hex check is left to its canGoHullDown and the server.
+     */
+    static List<String> stances(Game game, Entity entity, MovePath path) {
+        List<String> stances = new ArrayList<>();
+        if (!entity.isDeployed()) {
+            return stances;
+        }
+        boolean mek = entity instanceof Mek;
+        boolean free = !entity.isImmobile() && !entity.isStuck();
+        boolean careful = game.getOptions().booleanOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_TAC_OPS_CAREFUL_STAND)
+              && (entity.getWalkMP() > 2);
+        if (path.getFinalProne()) {
+            if (free) {
+                stances.add("get_up");
+                if (careful) {
+                    stances.add("careful_stand");
+                }
+            }
+            stances.add("hull_down");
+        } else if (path.getFinalHullDown()) {
+            if (free && !(mek && ((Mek) entity).cannotStandUpFromHullDown())) {
+                stances.add("get_up");
+            }
+            if (free && mek) {
+                stances.add("go_prone");
+            }
+        } else {
+            if (free && mek) {
+                stances.add("go_prone");
+            }
+            if (entity.canGoHullDown()) {
+                stances.add("hull_down");
+            }
+        }
+        return stances;
     }
 
     private void planMove(PlanMove request) throws BadRequest {

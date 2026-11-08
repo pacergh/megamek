@@ -175,6 +175,8 @@ export interface UnitView {
   heatBuildup: number;
   /** 0.8: lasting critical damage. Absent from older gateways: read `unit.crits ?? []`. */
   crits: CritView[];
+  /** 0.8 */
+  hullDown: boolean;
 }
 
 /** ViewModel.CritView (0.8): lasting critical damage, from the unit's critical slots and status. */
@@ -512,6 +514,8 @@ export interface MoveEnvelopeFrame {
   hexes: ReachableHex[];
   /** 0.8: a jammed autocannon can be cleared this turn (the `unjam_rac` step). */
   canUnjam: boolean;
+  /** 0.8: the stance steps the Java client would offer where the path ends (go_prone, get_up, careful_stand, hull_down). */
+  stances: string[];
 }
 
 export interface ReachableHex {
@@ -774,6 +778,7 @@ export const RECORDS = {
     heatCapacity: "number|null",
     heatBuildup: "number",
     crits: "CritView[]",
+    hullDown: "boolean",
   } satisfies Descriptor<UnitView>,
   LocationView: {
     abbr: "string",
@@ -937,6 +942,7 @@ export const COMMAND_RECORDS = {
     maxMp: "number",
     hexes: "ReachableHex[]",
     canUnjam: "boolean",
+    stances: "string[]",
   } satisfies Descriptor<MoveEnvelopeFrame>,
   ReachableHex: { x: "number", y: "number", mp: "number", moveType: "string", facing: "number" } satisfies Descriptor<ReachableHex>,
   MovePlan: {

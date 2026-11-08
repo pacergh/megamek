@@ -672,3 +672,22 @@ Java client would send, validated by the server.
   attack step) and the server marking the unit charging / making a DFA; the Hatchetman offered club (9 damage, a
   fifth of 45 tons) and push, and the engine's physical report naming the hatchet attack. Not played by hand (it needs
   the opponent to move first).
+
+## A6 — stance: prone, stand up, hull down
+- No new command: going prone, standing up (or a careful stand) and going hull down are the engine's movement steps
+  (`go_prone`, `get_up`, `careful_stand`, `hull_down`), already allowed by A1's `steps`; the engine counts their MP
+  and the piloting roll standing up calls for (in `movePlan.mpUsed` / `rolls`), and the server validates them.
+- `moveEnvelope.stances`: the stance steps `MovementDisplay.updateProneButtons` would enable, judged where the path
+  ends (`getFinalProne` / `getFinalHullDown`): prone → stand up (+ careful stand with the TacOps option and more than
+  2 walking MP) and hull down; hull down → stand up (unless the 'Mek can't from there) and go prone; standing → go
+  prone ('Meks) and hull down when `canGoHullDown()` (for 'Meks the TacOps hull-down option and sound legs/gyro). A
+  vehicle's fortified-hex check is left to its own `canGoHullDown` and the server.
+- `UnitView.hullDown` (0.8): shown as a "hull down" status flag.
+- Client: stance buttons in Orders (Go prone / Stand up / Careful stand / Hull down — only those offered); standing up
+  starts the path afresh unless it follows a hull-down step, as the Java client's Get Up button does; the plan line
+  and "Piloting roll 5: getting up" follow.
+- Live test: with the hull-down option, a standing 'Mek is offered go prone and hull down; prone costs 1 MP and the
+  server makes it prone; the envelope from a prone step offers stand up; next round standing up costs 2 MP and lists a
+  piloting roll, and the engine plays the move (stand or fall is the dice's). The contract samples were re-captured:
+  this capture has a Marauder ammo explosion (crit, ammo, pilot hit, destroyed, limb, sections) and its ejected
+  pilot; the client tests now follow whatever the capture holds instead of pinning one capture's numbers.

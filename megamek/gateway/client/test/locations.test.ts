@@ -52,10 +52,10 @@ describe("locationReadout", () => {
     expect(cells.map((c) => c.querySelector(".ab")!.textContent)).toEqual(["HD", "LA", "LT", "CT", "RT", "RA", "LL", "RL"]);
     for (const l of rifleman.locations) {
       const cell = cells.find((c) => c.querySelector(".ab")!.textContent === l.abbr)!;
-      expect(cell.querySelector(".ar")!.textContent, l.abbr).toBe(String(l.armor));
-      expect(cell.querySelector(".is")!.textContent, l.abbr).toBe(String(l.internal));
-      expect(cell.querySelector(".rr")?.textContent ?? null, l.abbr).toBe(l.rear !== null ? `r${l.rear}` : null);
-      expect(cell.title).toContain(`armor ${l.armor}/${l.armorMax}`);
+      expect(cell.querySelector(".ar")!.textContent, l.abbr).toBe(l.destroyed ? "—" : String(l.armor));
+      expect(cell.querySelector(".is")!.textContent, l.abbr).toBe(l.destroyed ? "✕" : String(l.internal));
+      expect(cell.querySelector(".rr")?.textContent ?? null, l.abbr).toBe(l.rear !== null ? `r${l.destroyed ? "—" : l.rear}` : null);
+      expect(cell.title).toContain(l.destroyed ? "destroyed" : `armor ${l.armor}/${l.armorMax}`);
     }
     // The capture has damaged locations: they are not all green.
     expect(cells.some((c) => !c.classList.contains("tone-ok"))).toBe(true);

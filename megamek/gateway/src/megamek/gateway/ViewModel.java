@@ -107,7 +107,7 @@ public final class ViewModel {
      * {@code locations} (0.8): armor and internal structure per location, in the engine's location order.
      * {@code heatCapacity} (0.8): the heat the unit sinks per turn (null when it does not track heat);
      * {@code heatBuildup} (0.8): heat built up so far this round (movement, fire), added in the end phase.
-     * {@code crits} (0.8): the unit's lasting critical damage, see {@link CritView}.
+     * {@code crits} (0.8): the unit's lasting critical damage, see {@link CritView}. {@code hullDown} (0.8).
      */
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record UnitView(int id, String name, String chassis, String model, String unitType, int ownerId,
@@ -115,7 +115,7 @@ public final class ViewModel {
           Movement move, int armorRemaining, int armorMax, int internalRemaining, int internalMax, int heat,
           boolean shutdown, boolean prone, boolean destroyed, boolean doomed, boolean deployed, boolean done,
           boolean removed, Pilot pilot, String icon, List<LocationView> locations, Integer heatCapacity,
-          int heatBuildup, List<CritView> crits) {}
+          int heatBuildup, List<CritView> crits, boolean hullDown) {}
 
     /**
      * Lasting critical damage (0.8), read from the unit's critical slots and status: {@code kind} is one of

@@ -40,7 +40,9 @@ describe("projectedHeat", () => {
     expect(projectedHeat(marauder)).toBe(3);
     expect(projectedHeat(marauder, 10)).toBe(13);
     // Every unit of a real captured frame carries the three numbers.
-    for (const u of sample.units) expect(projectedHeat(u)).toBe(Math.max(0, u.heat + u.heatBuildup - u.heatCapacity!));
+    for (const u of sample.units) {
+      expect(projectedHeat(u)).toBe(u.heatCapacity === null ? null : Math.max(0, u.heat + u.heatBuildup - u.heatCapacity));
+    }
     expect(projectedHeat(withHeat(0, 0, 20))).toBe(0);
     expect(projectedHeat(withHeat(5, 0, null))).toBeNull();
   });

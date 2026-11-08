@@ -127,6 +127,12 @@ export const CONTROLS = [
   { id: "move-confirm", groups: ["movement"], sameKeys: "confirm", mouse: "**Done** or **Move**", does: "Send the move." },
   { id: "move-still", groups: ["movement"], mouse: "**Stand still**", does: "End the unit's movement without moving." },
   {
+    id: "stance",
+    groups: ["movement"],
+    mouse: "**Go prone**, **Stand up**, **Careful stand**, **Hull down**",
+    does: "Change stance as a step of the move (what the rules allow where the path ends); Orders shows its MP and any piloting roll.",
+  },
+  {
     id: "charge",
     groups: ["movement"],
     mouse: "**Charge** (or **DFA** when jumping), then click an enemy",

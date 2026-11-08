@@ -357,7 +357,8 @@ public final class ViewModelBuilder {
               locations(entity),
               heatCapacity(entity),
               entity.heatBuildup,
-              crits(entity));
+              crits(entity),
+              entity.isHullDown());
     }
 
     private static final String[] MEK_SYSTEMS = { "life-support", "sensors", "cockpit", "engine", "gyro" };

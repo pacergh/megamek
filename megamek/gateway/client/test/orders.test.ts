@@ -50,6 +50,7 @@ const unit = (id: number, ownerId: number, extra: Partial<UnitView> = {}): UnitV
   heatCapacity: null,
   heatBuildup: 0,
   crits: [],
+  hullDown: false,
   ...extra,
 });
 

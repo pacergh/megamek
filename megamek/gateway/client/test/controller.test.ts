@@ -46,6 +46,7 @@ const unit = (id: number, ownerId: number, extra: Partial<UnitView> = {}): UnitV
   heatCapacity: null,
   heatBuildup: 0,
   crits: [],
+  hullDown: false,
   ...extra,
 });
 
@@ -145,7 +146,7 @@ describe("PlayController steps and Done", () => {
     ];
     play.update(state("movement", [unit(10, 1)]));
     expect(last().type).toBe("moveOptions");
-    await reply({ type: "moveEnvelope", canUnjam: false, unitId: 10, gear: "walk", maxMp: 6, hexes: envelope });
+    await reply({ type: "moveEnvelope", canUnjam: false, stances: [] as string[], unitId: 10, gear: "walk", maxMp: 6, hexes: envelope });
     expect(play.step).toBe("pick-destination");
 
     const plan = { type: "movePlan" as const, unitId: 10, gear: "walk", mpUsed: 1, moveType: "walk", end: { x: 5, y: 6 }, facing: 3, steps: [], maxMp: 6, rolls: [] as string[], attack: null };
@@ -166,7 +167,7 @@ describe("PlayController steps and Done", () => {
 
     // Clicking the previewed hex uses the previewed path straight away; turning re-plans.
     play.cancel();
-    await reply({ type: "moveEnvelope", canUnjam: false, unitId: 10, gear: "walk", maxMp: 6, hexes: envelope });
+    await reply({ type: "moveEnvelope", canUnjam: false, stances: [] as string[], unitId: 10, gear: "walk", maxMp: 6, hexes: envelope });
     play.hover({ x: 5, y: 6 });
     await reply({ ...plan, legal: true });
     play.click({ x: 5, y: 6 }, []);
@@ -180,7 +181,7 @@ describe("PlayController steps and Done", () => {
 
   it("movement step by step (A1): steps, a leg from their end, undo, and Enter moves", async () => {
     play.update(state("movement", [unit(10, 1)]));
-    await reply({ type: "moveEnvelope", canUnjam: false, unitId: 10, gear: "walk", maxMp: 6, hexes: [{ x: 5, y: 7, mp: 2, moveType: "walk", facing: 3 }] });
+    await reply({ type: "moveEnvelope", canUnjam: false, stances: [] as string[], unitId: 10, gear: "walk", maxMp: 6, hexes: [{ x: 5, y: 7, mp: 2, moveType: "walk", facing: 3 }] });
     const stepPlan = (steps: string[], legal = true) => ({
       type: "movePlan" as const,
       unitId: 10,
@@ -201,7 +202,7 @@ describe("PlayController steps and Done", () => {
     expect(last()).not.toHaveProperty("to");
     await reply(stepPlan(["forwards"]));
     expect(last()).toMatchObject({ type: "moveOptions", steps: ["forwards"] }); // the envelope from the step's end
-    await reply({ type: "moveEnvelope", canUnjam: false, unitId: 10, gear: "walk", maxMp: 6, hexes: [{ x: 5, y: 8, mp: 3, moveType: "walk", facing: 3 }] });
+    await reply({ type: "moveEnvelope", canUnjam: false, stances: [] as string[], unitId: 10, gear: "walk", maxMp: 6, hexes: [{ x: 5, y: 8, mp: 3, moveType: "walk", facing: 3 }] });
     expect(play.step).toBe("stepped");
     expect(done()).toMatchObject({ enabled: true, hint: "move" });
     expect(play.section.querySelector(".plan")!.textContent).toContain("1 of 6 MP · 5 left");
@@ -241,7 +242,7 @@ describe("PlayController steps and Done", () => {
   it("charge and death from above (A5): pick the attack, click an enemy, the engine's odds, then Enter", async () => {
     const enemy = unit(20, 2, { pos: { x: 5, y: 8 }, done: true });
     play.update(state("movement", [unit(10, 1, { move: { walk: 4, run: 6, jump: 4 } }), enemy]));
-    await reply({ type: "moveEnvelope", canUnjam: false, unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
+    await reply({ type: "moveEnvelope", canUnjam: false, stances: [] as string[], unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
     const button = (label: string) => [...play.section.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label)!;
     expect(button("DFA")).toBeDefined(); // the unit has jump jets
     button("Charge").click();
@@ -283,6 +284,37 @@ describe("PlayController steps and Done", () => {
     expect(last()).toMatchObject({ type: "planMove", gear: "jump", attack: "dfa", targetId: 20 });
   });
 
+  it("stance (A6): the envelope's stances are buttons; standing up starts the path afresh", async () => {
+    play.update(state("movement", [unit(10, 1)]));
+    await reply({ type: "moveEnvelope", canUnjam: false, stances: ["go_prone", "hull_down"], unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
+    const button = (label: string) => [...play.section.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label);
+    expect(button("Go prone")).toBeDefined();
+    expect(button("Hull down")).toBeDefined();
+    expect(button("Stand up")).toBeUndefined();
+    play.addStep("forwards");
+    expect(last()).toMatchObject({ type: "planMove", steps: ["forwards"] });
+    await reply({ type: "movePlan", unitId: 10, gear: "walk", legal: true, mpUsed: 1, moveType: "walk", end: { x: 5, y: 6 }, facing: 0, steps: [], maxMp: 6, rolls: [], attack: null });
+    await reply({ type: "moveEnvelope", canUnjam: false, stances: ["get_up", "hull_down"], unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
+    button("Stand up")!.click();
+    expect(last()).toMatchObject({ type: "planMove", steps: ["get_up"] }); // as the Java client's Get Up: a new path
+    await reply({
+      type: "movePlan",
+      unitId: 10,
+      gear: "walk",
+      legal: true,
+      mpUsed: 2,
+      moveType: "walk",
+      end: { x: 5, y: 5 },
+      facing: 0,
+      steps: [{ x: 5, y: 5, facing: 0, step: "get_up", mpUsed: 2, moveType: "walk", legal: true }],
+      maxMp: 6,
+      rolls: ["5: getting up"],
+      attack: null,
+    });
+    expect(play.section.querySelector(".psr")!.textContent).toBe("Piloting roll 5: getting up");
+    expect(enter()).toMatchObject({ type: "move", unitId: 10, steps: ["get_up"] });
+  });
+
   it("movement walk-on: entry hex then Enter enters and stops", async () => {
     play.update(state("movement", [unit(10, 1, { pos: null, deployed: false })]));
     expect(last().type).toBe("deployOptions");
@@ -293,7 +325,7 @@ describe("PlayController steps and Done", () => {
     expect(play.step).toBe("entry-placed");
     expect(done()).toMatchObject({ enabled: true, hint: "enter" });
     expect(last().type).toBe("moveOptions"); // the envelope from the entry hex
-    await reply({ type: "moveEnvelope", canUnjam: false, unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
+    await reply({ type: "moveEnvelope", canUnjam: false, stances: [] as string[], unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
     expect(enter()).toMatchObject({ type: "move", unitId: 10, deployAt: { x: 7, y: 0 } });
     expect(last()).not.toHaveProperty("to");
   });
@@ -525,7 +557,7 @@ describe("PlayController steps and Done", () => {
 
   it("unjam (A4): offered when the envelope says so; sends the path with the unjam step", async () => {
     play.update(state("movement", [unit(10, 1)]));
-    await reply({ type: "moveEnvelope", canUnjam: true, unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
+    await reply({ type: "moveEnvelope", canUnjam: true, stances: [] as string[], unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
     const unjam = [...play.section.querySelectorAll<HTMLButtonElement>(".actions button")].find((b) => b.textContent === "Unjam")!;
     expect(unjam).toBeDefined();
     unjam.click();

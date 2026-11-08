@@ -184,6 +184,8 @@ changes to-hit numbers for and against you, and the heat you build.
   roll the path needs; a clicked hex goes on from where the steps end, and you can stop wherever you like.
 - `Enter`, **Done** or **Move** sends the move; **Stand still** ends the unit's movement without moving; `Esc` /
   **Undo** / **Clear** drops the plan.
+- **Go prone**, **Stand up** (or **Careful stand**), **Hull down** are steps of the move, offered when the rules allow
+  them where the path ends; Orders shows the MP and any piloting roll (standing up needs one; a failure is a fall).
 - With a jammed autocannon, **Unjam** spends the turn clearing it (the attempt is rolled after firing).
 - **Charge** (or **DFA** — death from above — for a unit with jump jets), then click an enemy that has already moved:
   the engine plans the path, shows the odds and the damage dealt and taken; `Enter` moves and declares the attack.

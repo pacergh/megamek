@@ -55,6 +55,7 @@ describe("HelpPanel", () => {
       "rotate-left",
       "move-confirm",
       "move-still",
+      "stance",
       "charge",
       "unjam",
       "move-undo",

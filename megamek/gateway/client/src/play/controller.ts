@@ -324,6 +324,19 @@ export class PlayController {
     void this.planSteps();
   }
 
+  /**
+   * A stance step (0.8 gateways): go prone, stand up, careful stand, hull down. Standing up starts the path afresh
+   * unless it follows a hull-down step, as the Java client's Get Up button does.
+   */
+  stance(step: string): void {
+    if ((step === "get_up" || step === "careful_stand") && !this.steps.includes("hull_down")) {
+      this.steps = [];
+      this.destination = null;
+      this.facing = null;
+    }
+    this.addStep(step);
+  }
+
   /** Backspace: drop the clicked leg, or else the last step. True when there was something to take back. */
   undoStep(): boolean {
     if (this.orders.mode !== "movement") return false;
@@ -878,6 +891,19 @@ export class PlayController {
         this.button("⌫", "Take back the last step (Backspace)", () => void this.undoStep(), false, !planned),
       ),
     );
+    // Stance (0.8 gateways): what the engine's rules allow where the path ends; MP and any piloting roll show below.
+    const stances = this.envelope?.stances ?? [];
+    if (stances.length) {
+      lines.push(
+        h(
+          "div",
+          { class: "steps" },
+          ...stances.map((step) =>
+            this.button(STANCE_LABELS[step] ?? step, STANCE_TITLES[step] ?? step, () => this.stance(step)),
+          ),
+        ),
+      );
+    }
     if (!planned) {
       lines.push(
         h(
@@ -1166,3 +1192,17 @@ export class PlayController {
 export function stepTypes(plan: MovePlanFrame): string[] {
   return plan.steps.map((s) => s.step).filter((s) => s !== "start_jump" && s !== "deploy");
 }
+
+const STANCE_LABELS: Readonly<Record<string, string>> = {
+  go_prone: "Go prone",
+  get_up: "Stand up",
+  careful_stand: "Careful stand",
+  hull_down: "Hull down",
+};
+
+const STANCE_TITLES: Readonly<Record<string, string>> = {
+  go_prone: "Drop prone (1 MP): harder to hit from afar, easier up close",
+  get_up: "Stand up: costs MP and a piloting roll — a failed roll means a fall",
+  careful_stand: "Stand up carefully: all your walking MP, an easier piloting roll",
+  hull_down: "Go hull down: hide the legs behind cover",
+};

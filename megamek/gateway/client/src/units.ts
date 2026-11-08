@@ -93,6 +93,7 @@ export function statusFlags(unit: UnitView): { label: string; tone: "bad" | "war
   else if (unit.pilot?.unconscious) flags.push({ label: "pilot unconscious", tone: "warn" });
   if (unit.shutdown) flags.push({ label: "shutdown", tone: "warn" });
   if (unit.prone) flags.push({ label: "prone", tone: "warn" });
+  if (unit.hullDown) flags.push({ label: "hull down", tone: "" });
   if (!unit.deployed && !unit.removed) flags.push({ label: "not deployed", tone: "" });
   if (unit.done && !unit.removed && !unit.destroyed) flags.push({ label: "done this phase", tone: "" });
   if (!flags.length) flags.push({ label: "operational", tone: "good" });

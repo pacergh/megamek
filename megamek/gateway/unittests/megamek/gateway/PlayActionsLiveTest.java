@@ -567,4 +567,51 @@ class PlayActionsLiveTest {
         }
         assertTrue(reported, "the engine reported the hatchet attack: " + after.state.get("log"));
     }
+
+    // -----------------------------------------------------------------------------------------------------------------
+    // A6 stance: prone, stand up, hull down
+    // -----------------------------------------------------------------------------------------------------------------
+
+    private static List<String> stances(JsonNode envelope) {
+        List<String> stances = new ArrayList<>();
+        envelope.get("stances").forEach(s -> stances.add(s.asText()));
+        return stances;
+    }
+
+    @Test
+    @Timeout(value = 4, unit = TimeUnit.MINUTES)
+    void goingProneAndStandingUpAreMovementStepsTheEngineCosts() throws Exception {
+        start(CLOSE_DUEL, game -> game.getOptions()
+              .getOption(megamek.common.options.OptionsConstants.ADVANCED_GROUND_MOVEMENT_TAC_OPS_HULL_DOWN).setValue(true));
+        Player mover = until(p -> p.myTurn("movement"), 150);
+        int id = mover.unitId;
+        JsonNode envelope = mover.request("{\"type\":\"moveOptions\",\"unitId\":" + id + ",\"gear\":\"walk\"}");
+        assertEquals(List.of("go_prone", "hull_down"), stances(envelope), "a standing 'Mek with the hull-down option");
+
+        JsonNode prone = mover.request("{\"type\":\"planMove\",\"unitId\":" + id + ",\"steps\":[\"go_prone\"]}");
+        assertTrue(prone.get("legal").asBoolean(), prone.toString());
+        assertEquals(1, prone.get("mpUsed").asInt(), "going prone costs 1 MP");
+        JsonNode afterProne = mover.request("{\"type\":\"moveOptions\",\"unitId\":" + id + ",\"gear\":\"walk\","
+              + "\"steps\":[\"go_prone\"]}");
+        assertTrue(stances(afterProne).contains("get_up"), "from prone: stand up — " + stances(afterProne));
+
+        JsonNode ack = mover.request("{\"type\":\"move\",\"unitId\":" + id + ",\"steps\":[\"go_prone\"]}");
+        assertTrue(ack.get("sent").asBoolean(), ack.toString());
+        awaitServer(g -> g.getEntity(id).isProne(), "unit " + id + " prone");
+
+        // Next round: standing up costs MP and calls for a piloting roll, as the engine counts it.
+        int round = mover.state.get("round").asInt();
+        Player again = until(p -> (p == mover) && p.myTurn("movement") && (p.state.get("round").asInt() > round), 150);
+        assertTrue(unit(again.state, id).get("prone").asBoolean(), "still prone in the next round");
+        JsonNode standing = again.request("{\"type\":\"moveOptions\",\"unitId\":" + id + ",\"gear\":\"walk\"}");
+        assertTrue(stances(standing).contains("get_up"), stances(standing).toString());
+        JsonNode getUp = again.request("{\"type\":\"planMove\",\"unitId\":" + id + ",\"steps\":[\"get_up\"]}");
+        assertTrue(getUp.get("legal").asBoolean(), getUp.toString());
+        assertEquals(2, getUp.get("mpUsed").asInt(), "standing up costs 2 MP");
+        assertFalse(getUp.get("rolls").isEmpty(), "standing up needs a piloting roll: " + getUp);
+        JsonNode stand = again.request("{\"type\":\"move\",\"unitId\":" + id + ",\"steps\":[\"get_up\"]}");
+        assertTrue(stand.get("sent").asBoolean(), stand.toString());
+        // The roll decides whether it stands or falls; either way the engine has played the unit's move.
+        awaitServer(g -> g.getEntity(id).isDone(), "unit " + id + " has moved");
+    }
 }
