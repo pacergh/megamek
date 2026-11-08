@@ -36,6 +36,8 @@ package megamek.gateway;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -144,6 +146,29 @@ public final class GatewayServer implements AutoCloseable {
               "gameAttached", gameAttached.getAsBoolean(),
               "seats", (seats == null) ? 0 : seats.seats().size())));
 
+        // MegaMek's unit icons from the operator's art directory (only files an icon lookup resolved to), and the
+        // art's attribution page. 404 when unit art is off.
+        app.get(UnitArt.PATH + "<path>", ctx -> {
+            UnitArt art = UnitArt.current();
+            Path file = (art == null) ? null : art.file(ctx.pathParam("path"));
+            if (file == null) {
+                ctx.status(404).result("No such unit icon");
+                return;
+            }
+            ctx.header("Cache-Control", "public, max-age=86400");
+            ctx.contentType(UnitArt.contentType(file));
+            ctx.result(Files.readAllBytes(file));
+        });
+        app.get(UnitArt.CREDITS_PATH, ctx -> {
+            UnitArt art = UnitArt.current();
+            if (art == null) {
+                ctx.status(404).result("Unit art is not enabled on this gateway");
+                return;
+            }
+            ctx.contentType("text/html; charset=utf-8");
+            ctx.result(art.creditsHtml());
+        });
+
         app.ws(WS_PATH, ws -> {
             ws.onConnect(ctx -> {
                 ctx.enableAutomaticPings(15, TimeUnit.SECONDS);
@@ -151,7 +176,7 @@ public final class GatewayServer implements AutoCloseable {
                 sessions.put(ctx, session);
                 LOGGER.info("Connection {} opened from {}", session.id, ctx.session.getRemoteAddress());
                 send(ctx, Frames.hello(session.id, gameAttached.getAsBoolean(), spectatorsAllowed, seats != null,
-                      (seats != null) && seats.requiresKey()));
+                      (seats != null) && seats.requiresKey(), UnitArt.enabled()));
                 if (spectatorsAllowed) {
                     session.feed = spectatorFeed;
                     spectatorFeed.subscribe(ctx);

@@ -88,7 +88,8 @@
         "hits": 0,
         "unconscious": false,
         "dead": false
-      }
+      },
+      "icon": null
     },
     {
       "id": 201,
@@ -131,7 +132,8 @@
         "hits": 1,
         "unconscious": false,
         "dead": false
-      }
+      },
+      "icon": null
     }
   ],
   "attacks": [

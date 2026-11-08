@@ -45,6 +45,7 @@ const unit = (id: number, ownerId: number, extra: Partial<UnitView> = {}): UnitV
   done: false,
   removed: false,
   pilot: null,
+  icon: null,
   ...extra,
 });
 

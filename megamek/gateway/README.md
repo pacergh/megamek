@@ -103,7 +103,7 @@ bout through its local orchestrator. It writes the generated `scenario.mms` and,
 ## Spectator client (`client/`)
 
 A read-only HTML5 spectator: canvas hex board in MegaMek's exact geometry, unit tokens (owner colour, facing,
-type glyph, armor/heat), click-for-detail panel, players, whole-game log, connection state and a playback queue.
+MegaMek unit icon or type glyph, armor/heat), click-for-detail panel, players, whole-game log, connection state and a playback queue.
 Needs Node 20+ (tested with Node 26 / npm 11).
 
 Build it (type check + wire-contract tests + Vite build into `client/dist/`):
@@ -136,7 +136,7 @@ Esc deselect.
 `client/test/contract.test.ts` parses `ViewModel.java`, `Frames.java` and the Java wire-contract test and fails
 `npm run build` if the TypeScript types (`client/src/protocol.ts`) drift from them.
 
-## Protocol (`mm-spectator/0.5`)
+## Protocol (`mm-spectator/0.6`)
 
 Server → client frames: `hello` (on connect), `board` (every map with its hexes; on connect and whenever a map
 changes), `state` (full snapshot without hexes; names its `boardRevision`), `joined` / `left` (seat changes),
@@ -157,6 +157,10 @@ captured frames.
 - `state.attacks`: the current round's resolved attacks (attacker, target, weapon, to-hit, roll, hit, damage,
   locations), read from the engine's reports by `AttackExtractor`.
 - `state.victory`: winners, only in the victory phase.
+- `units[].icon` (0.6): the unit's MegaMek icon on this gateway (`/art/units/...`) or null; `hello.unitArt` says icons
+  are on, and the client must then show the art's attribution (CC BY-NC-SA 4.0, see `client/README.md`). Icons come
+  from the operator's mm-data at runtime (`--unit-art DIR` / `MEGAMEK_UNIT_ART_DIR` / `data/images/units`), never
+  from the jar; `/art/credits` is the attribution page.
 
 The spectator feed is omniscient (no double-blind filtering) — fine for open arena spectating; a seated player's feed
 is built from that player's engine client, which the server filters (double-blind, hidden units, obscured reports).

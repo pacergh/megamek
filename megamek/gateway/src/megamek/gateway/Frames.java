@@ -50,7 +50,7 @@ import megamek.SuiteConstants;
 public final class Frames {
 
     /** Protocol identifier sent in the hello frame; bump when the frame shapes change incompatibly. */
-    public static final String PROTOCOL = "mm-spectator/0.5";
+    public static final String PROTOCOL = "mm-spectator/0.6";
 
     static final ObjectMapper MAPPER = new ObjectMapper().disable(SerializationFeature.FAIL_ON_EMPTY_BEANS);
 
@@ -60,9 +60,11 @@ public final class Frames {
      * @param spectators whether this connection gets the omniscient spectator feed until it takes a seat
      * @param seats      whether players can take seats ({@code join})
      * @param seatKey    whether taking a seat needs the gateway's seat key
+     * @param unitArt    whether units carry MegaMek icons; the client must then show the art's attribution
+     *                   ({@link UnitArt#CREDITS_PATH})
      */
     public static String hello(int connectionId, boolean gameAttached, boolean spectators, boolean seats,
-          boolean seatKey) {
+          boolean seatKey, boolean unitArt) {
         Map<String, Object> frame = new LinkedHashMap<>();
         frame.put("type", "hello");
         frame.put("protocol", PROTOCOL);
@@ -73,6 +75,7 @@ public final class Frames {
         frame.put("spectators", spectators);
         frame.put("seats", seats);
         frame.put("seatKey", seatKey);
+        frame.put("unitArt", unitArt);
         return toJson(frame);
     }
 

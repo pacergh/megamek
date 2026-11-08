@@ -22,6 +22,7 @@ import { Requests } from "./play/requests";
 import { SeatPanel, type Seat } from "./seatPanel";
 import type { BoardFrame, BoardView, StateFrame } from "./protocol";
 import { describeTerrain } from "./terrain";
+import { ART_CREDITS_PATH, ART_LICENSE, ART_LICENSE_URL, IconCache, gatewayHttpBase } from "./unitArt";
 import { UnitLayer } from "./unitLayer";
 import { UnitPanel } from "./unitPanel";
 import { KnownPlayers, victoryText } from "./victory";
@@ -102,6 +103,16 @@ const boardWrap = h(
   empty,
   h("div", { class: "board-hud" }, h("div", { class: "zoom" }, zoomIn, zoomOut, zoomFit, fireBtn), info),
 );
+// Shown whenever the gateway serves MegaMek unit icons: their licence requires visible attribution.
+const artCredit = h(
+  "div",
+  { class: "art-credit", hidden: true },
+  "Unit art: MegaMek project artists · ",
+  h("a", { href: ART_LICENSE_URL, target: "_blank", rel: "noopener license" }, ART_LICENSE),
+  " · non-commercial · ",
+  h("a", { class: "credits-link", href: ART_CREDITS_PATH, target: "_blank", rel: "noopener" }, "credits"),
+);
+boardWrap.append(artCredit);
 const side = h("aside", { class: "side" });
 const toast = h("div", { class: "toast", role: "status" });
 document.getElementById("app")!.append(header, h("main", {}, boardWrap, side), toast);
@@ -440,6 +451,9 @@ if (params.has("demo")) {
   );
 } else {
   const url = resolveSocketUrl(location, import.meta.env.DEV);
+  const gatewayBase = gatewayHttpBase(url);
+  units.icons = new IconCache(gatewayBase, () => board.requestDraw());
+  artCredit.querySelector<HTMLAnchorElement>(".credits-link")!.href = gatewayBase + ART_CREDITS_PATH;
   const connection = new Connection(
     url,
     {
@@ -453,6 +467,7 @@ if (params.has("demo")) {
       hello(f) {
         serverInfo = `${f.server} · ${f.protocol} · connection #${f.connectionId}${f.gameAttached ? "" : " · no game attached yet"}`;
         connEl.title = `${url}\n${serverInfo}`;
+        artCredit.hidden = !f.unitArt;
         if (!f.spectators) {
           empty.hidden = false;
           empty.textContent = "Spectating is off on this server — take a player's seat to see the game.";

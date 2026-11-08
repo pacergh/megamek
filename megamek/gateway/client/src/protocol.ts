@@ -7,7 +7,7 @@
 // Coordinates are MegaMek-native and 0-based (the Java client shows x=3,y=11 as hex "0412").
 
 /** Protocol identifier the gateway sends in its hello frame (Frames.PROTOCOL). */
-export const PROTOCOL = "mm-spectator/0.5";
+export const PROTOCOL = "mm-spectator/0.6";
 
 /** The `state` schema version this client was written against (ViewModelBuilder.SCHEMA_VERSION). */
 export const SCHEMA_VERSION = 2;
@@ -126,6 +126,11 @@ export interface UnitView {
   /** Left the game (destroyed, fled, ...): listed after the on-board units, with pos null. */
   removed: boolean;
   pilot: Pilot | null;
+  /**
+   * URL path of the unit's MegaMek icon on the gateway ("/art/units/..."), or null when unit art is off or the unit
+   * has no icon file: draw the glyph token. The art is CC BY-NC-SA 4.0; see HelloFrame.unitArt.
+   */
+  icon: string | null;
 }
 
 export interface Position {
@@ -197,6 +202,8 @@ export interface HelloFrame {
   seats: boolean;
   /** Whether taking a seat needs the gateway's seat key. */
   seatKey: boolean;
+  /** Whether units carry MegaMek icons (UnitView.icon). The client must then show the art's attribution. */
+  unitArt: boolean;
 }
 
 /** The connection now plays this player and follows the player's own (server-filtered) feed. */
@@ -547,6 +554,7 @@ export const RECORDS = {
     done: "boolean",
     removed: "boolean",
     pilot: "Pilot|null",
+    icon: "string|null",
   } satisfies Descriptor<UnitView>,
   Position: { x: "number", y: "number" } satisfies Descriptor<Position>,
   Movement: { walk: "number", run: "number", jump: "number" } satisfies Descriptor<Movement>,
@@ -592,6 +600,7 @@ export const FRAMES = {
     spectators: "boolean",
     seats: "boolean",
     seatKey: "boolean",
+    unitArt: "boolean",
   } satisfies Descriptor<HelloFrame>,
   joined: { type: "string", playerId: "number", playerName: "string", token: "string" } satisfies Descriptor<JoinedFrame>,
   left: { type: "string", playerId: "number" } satisfies Descriptor<LeftFrame>,

@@ -3,6 +3,7 @@ import type { Layer } from "./boardCanvas";
 import { isLightColour, playerColour } from "./colours";
 import { facingVector, hexCenter, type Point } from "./hex";
 import type { PlayerView, UnitView } from "./protocol";
+import type { IconSource } from "./unitArt";
 import { HEAT_COLOURS, fraction, healthColour, heatBand, isEjectedCrew, unitGlyph } from "./units";
 
 const R = 22; // token radius in board pixels (hexes are 84 x 72)
@@ -27,6 +28,8 @@ export class UnitLayer implements Layer {
   private activePlayerId: number | undefined;
   /** Tween length; kept below the playback step so a unit always arrives before the next frame. */
   tweenMs = 260;
+  /** MegaMek unit icons when the gateway serves them; tokens show their glyph otherwise. */
+  icons: IconSource | null = null;
 
   constructor(private readonly onChange: () => void) {}
 
@@ -119,6 +122,7 @@ export class UnitLayer implements Layer {
         canAct: s.unit.ownerId === this.activePlayerId && !s.unit.done && s.z > 0,
         detailed,
         scale,
+        icon: this.icons?.image(s.unit.icon ?? null) ?? null,
       });
     }
   }
@@ -158,6 +162,24 @@ interface TokenOptions {
   canAct: boolean;
   detailed: boolean;
   scale: number;
+  /** The unit's loaded MegaMek icon, or null for the glyph. */
+  icon: CanvasImageSource | null;
+}
+
+/**
+ * MegaMek's icons are light greyscale 84 x 72 images, tinted subtractively with the owner's colour: multiplying the
+ * icon over the coloured token body does the same. Clipped to the body; the 'Mek sits in the middle of the image.
+ */
+function drawIcon(ctx: CanvasRenderingContext2D, icon: CanvasImageSource, p: Point, r: number): void {
+  const w = r * 3.2;
+  const h = w * (72 / 84);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, r - 1.5, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.globalCompositeOperation = "multiply";
+  ctx.drawImage(icon, p.x - w / 2, p.y - h / 2, w, h);
+  ctx.restore();
 }
 
 function drawToken(ctx: CanvasRenderingContext2D, s: Sprite, p: Point, angle: number, o: TokenOptions): void {
@@ -230,14 +252,18 @@ function drawToken(ctx: CanvasRenderingContext2D, s: Sprite, p: Point, angle: nu
     ctx.stroke();
   }
 
-  // Glyph.
-  const light = isLightColour(fill);
-  ctx.fillStyle = light ? "#15181c" : "#ffffff";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  const glyph = unitGlyph(u);
-  ctx.font = `700 ${Math.round(r * (glyph.length > 1 ? 0.62 : 0.85))}px system-ui, sans-serif`;
-  ctx.fillText(glyph, p.x, p.y + 1);
+  // Icon, or the glyph when there is none (art off, no file, not loaded yet).
+  if (o.icon) {
+    drawIcon(ctx, o.icon, p, r);
+  } else {
+    const light = isLightColour(fill);
+    ctx.fillStyle = light ? "#15181c" : "#ffffff";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const glyph = unitGlyph(u);
+    ctx.font = `700 ${Math.round(r * (glyph.length > 1 ? 0.62 : 0.85))}px system-ui, sans-serif`;
+    ctx.fillText(glyph, p.x, p.y + 1);
+  }
   ctx.globalAlpha = 1;
 
   if (dead) {

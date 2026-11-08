@@ -427,3 +427,24 @@ the avoidance of doubt, this paragraph does not form part of the
 public licenses.
 
 Creative Commons may be contacted at creativecommons.org.
+
+=======================================================================
+
+Note for this fork (not part of the license above): unit art in the web
+gateway and web client (megamek/gateway)
+
+The web client can show MegaMek's unit icons (data/images/units, licensed
+under CC BY-NC-SA 4.0 as above). They are not bundled into the gateway,
+the slim server distribution or the client build: the gateway reads them
+at runtime from the operator's own copy of the MegaMek data (--unit-art
+DIR, or MEGAMEK_UNIT_ART_DIR, or data/images/units when present) and
+serves only the icon files its unit lookup resolved to. Whenever icons
+are on, the client shows a visible attribution (MegaMek project artists,
+"CC BY-NC-SA 4.0" linking to the license, "non-commercial", and a link to
+the gateway's /art/credits page, which lists the artists credited in
+mekset.txt, the license and its ShareAlike term, the source, and the
+changes: scaled to token size and tinted with the owning player's colour,
+as MegaMek itself displays them). The art may only be used this way for
+non-commercial purposes; the Solaris VII platform that uses this fork is
+non-commercial. Without an art directory the client draws glyph tokens.
+See megamek/gateway/client/README.md.

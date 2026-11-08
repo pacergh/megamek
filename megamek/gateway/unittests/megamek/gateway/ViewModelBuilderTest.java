@@ -249,7 +249,7 @@ class ViewModelBuilderTest {
         assertEquals(Set.of("id", "name", "chassis", "model", "unitType", "ownerId", "owner", "pos", "boardId",
                     "facing", "secondaryFacing", "elevation", "tonnage", "move", "armorRemaining", "armorMax",
                     "internalRemaining", "internalMax", "heat", "shutdown", "prone", "destroyed", "doomed", "deployed",
-                    "done", "removed", "pilot"),
+                    "done", "removed", "pilot", "icon"),
               fieldNames(root.get("units").get(0)));
         assertEquals(Set.of("walk", "run", "jump"), fieldNames(root.get("units").get(0).get("move")));
         assertEquals(Set.of("name", "gunnery", "piloting", "hits", "unconscious", "dead"),

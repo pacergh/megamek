@@ -251,7 +251,8 @@ public final class ViewModelBuilder {
               entity.isDeployed(),
               entity.isDone(),
               removed,
-              pilot(entity.getCrew()));
+              pilot(entity.getCrew()),
+              UnitArt.iconFor(entity));
     }
 
     static @Nullable Pilot pilot(@Nullable Crew crew) {

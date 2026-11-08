@@ -77,12 +77,16 @@ public final class ViewModel {
      */
     public record HexView(int x, int y, int elevation, List<String> terrain) {}
 
+    /**
+     * {@code icon}: the URL path of the unit's MegaMek icon on this gateway ({@code /art/units/...}, see
+     * {@link UnitArt}), or null when unit art is off or there is no icon file for the unit (draw the glyph token).
+     */
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record UnitView(int id, String name, String chassis, String model, String unitType, int ownerId,
           String owner, Position pos, int boardId, int facing, int secondaryFacing, int elevation, double tonnage,
           Movement move, int armorRemaining, int armorMax, int internalRemaining, int internalMax, int heat,
           boolean shutdown, boolean prone, boolean destroyed, boolean doomed, boolean deployed, boolean done,
-          boolean removed, Pilot pilot) {}
+          boolean removed, Pilot pilot, String icon) {}
 
     public record Position(int x, int y) {}
 

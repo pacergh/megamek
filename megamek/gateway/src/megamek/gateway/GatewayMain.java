@@ -73,6 +73,10 @@ import megamek.server.Server;
  *   --results-url URL  where to POST the bout result (default: env MEGAMEK_RESULTS_URL); signed with the env
  *                      MEGAMEK_GATEWAY_SECRET. Without both, the result is only written beside the document
  *   --ws-port-offset N gateway port = the dedicated server's -port + N (one gateway per game server)
+ *   --unit-art DIR     MegaMek unit icons from this images/units directory of the operator's mm-data (default: env
+ *                      MEGAMEK_UNIT_ART_DIR, else data/images/units when it exists). CC BY-NC-SA 4.0 art: served at
+ *                      runtime with its attribution, never bundled
+ *   --no-unit-art      glyph tokens only
  *   --seat-key KEY     browsers must present KEY to take a player seat (MegaMek has no connection password)
  *   --seat-grace S     keep a seat whose browser went away for S seconds so it can resume (default 120)
  *   --no-seats         browsers cannot take seats (spectating only)
@@ -108,6 +112,8 @@ public final class GatewayMain {
         File scenarioInputFile = null;
         String resultsUrl = null;
         Integer wsPortOffset = null;
+        File unitArtDir = null;
+        boolean unitArt = true;
         List<String> serverArgs = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
@@ -125,6 +131,8 @@ public final class GatewayMain {
                 case "--no-spectators" -> spectators = false;
                 case "--scenario-input" -> scenarioInputFile = new File(args[++i]);
                 case "--results-url" -> resultsUrl = args[++i];
+                case "--unit-art" -> unitArtDir = new File(args[++i]);
+                case "--no-unit-art" -> unitArt = false;
                 case "--ws-port-offset" -> wsPortOffset = Integer.parseInt(args[++i]);
                 default -> serverArgs.add(args[i]);
             }
@@ -165,6 +173,10 @@ public final class GatewayMain {
             // A unit-less side never loses (e.g. a lone ejected pilot keeps its team alive while bots ignore it), so a
             // kiosk loop needs an upper bound.
             rounds = DEFAULT_LOOP_ROUNDS;
+        }
+
+        if (unitArt) {
+            installUnitArt(UnitArt.locate(unitArtDir, System.getenv()));
         }
 
         GatewayServer gateway = new GatewayServer(wsHost, wsPort);
@@ -247,6 +259,22 @@ public final class GatewayMain {
         file.toFile().deleteOnExit();
         Files.writeString(file, bout.mms(), StandardCharsets.UTF_8);
         return file.toFile();
+    }
+
+    /** Turns MegaMek's unit icons on from the operator's art directory; without one, the client draws glyphs. */
+    private static void installUnitArt(File dir) {
+        if (dir == null) {
+            LOGGER.info("No unit art directory (--unit-art / {}): glyph tokens only", UnitArt.ENV_DIR);
+            return;
+        }
+        try {
+            UnitArt art = UnitArt.load(dir);
+            UnitArt.install(art);
+            LOGGER.info("Unit icons from {} ({}, {} credited artists; attribution at {})", art.directory(),
+                  UnitArt.LICENSE, art.credits().size(), UnitArt.CREDITS_PATH);
+        } catch (IOException e) {
+            LOGGER.warn("Unit art off: {}", e.getMessage());
+        }
     }
 
     /** The dedicated server's -port argument, or MegaMek's default port. */

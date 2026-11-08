@@ -349,3 +349,15 @@ from the operator's own mm-data at runtime (not bundled) is a small change.
 
 **Cross-play stalemate:** two crippled 'Meks can stalemate (seen once: 75 rounds); `CrossPlayTest` ends such a game
 after 20 rounds with the engine's own `/victory` command, as the looping bot server does, and says so in its summary.
+
+## Integration I3 — unit art (protocol `mm-spectator/0.6`)
+
+- The platform is non-commercial, which satisfies the art's CC BY-NC-SA 4.0 NC clause, so the C6 "glyphs only"
+  hold is lifted. Licence handling is in `README.md` (this directory) and the note at the end of `LICENSE.assets`.
+- The gateway picks icons with the engine's `MekTileset` (mekset.txt rules), so a unit looks as in the Java client;
+  icons are served from the operator's mm-data at runtime, allowlisted to resolved files. `UnitView.icon` is a URL
+  path; the client builds the gateway's HTTP origin from its socket URL, so `?ws=` against another gateway works.
+- Drawing: the greyscale icon is multiplied over the owner-coloured disc (MegaMek's subtractive tint), clipped to the
+  token, upright (facing stays the wedge). Glyph until the image has loaded, and forever if it fails.
+- Attribution: shown on the board (top right) whenever `hello.unitArt` is true, linking the license and the
+  gateway's `/art/credits` page.

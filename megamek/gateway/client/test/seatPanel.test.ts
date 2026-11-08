@@ -24,6 +24,7 @@ const hello = (seats: boolean): HelloFrame => ({
   spectators: true,
   seats,
   seatKey: false,
+  unitArt: false,
 });
 
 class MemoryStorage {

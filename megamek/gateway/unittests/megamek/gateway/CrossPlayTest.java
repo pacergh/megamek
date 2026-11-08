@@ -70,7 +70,11 @@ import org.junit.jupiter.api.Timeout;
  */
 class CrossPlayTest {
 
-    /** Rounds after which a stalemate is ended with /victory. */
+    /**
+     * Rounds after which a stalemate ends in a draw, through the engine's own game turn limit. (A /victory chat
+     * command does not do it: the engine waits for the other side to answer /defeat, which a browser seat never does,
+     * and a stalemate once ran to round 190.)
+     */
     static final int STALEMATE_ROUNDS = 20;
 
     private LiveGameHarness harness;
@@ -89,9 +93,12 @@ class CrossPlayTest {
     @Test
     @Timeout(value = 9, unit = TimeUnit.MINUTES)
     void aBrowserAndAJavaClientPlayAGameToTheEnd() throws Exception {
-        harness = new LiveGameHarness(SeatCommandTest.CLOSE_DUEL, game ->
-              // An ejected pilot alone would keep its side in the game while Princess ignores it; let crews flee.
-              game.getOptions().getOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_EJECTED_PILOTS_FLEE).setValue(true));
+        harness = new LiveGameHarness(SeatCommandTest.CLOSE_DUEL, game -> {
+            // An ejected pilot alone would keep its side in the game while Princess ignores it; let crews flee.
+            game.getOptions().getOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_EJECTED_PILOTS_FLEE).setValue(true);
+            // Two crippled 'Meks can stalemate.
+            ScenarioSeeder.limitRounds(game, STALEMATE_ROUNDS);
+        });
         Browser spectator = harness.browser();
 
         // The Java client takes Blue's seat by name, exactly as a Java player connecting to this server would.
@@ -117,19 +124,12 @@ class CrossPlayTest {
         JsonNode victory = null;
         long deadline = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(8);
         int lastRound = -1;
-        boolean victoryRequested = false;
         java.util.Map<String, Integer> phasesSeen = new java.util.TreeMap<>();
         while ((victory == null) && (System.currentTimeMillis() < deadline)) {
             red.pump(100);
             red.acknowledgeIfNeeded();
             if (red.state != null) {
                 lastRound = red.state.get("round").asInt();
-                // Two crippled 'Meks can stalemate (seen: 75 rounds). As the looping bot server does, end such a
-                // game with the engine's own /victory command, sent by the Java client like any player could.
-                if ((lastRound >= STALEMATE_ROUNDS) && !victoryRequested) {
-                    javaClient.sendChat("/victory");
-                    victoryRequested = true;
-                }
                 JsonNode marauder = unit(red.state, BLUE_UNIT);
                 if ((marauder != null) && !marauder.get("pos").isNull()) {
                     browserSeenJavaPositions.add(marauder.get("pos").toString() + marauder.get("facing"));
@@ -164,7 +164,8 @@ class CrossPlayTest {
               .append("browser orders sent: ").append(browserOrders).append('\n')
               .append("Java client positions seen by the browser: ").append(browserSeenJavaPositions.size()).append('\n')
               .append("victory: ").append(victory.get("victory"))
-              .append(victoryRequested ? " (stalemate: /victory after " + STALEMATE_ROUNDS + " rounds)" : " (by combat)")
+              .append(lastRound >= STALEMATE_ROUNDS ? " (stalemate: turn limit " + STALEMATE_ROUNDS + " rounds)"
+                    : " (by combat)")
               .append('\n')
               .append("units at the end: ").append(victory.get("units").toString().replaceAll("\\{\"id\"", "\n  {\"id\""))
               .append('\n');
