@@ -178,6 +178,10 @@ class GatewayServerTest {
             HttpResponse<String> script = http.send(HttpRequest.newBuilder(URI.create(base + "/" + asset.group(1)))
                   .build(), HttpResponse.BodyHandlers.ofString());
             assertEquals(200, script.statusCode());
+            assertTrue(root.headers().firstValue("Content-Type").orElse("").contains("charset=utf-8"),
+                  root.headers().toString());
+            assertTrue(script.headers().firstValue("Cache-Control").orElse("").contains("immutable"),
+                  "hashed assets are cached for good: " + script.headers());
         } else {
             assertEquals(302, root.statusCode());
             assertEquals(GatewayServer.TEST_PAGE, root.headers().firstValue("Location").orElse(""));

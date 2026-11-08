@@ -25,6 +25,7 @@ import { describeTerrain } from "./terrain";
 import { UnitLayer } from "./unitLayer";
 import { UnitPanel } from "./unitPanel";
 import { KnownPlayers, victoryText } from "./victory";
+import { ReplayBuffer } from "./history";
 
 const params = new URLSearchParams(location.search);
 const STEPS = [0, 200, 400, 700, 1000, 1500, 2500];
@@ -51,6 +52,15 @@ const speed = h(
   ...STEPS.map((ms) => h("option", { value: ms }, ms === 0 ? "live" : `${ms} ms`)),
 );
 const queueEl = h("span", { class: "queue", title: "Frames waiting in the playback queue" }, "queue 0");
+const scrubber = h("input", {
+  type: "range",
+  min: 0,
+  max: 0,
+  value: 0,
+  class: "scrubber",
+  title: "Replay: drag back through this game (← / → step, L back to live)",
+  "aria-label": "Replay position",
+}) as HTMLInputElement;
 const resyncBtn = h("button", { class: "small", title: "Ask the gateway to re-send its latest snapshot" }, "Resync");
 const turnBadge = h("span", { class: "turn-badge", hidden: true }, "Your turn");
 
@@ -65,7 +75,7 @@ const header = h(
   turnBadge,
   h("span", { class: "spacer" }),
   h("span", { class: "seat-slot" }),
-  h("span", { class: "playback" }, pauseBtn, stepBtn, speed, liveBtn, queueEl),
+  h("span", { class: "playback" }, pauseBtn, stepBtn, speed, liveBtn, queueEl, scrubber),
   resyncBtn,
   connEl,
 );
@@ -80,6 +90,7 @@ const boardTitle = h("div", { class: "board-title" });
 const boardTabs = h("div", { class: "board-tabs", hidden: true });
 const empty = h("div", { class: "empty" }, "Waiting for the game state…");
 const banner = h("div", { class: "banner", hidden: true });
+const replayBanner = h("div", { class: "banner replay", hidden: true });
 const boardWrap = h(
   "div",
   { class: "board-wrap" },
@@ -87,6 +98,7 @@ const boardWrap = h(
   boardTitle,
   boardTabs,
   banner,
+  replayBanner,
   empty,
   h("div", { class: "board-hud" }, h("div", { class: "zoom" }, zoomIn, zoomOut, zoomFit, fireBtn), info),
 );
@@ -150,9 +162,12 @@ function select(id: number | null): void {
 // Rendering a state frame
 // ---------------------------------------------------------------------------------------------------------------
 
-function render(state: StateFrame): void {
+/** Draws a state frame. A replayed (scrubbed-to) frame is only looked at: orders stay with the live game. */
+function render(state: StateFrame, replay = false): void {
   latest = state;
   players.remember(state);
+  replayBanner.hidden = !replay;
+  replayBanner.textContent = replay ? `Replay · ${ReplayBuffer.label(state)} — L or Live to return` : "";
   phase.v.textContent = state.phase.replace(/_/g, " ");
   round.v.textContent = String(state.round);
   // The engine leaves the last turn set through report phases; only show who acts while a turn phase runs.
@@ -165,13 +180,13 @@ function render(state: StateFrame): void {
       : [turnPhase ? (state.activePlayer ?? "–") : "–"]),
   );
   const mySeat = seatPanel.current;
-  play.update(state);
+  if (!replay) play.update(state);
   const myTurn = mySeat !== null && ["movement", "firing", "physical", "deployment", "pass"].includes(play.mode);
   const needsDone = mySeat !== null && play.mode === "acknowledge";
   turnBadge.hidden = !(myTurn || needsDone);
   turnBadge.textContent = myTurn ? "Your turn" : "Press Done";
   document.title = `${myTurn ? "▶ " : ""}${state.phase.replace(/_/g, " ")} · R${state.round} — MegaMek ${mySeat ? mySeat.playerName : "Spectator"}`;
-  seatPanel.update(state);
+  if (!replay) seatPanel.update(state);
   brand.textContent = mySeat ? `MegaMek · ${mySeat.playerName}` : "MegaMek Spectator";
 
   const boards = boardsFor(state);
@@ -199,20 +214,6 @@ function render(state: StateFrame): void {
   board.setHighlight(selected?.pos ?? null);
   framesShown++;
   updateQueue();
-
-// ?debug: a handle for scripted UI checks (hex -> page coordinates, current state and orders).
-if (params.has("debug")) {
-  (window as unknown as Record<string, unknown>).mmDebug = {
-    hexToPage(x: number, y: number) {
-      const c = hexCenter(x, y);
-      const p = board.toScreen(c);
-      const r = canvas.getBoundingClientRect();
-      return { x: r.left + p.x, y: r.top + p.y };
-    },
-    state: () => latest,
-    orders: () => play.mode,
-  };
-}
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -269,7 +270,51 @@ const players = new KnownPlayers();
 
 let framesShown = 0;
 let framesReceived = 0;
-const playback = new Playback<StateFrame>(stepFromQuery(location.search), { show: render, changed: updateQueue });
+// ---------------------------------------------------------------------------------------------------------------
+// Replay: every received state of the current game is kept; the scrubber shows any of them while live frames keep
+// arriving (and keep being shown once the viewer returns to live).
+// ---------------------------------------------------------------------------------------------------------------
+
+const replayBuffer = new ReplayBuffer();
+/** Index in `history` being looked at, or null when following the live game. */
+let replayIndex: number | null = null;
+let liveFrame: StateFrame | null = null;
+
+function showLive(frame: StateFrame): void {
+  liveFrame = frame;
+  if (replayIndex === null) render(frame);
+  updateScrubber();
+}
+
+function replayAt(index: number): void {
+  if (replayBuffer.length === 0) return;
+  replayIndex = Math.max(0, Math.min(replayBuffer.length - 1, index));
+  render(replayBuffer.at(replayIndex)!, true);
+  updateScrubber();
+}
+
+function backToLive(): void {
+  replayIndex = null;
+  if (liveFrame) render(liveFrame);
+  updateScrubber();
+}
+
+function updateScrubber(): void {
+  scrubber.max = String(Math.max(0, replayBuffer.length - 1));
+  scrubber.disabled = replayBuffer.length < 2;
+  const at = replayIndex ?? (liveFrame ? replayBuffer.indexOfSeq(liveFrame.seq) : replayBuffer.length - 1);
+  scrubber.value = String(at);
+  scrubber.classList.toggle("replaying", replayIndex !== null);
+}
+
+scrubber.addEventListener("input", () => {
+  const i = Number(scrubber.value);
+  const liveIndex = liveFrame ? replayBuffer.indexOfSeq(liveFrame.seq) : replayBuffer.length - 1;
+  if (i >= liveIndex && replayIndex !== null) backToLive();
+  else replayAt(i);
+});
+
+const playback = new Playback<StateFrame>(stepFromQuery(location.search), { show: showLive, changed: updateQueue });
 playback.catchUp = params.get("catchup") !== "0";
 
 function tweenFor(step: number): number {
@@ -306,7 +351,10 @@ speed.value = String(playback.step);
 speed.addEventListener("change", () => setStep(Number(speed.value)));
 pauseBtn.addEventListener("click", () => playback.setPaused(!playback.paused));
 stepBtn.addEventListener("click", () => playback.next());
-liveBtn.addEventListener("click", () => playback.flush());
+liveBtn.addEventListener("click", () => {
+  if (replayIndex !== null) backToLive();
+  playback.flush();
+});
 
 zoomIn.addEventListener("click", () => board.zoomBy(1.25));
 zoomOut.addEventListener("click", () => board.zoomBy(0.8));
@@ -330,8 +378,17 @@ window.addEventListener("keydown", (e) => {
   else if (e.key === " ") {
     e.preventDefault();
     playback.setPaused(!playback.paused);
-  } else if (e.key === "ArrowRight") playback.next();
-  else if (e.key === "l" || e.key === "L") playback.flush();
+  } else if (e.key === "ArrowRight") {
+    if (replayIndex !== null) {
+      if (replayIndex + 1 >= replayBuffer.indexOfSeq(liveFrame?.seq ?? Infinity)) backToLive();
+      else replayAt(replayIndex + 1);
+    } else playback.next();
+  } else if (e.key === "ArrowLeft") {
+    replayAt((replayIndex ?? (liveFrame ? replayBuffer.indexOfSeq(liveFrame.seq) : replayBuffer.length)) - 1);
+  } else if (e.key === "l" || e.key === "L") {
+    if (replayIndex !== null) backToLive();
+    playback.flush();
+  }
   else if (e.key === "f" || e.key === "F") toggleFire();
 });
 
@@ -354,6 +411,7 @@ function setConnection(status: ConnectionStatus, label: string, title = ""): voi
 // ---------------------------------------------------------------------------------------------------------------
 
 let serverInfo = "";
+let dropConnection: () => void = () => {};
 const seatPanel = new SeatPanel((r) => void sendRequest(r), onSeatChanged);
 header.querySelector(".seat-slot")!.replaceWith(seatPanel.el);
 
@@ -363,6 +421,9 @@ function onSeatChanged(seat: Seat | null): void {
   play.setSeat(seat?.playerId ?? null);
   boardFrames.clear();
   playback.clear();
+  replayBuffer.clear();
+  replayIndex = null;
+  liveFrame = null;
   latest = null;
   brand.textContent = seat ? `MegaMek · ${seat.playerName}` : "MegaMek Spectator";
 }
@@ -412,7 +473,9 @@ if (params.has("demo")) {
       },
       state(f) {
         framesReceived++;
+        replayBuffer.push(f);
         playback.push(f);
+        updateScrubber();
       },
       error(f) {
         console.warn(`gateway error ${f.code}: ${f.message}`);
@@ -430,6 +493,10 @@ if (params.has("demo")) {
     import.meta.env.DEV,
   );
   sendRequest = (r) => connection.send(r);
+  dropConnection = () => {
+    connection.stop();
+    connection.start();
+  };
   resyncBtn.addEventListener("click", () => connection.resync());
   connection.start();
 }
@@ -446,5 +513,10 @@ if (params.has("debug")) {
     },
     state: () => latest,
     orders: () => play.mode,
+    /** Simulates a dropped connection: the socket closes and the client reconnects (and resumes its seat). */
+    dropConnection: () => dropConnection(),
+    replayAt,
+    backToLive,
+    historyLength: () => replayBuffer.length,
   };
 }

@@ -117,6 +117,9 @@ public final class GatewayServer implements AutoCloseable {
                     staticFiles.hostedPath = "/";
                     staticFiles.directory = CLIENT_DIR;
                     staticFiles.location = Location.CLASSPATH;
+                    // Vite puts a content hash in every asset name, so a cached copy is never stale. (index.html is
+                    // served by the "/" route below with no-cache.)
+                    staticFiles.headers = Map.of("Cache-Control", "public, max-age=31536000, immutable");
                 });
             }
             config.jetty.modifyWebSocketServletFactory(factory -> factory.setIdleTimeout(Duration.ofMinutes(30)));
@@ -126,7 +129,8 @@ public final class GatewayServer implements AutoCloseable {
         app.get("/", ctx -> {
             if (clientIndex != null) {
                 ctx.header("Cache-Control", "no-cache");
-                ctx.html(clientIndex);
+                ctx.contentType("text/html; charset=utf-8");
+                ctx.result(clientIndex);
             } else {
                 ctx.redirect(TEST_PAGE);
             }

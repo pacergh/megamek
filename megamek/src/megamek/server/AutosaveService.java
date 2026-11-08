@@ -38,6 +38,7 @@ import java.nio.file.Paths;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -72,6 +73,23 @@ public record AutosaveService(AbstractGameManager gameManager) {
         }
     }
 
+    /**
+     * The autosave name for this round and time stamp, made unique among {@code existingNames} (case-insensitively) by
+     * a counter suffix. Without the suffix, a second autosave of the same round within the same second (two games on
+     * one server, back-to-back test games) looped forever on the taken name - holding the server lock.
+     */
+    static String uniqueFileName(int round, String timeStamp, Collection<String> existingNames) {
+        String candidate = String.format(FILENAME_FORMAT, round, timeStamp);
+        for (int counter = 2; containsIgnoreCase(existingNames, candidate); counter++) {
+            candidate = String.format(FILENAME_FORMAT, round, timeStamp + "-" + counter);
+        }
+        return candidate;
+    }
+
+    private static boolean containsIgnoreCase(Collection<String> names, String name) {
+        return names.stream().anyMatch(existing -> existing.equalsIgnoreCase(name));
+    }
+
     private @Nullable String getAutosaveFilename() {
         // Get all autosave files in ascending order of date creation
         final String savesDirectoryPath = MMConstants.SAVEGAME_DIR;
@@ -98,25 +116,10 @@ public record AutosaveService(AbstractGameManager gameManager) {
             }
 
             // Find a unique name for this autosave
-            String fileName = null;
-
-            boolean repeatedName = true;
             String localDateTime = LocalDateTime.now().format(DateTimeFormatter.ofPattern(
                   PreferenceManager.getClientPreferences().getStampFormat()));
-            while (repeatedName) {
-                fileName = String.format(
-                      FILENAME_FORMAT,
-                      gameManager.getGame().getCurrentRound(),
-                      localDateTime);
-
-                repeatedName = false;
-                for (final File file : autosaveFiles) {
-                    if (file.getName().compareToIgnoreCase(fileName) == 0) {
-                        repeatedName = true;
-                        break;
-                    }
-                }
-            }
+            String fileName = uniqueFileName(gameManager.getGame().getCurrentRound(), localDateTime,
+                  autosaveFiles.stream().map(File::getName).toList());
             // Don't prepend the save dir as we're going to let saveGame handle that.
             return Paths.get(fileName).toString();
         }

@@ -303,3 +303,49 @@ Fixes:
   frame (`winners: []`, team 3 only). The client now names the winning team from players seen earlier in the same
   game (`victory.ts`, tested).
 - Players panel / header: the acting player is only marked during turn phases (the engine leaves the last turn set).
+
+## C6 — robustness, engine fixes & polish
+
+Plan: the engine-side locking race (`Server.disconnected`), reconnect/resume into a running game, a replay buffer and
+scrubber, performance, and unit icons only after a `LICENSE.assets` review.
+
+**Engine fixes (`megamek/src/megamek/server/`)** — engine tests: `megamek.server.*` + `ScenarioGameRunnerTest`,
+127 classes, 1,055 tests, 0 failures.
+- `Server.disconnected(Player)` now runs under `serverLock` (then `GAME_LOCK`, the packet pump's order). It ran on the
+  disconnecting connection's thread and could end a phase while the pump handled a packet — the round-1 stray phase
+  seen after `--loop` restarts.
+- The "handled immediately" packets (`CLIENT_NAME`, `CLIENT_VERSIONS`, `CHAT`, `CLOSE_CONNECTION`) ran on connection
+  threads **without any lock**, concurrently with the pump: a player (re)joining mid-phase (a browser seat, a Java
+  client) or a chat command (`/victory`) raced the game. They now take `serverLock` too.
+- **Lost wake-up in the packet pump:** it checked `packetQueue.isEmpty()` outside the monitor and then waited; a packet
+  queued in between (its `notifyAll` hitting nobody) stayed unprocessed until some other packet arrived. When every
+  player is waiting on the server, nothing else arrives and the game stalls — exactly the intermittent
+  `PlayerSeatViewTest` stall ("all players done, phase not advancing"). The wait now re-checks the queue under the
+  monitor. Not reproduced in the full suite since (5 runs).
+- `AutosaveService`: a second autosave of the same round within the same second looped forever on the taken name,
+  holding the server lock. Names get a `-2`, `-3`… suffix instead (`AutosaveServiceTest`).
+
+**Reconnect / resume:** the client reconnects with backoff and resumes its seat with the stored token (seat kept 120 s
+by default); a token from a restarted gateway (`bad-token`) falls back to `?seat=`; pending requests are cancelled on
+disconnect. Verified live with `mmDebug.dropConnection()` against a Java seat: the seat resumed straight into "Your
+turn — movement". Java clients reconnect through MegaMek's own ghost-seat mechanism.
+
+**Replay buffer + scrubber:** every received state of the current game is kept (`ReplayBuffer`, 600 frames, reset on
+a new game id). A range control in the header (and ← / →, L for live) shows any past frame with a "Replay · R0 · end
+report" banner; live frames keep arriving and the Orders panel keeps following the live game (replayed frames never
+reach the play controller). Verified live after a round against the Java seat.
+
+**Performance (measured, nothing needed):** client render 0.26 ms average / 0.4 ms p95 / 1.1 ms max per frame over
+the replay buffer; 7.5 KB per state frame raw (board frames separate since C1); ~3 MB JS heap; the board bitmap is
+rendered once per map. Gateway: hashed assets now `Cache-Control: public, max-age=31536000, immutable`, `/` served as
+`text/html;charset=utf-8` (both from the spectator report's small fixes; `GatewayServerTest` checks them).
+
+**Unit icons: not bundled.** `LICENSE.assets` (and mm-data's LICENSE) is CC-BY-NC-SA-4.0, while the top-level
+`LICENSE` prose says CC-BY-NC-4.0 in one place; the non-commercial clause depends on how the platform will be
+operated (the Solaris VII plans mention hosting); and mm-data's image folders carry no per-file credits. That is not
+"clearly cleared" for shipping art in a web client, so the glyph tokens stay. Open question for you: confirm the
+platform is non-commercial and how attribution should appear, or get the MegaMek team's go-ahead; then serving icons
+from the operator's own mm-data at runtime (not bundled) is a small change.
+
+**Cross-play stalemate:** two crippled 'Meks can stalemate (seen once: 75 rounds); `CrossPlayTest` ends such a game
+after 20 rounds with the engine's own `/victory` command, as the looping bot server does, and says so in its summary.

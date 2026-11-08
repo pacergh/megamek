@@ -203,3 +203,8 @@ ul.attacks li.hit .res { color: #ff9a76; }
 .orders-body ul.done-list li { display: flex; align-items: center; gap: 6px; padding: 1px 0; }
 .orders-body ul.done-list .tag { margin-left: auto; color: var(--muted); }
 .orders-body ul.done-list .tag.ok { color: #6cc070; }
+
+/* C6: replay scrubber */
+.scrubber { width: 120px; accent-color: #8fb4ff; vertical-align: middle; }
+.scrubber.replaying { accent-color: #ffd75e; }
+.banner.replay { top: auto; bottom: 46px; border-color: #ffd75e; color: #ffd75e; }

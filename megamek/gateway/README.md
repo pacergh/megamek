@@ -62,7 +62,8 @@ Browser players: run a scenario without `--bots` (e.g. `gateway/scenarios/Gatewa
 seat in the client's "Play as" menu, or open `/?seat=Red%20Team`. Each seat is an engine client connected to the
 server, so a seated browser sees exactly what the server shows that player. The Orders panel drives the game: click a
 highlighted hex to plan a move (click again or R / Shift+R to turn, Enter to move), click an enemy to see to-hit
-numbers and fire, Done in report phases. Esc drops a plan.
+numbers and fire, Done in report phases. Esc drops a plan. The header's replay slider (or ← / →, L for live) scrubs
+back through the current game. A reload or a dropped connection resumes the seat.
 
 ## Spectator client (`client/`)
 

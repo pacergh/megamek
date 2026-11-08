@@ -138,7 +138,7 @@ public class Server implements Runnable {
     }
 
     private class PacketPump implements Runnable {
-        boolean shouldStop;
+        volatile boolean shouldStop;
 
         PacketPump() {
             shouldStop = false;
@@ -160,7 +160,12 @@ public class Server implements Runnable {
 
                 try {
                     synchronized (packetQueue) {
-                        packetQueue.wait();
+                        // Re-check under the monitor: a packet queued between the loop above and here has already
+                        // sent its notifyAll, and waiting now would leave it unprocessed until the next packet
+                        // arrives (a game whose players are all waiting on the server would stall).
+                        while (packetQueue.isEmpty() && !shouldStop) {
+                            packetQueue.wait();
+                        }
                     }
                 } catch (InterruptedException ignored) {
                     // If we are interrupted, just keep going, generally this happens after we are signalled to stop.
@@ -253,10 +258,14 @@ public class Server implements Runnable {
                 }
             }
 
-            // if there's a player for this connection, remove it too
-            Player player = getPlayer(conn.getId());
-            if (player != null) {
-                Server.this.disconnected(player);
+            // if there's a player for this connection, remove it too. This runs on the connection's own thread, so
+            // it takes the server lock like the packet pump: a disconnect can end a phase (the game no longer waits
+            // on that player), which must not interleave with a packet being handled.
+            synchronized (serverLock) {
+                Player player = getPlayer(conn.getId());
+                if (player != null) {
+                    Server.this.disconnected(player);
+                }
             }
         }
 
@@ -272,8 +281,11 @@ public class Server implements Runnable {
                 case CLIENT_NAME:
                 case CLIENT_VERSIONS:
                 case CHAT:
-                    // Some packets should be handled immediately
-                    handle(rp.getConnectionId(), rp.getPacket());
+                    // Some packets should be handled immediately - on this connection's thread, so under the server
+                    // lock like the packet pump: a player (re)joining or a chat command changes the game too.
+                    synchronized (serverLock) {
+                        handle(rp.getConnectionId(), rp.getPacket());
+                    }
                     break;
                 case PAUSE:
                     if (!isPaused) {
@@ -899,12 +911,15 @@ public class Server implements Runnable {
      * appropriate housekeeping.
      */
     void disconnected(Player player) {
-        // Only do this if nobody is trying to save a game currently
-        GAME_LOCK.lock();
-        try {
-            gameManager.disconnect(player);
-        } finally {
-            GAME_LOCK.unlock();
+        // Under the server lock (whatever thread notices the disconnect), then only if nobody is saving the game.
+        // Lock order as in the packet pump: serverLock, then GAME_LOCK.
+        synchronized (serverLock) {
+            GAME_LOCK.lock();
+            try {
+                gameManager.disconnect(player);
+            } finally {
+                GAME_LOCK.unlock();
+            }
         }
     }
 

@@ -70,6 +70,9 @@ import org.junit.jupiter.api.Timeout;
  */
 class CrossPlayTest {
 
+    /** Rounds after which a stalemate is ended with /victory. */
+    static final int STALEMATE_ROUNDS = 20;
+
     private LiveGameHarness harness;
     private BotClient javaClient;
 
@@ -114,12 +117,19 @@ class CrossPlayTest {
         JsonNode victory = null;
         long deadline = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(8);
         int lastRound = -1;
+        boolean victoryRequested = false;
         java.util.Map<String, Integer> phasesSeen = new java.util.TreeMap<>();
         while ((victory == null) && (System.currentTimeMillis() < deadline)) {
             red.pump(100);
             red.acknowledgeIfNeeded();
             if (red.state != null) {
                 lastRound = red.state.get("round").asInt();
+                // Two crippled 'Meks can stalemate (seen: 75 rounds). As the looping bot server does, end such a
+                // game with the engine's own /victory command, sent by the Java client like any player could.
+                if ((lastRound >= STALEMATE_ROUNDS) && !victoryRequested) {
+                    javaClient.sendChat("/victory");
+                    victoryRequested = true;
+                }
                 JsonNode marauder = unit(red.state, BLUE_UNIT);
                 if ((marauder != null) && !marauder.get("pos").isNull()) {
                     browserSeenJavaPositions.add(marauder.get("pos").toString() + marauder.get("facing"));
@@ -153,7 +163,9 @@ class CrossPlayTest {
         summary.append("rounds: ").append(lastRound).append('\n')
               .append("browser orders sent: ").append(browserOrders).append('\n')
               .append("Java client positions seen by the browser: ").append(browserSeenJavaPositions.size()).append('\n')
-              .append("victory: ").append(victory.get("victory")).append('\n')
+              .append("victory: ").append(victory.get("victory"))
+              .append(victoryRequested ? " (stalemate: /victory after " + STALEMATE_ROUNDS + " rounds)" : " (by combat)")
+              .append('\n')
               .append("units at the end: ").append(victory.get("units").toString().replaceAll("\\{\"id\"", "\n  {\"id\""))
               .append('\n');
         java.nio.file.Files.writeString(java.nio.file.Path.of("build", "crossplay-summary.txt"), summary.toString());
