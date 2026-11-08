@@ -198,6 +198,7 @@ describe("Frames.java", () => {
   it("hello fields", () => expect(putsOf("hello")).toEqual(Object.keys(FRAMES.hello)));
   it("joined fields", () => expect(putsOf("joined")).toEqual(Object.keys(FRAMES.joined)));
   it("left fields", () => expect(putsOf("left")).toEqual(Object.keys(FRAMES.left)));
+  it("conceded fields", () => expect(putsOf("conceded")).toEqual(Object.keys(FRAMES.conceded)));
   it("error fields", () => expect(putsOf("error")).toEqual(Object.keys(FRAMES.error)));
   it("pong frame", () => {
     expect(framesJava).toContain('return "{\\"type\\":\\"pong\\"}";');

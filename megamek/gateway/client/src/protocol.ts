@@ -7,7 +7,7 @@
 // Coordinates are MegaMek-native and 0-based (the Java client shows x=3,y=11 as hex "0412").
 
 /** Protocol identifier the gateway sends in its hello frame (Frames.PROTOCOL). */
-export const PROTOCOL = "mm-spectator/0.6";
+export const PROTOCOL = "mm-spectator/0.7";
 
 /** The `state` schema version this client was written against (ViewModelBuilder.SCHEMA_VERSION). */
 export const SCHEMA_VERSION = 2;
@@ -220,9 +220,16 @@ export interface LeftFrame {
   playerId: number;
 }
 
+/** 0.7: this connection's player conceded; the opponent's victory is forced and the game ends at its victory phase. */
+export interface ConcededFrame {
+  type: "conceded";
+  playerId: number;
+}
+
 /**
  * Known codes: read-only, bad-json, no-state, snapshot-failed, serialization; seats: no-seats, bad-key, no-such-seat,
- * seat-taken, join-failed, already-seated, bad-request, bad-token, not-seated, unknown-request.
+ * seat-taken, join-failed, already-seated, bad-request, bad-token, not-seated, unknown-request; concede (0.7): no-game,
+ * game-over, no-opponent, concede-failed.
  */
 export interface ErrorFrame {
   type: "error";
@@ -240,6 +247,7 @@ export type ServerFrame =
   | StateFrame
   | JoinedFrame
   | LeftFrame
+  | ConcededFrame
   | ErrorFrame
   | PongFrame
   | AckFrame
@@ -465,6 +473,8 @@ export type ClientRequest =
   | { type: "join"; playerId?: number; player?: string; key?: string }
   | { type: "resume"; token: string }
   | { type: "leave" }
+  /** 0.7: give up the game; the seat then plays out its turns without orders until the victory phase. */
+  | { type: "concede" }
   | CommandRequest;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -604,6 +614,7 @@ export const FRAMES = {
   } satisfies Descriptor<HelloFrame>,
   joined: { type: "string", playerId: "number", playerName: "string", token: "string" } satisfies Descriptor<JoinedFrame>,
   left: { type: "string", playerId: "number" } satisfies Descriptor<LeftFrame>,
+  conceded: { type: "string", playerId: "number" } satisfies Descriptor<ConcededFrame>,
   error: { type: "string", code: "string", message: "string" } satisfies Descriptor<ErrorFrame>,
   pong: { type: "string" } satisfies Descriptor<PongFrame>,
 } as const;

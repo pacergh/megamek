@@ -45,12 +45,12 @@ import megamek.SuiteConstants;
  * Builds the JSON frames of the spectator protocol. Every frame is a JSON object with a {@code type} field:
  * {@code hello} (sent once on connect), {@code board} (all maps, on connect and when a map changes), {@code state} (a
  * full snapshot without hexes, see {@link ViewModelBuilder}), {@code joined} / {@code left} (seat changes),
- * {@code error} and {@code pong}.
+ * {@code conceded} (the seat's player gave up the game), {@code error} and {@code pong}.
  */
 public final class Frames {
 
     /** Protocol identifier sent in the hello frame; bump when the frame shapes change incompatibly. */
-    public static final String PROTOCOL = "mm-spectator/0.6";
+    public static final String PROTOCOL = "mm-spectator/0.7";
 
     static final ObjectMapper MAPPER = new ObjectMapper().disable(SerializationFeature.FAIL_ON_EMPTY_BEANS);
 
@@ -93,6 +93,17 @@ public final class Frames {
     public static String left(int playerId) {
         Map<String, Object> frame = new LinkedHashMap<>();
         frame.put("type", "left");
+        frame.put("playerId", playerId);
+        return toJson(frame);
+    }
+
+    /**
+     * The connection's player conceded (0.7): their opponent's victory is forced, and the game ends as soon as the
+     * engine reaches its victory phase. The connection keeps its seat until it leaves.
+     */
+    public static String conceded(int playerId) {
+        Map<String, Object> frame = new LinkedHashMap<>();
+        frame.put("type", "conceded");
         frame.put("playerId", playerId);
         return toJson(frame);
     }

@@ -271,6 +271,7 @@ public final class GatewayServer implements AutoCloseable {
             case "join" -> join(ctx, session, node);
             case "resume" -> resume(ctx, session, node.path("token").asText(""));
             case "leave" -> leave(ctx, session);
+            case "concede" -> concede(ctx, session);
             default -> {
                 Seat seat = session.seat;
                 if ((seat != null) && CommandHandler.TYPES.contains(type)) {
@@ -363,6 +364,27 @@ public final class GatewayServer implements AutoCloseable {
             session.feed = spectatorFeed;
             spectatorFeed.subscribe(ctx);
         }
+    }
+
+    /** The seated player gives up the game: see {@link SeatManager#concede}. */
+    private void concede(WsContext ctx, Session session) {
+        Seat seat = session.seat;
+        SeatManager manager = seats;
+        if ((seat == null) || (manager == null)) {
+            send(ctx, Frames.error("not-seated", "Only a seated player can concede"));
+            return;
+        }
+        seatWorker.execute(() -> {
+            try {
+                manager.concede(seat);
+                send(ctx, Frames.conceded(seat.playerId()));
+            } catch (Seat.SeatException e) {
+                send(ctx, Frames.error(e.code(), e.getMessage()));
+            } catch (RuntimeException e) {
+                LOGGER.error(e, "Concede failed for {}", seat.playerName());
+                send(ctx, Frames.error("concede-failed", String.valueOf(e.getMessage())));
+            }
+        });
     }
 
     /** The omniscient feed that {@link GameBridge} fills from the server's game. */

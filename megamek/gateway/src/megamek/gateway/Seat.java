@@ -38,13 +38,22 @@ import java.security.SecureRandom;
 import java.util.HexFormat;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 import javax.swing.SwingUtilities;
 
 import io.javalin.websocket.WsContext;
 import megamek.common.Player;
+import megamek.common.enums.GamePhase;
+import megamek.common.event.GameListener;
+import megamek.common.event.GameListenerAdapter;
+import megamek.common.event.GamePhaseChangeEvent;
+import megamek.common.event.GameTurnChangeEvent;
 import megamek.common.game.Game;
+import megamek.common.game.GameTurn;
+import megamek.common.units.Entity;
 import megamek.logging.MMLogger;
 
 /**
@@ -67,6 +76,20 @@ final class Seat implements AutoCloseable {
     private final Set<WsContext> owners = ConcurrentHashMap.newKeySet();
     private final CommandHandler commands;
     private volatile long orphanedSince = System.currentTimeMillis();
+    private volatile boolean conceded;
+    private volatile boolean closed;
+    /** Listens to the seat's game while a conceded seat plays out the game; null otherwise. Client thread only. */
+    private GameListener playOut;
+    /**
+     * Sends the play-out's packets. Never the client thread: the client's send methods synchronize on the client,
+     * which {@code die()} holds while it notifies listeners, so a send there could wedge the thread every seat's
+     * packets are applied on.
+     */
+    private final ExecutorService playOutSender = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "Gateway seat play-out");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     private Seat(int playerId, String playerName, SeatClient client, Feed feed, GameBridge bridge) {
         this.playerId = playerId;
@@ -188,6 +211,76 @@ final class Seat implements AutoCloseable {
         return commands;
     }
 
+    /**
+     * After its player conceded: from now on the seat ends its own turns without orders and confirms every phase that
+     * waits for "done", like an idle bot, so the engine's forced victory reaches the victory phase even when the
+     * browser has gone back to the campaign manager. (A deployment turn can't be passed; Solaris bouts walk on in the
+     * movement phase instead.)
+     */
+    void playOutConceded() {
+        if (conceded) {
+            return;
+        }
+        conceded = true;
+        onClientThread(() -> {
+            playOut = new GameListenerAdapter() {
+                @Override
+                public void gamePhaseChange(GamePhaseChangeEvent event) {
+                    SwingUtilities.invokeLater(Seat.this::playOutTurn);
+                }
+
+                @Override
+                public void gameTurnChange(GameTurnChangeEvent event) {
+                    SwingUtilities.invokeLater(Seat.this::playOutTurn);
+                }
+            };
+            client.getGame().addGameListener(playOut);
+        });
+        SwingUtilities.invokeLater(this::playOutTurn);
+    }
+
+    boolean conceded() {
+        return conceded;
+    }
+
+    /**
+     * On the client thread: decides what the conceded player does now ("done" in a phase without turns, a pass on
+     * this player's turn) and has {@link #playOutSender} send it. Stops for good once the game is over (victory, or
+     * a reset to the lobby) or the seat is closed.
+     */
+    private void playOutTurn() {
+        if (closed || (playOut == null)) {
+            return;
+        }
+        Game game = client.getGame();
+        GamePhase phase = game.getPhase();
+        if (phase.isVictory() || phase.isLounge()) {
+            game.removeGameListener(playOut);
+            playOut = null;
+            return;
+        }
+        if (!phase.usesTurns()) {
+            sendPlayOut(() -> client.sendDone(true));
+            return;
+        }
+        GameTurn turn = game.getTurn();
+        if ((turn != null) && turn.isValid(playerId, game)) {
+            Entity entity = game.getFirstEntity(turn);
+            Runnable pass = (entity == null) ? null : CommandHandler.passAction(client, game, entity);
+            if (pass != null) {
+                sendPlayOut(pass);
+            }
+        }
+    }
+
+    private void sendPlayOut(Runnable send) {
+        playOutSender.execute(() -> {
+            if (!closed) {
+                send.run();
+            }
+        });
+    }
+
     void addOwner(WsContext ctx) {
         owners.add(ctx);
         feed.subscribe(ctx);
@@ -211,6 +304,8 @@ final class Seat implements AutoCloseable {
 
     @Override
     public void close() {
+        closed = true;
+        playOutSender.shutdownNow();
         bridge.close();
         try {
             client.die();

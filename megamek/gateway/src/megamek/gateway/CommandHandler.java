@@ -44,6 +44,7 @@ import javax.swing.SwingUtilities;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.Nullable;
 import megamek.common.ManeuverType;
 import megamek.common.ToHitData;
 import megamek.common.actions.EntityAction;
@@ -315,18 +316,34 @@ final class CommandHandler {
 
     private void pass(Pass request) throws BadRequest {
         Entity entity = unit(request.unitId());
-        GamePhase phase = game().getPhase();
-        if (phase.isMovement()) {
-            client.moveEntity(entity.getId(), new MovePath(game(), entity));
-        } else if (phase.isFiring() || phase.isPhysical() || phase.isTargeting() || phase.isOffboard()
-              || phase.isPreEndDeclarations() || phase.isInfantryVsInfantryCombat()) {
-            client.sendAttackData(entity.getId(), new Vector<>());
-        } else if (phase.isPremovement() || phase.isPreFiring()) {
-            client.sendPrePhaseData(entity.getId());
-        } else {
-            throw new BadRequest("bad-request", "Nothing to pass in the " + phase + " phase");
+        Runnable send = passAction(client, game(), entity);
+        if (send == null) {
+            throw new BadRequest("bad-request", "Nothing to pass in the " + game().getPhase() + " phase");
         }
+        send.run();
         sent(request.requestId(), "pass");
+    }
+
+    /**
+     * What ends {@code entity}'s turn without orders, as the Java client's Done button does with nothing selected:
+     * built from the game here (call on the client thread), and safe to run on any thread (the client's send methods
+     * synchronize). Null when the phase has no turn to pass.
+     */
+    static @Nullable Runnable passAction(SeatClient client, Game game, Entity entity) {
+        GamePhase phase = game.getPhase();
+        int id = entity.getId();
+        if (phase.isMovement()) {
+            MovePath stay = new MovePath(game, entity);
+            return () -> client.moveEntity(id, stay);
+        }
+        if (phase.isFiring() || phase.isPhysical() || phase.isTargeting() || phase.isOffboard()
+              || phase.isPreEndDeclarations() || phase.isInfantryVsInfantryCombat()) {
+            return () -> client.sendAttackData(id, new Vector<>());
+        }
+        if (phase.isPremovement() || phase.isPreFiring()) {
+            return () -> client.sendPrePhaseData(id);
+        }
+        return null;
     }
 
     private static PunchAttackAction punch(Entity entity, Entity target, int arm) {

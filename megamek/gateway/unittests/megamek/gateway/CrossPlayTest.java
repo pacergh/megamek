@@ -145,7 +145,8 @@ class CrossPlayTest {
             } else if (red.myTurn("physical")) {
                 browserOrders += physical(red);
             } else if ((red.state != null) && LiveGameHarness.isTurnPhaseName(red.state.path("phase").asText())
-                  && (red.state.path("activePlayerId").asInt(-1) == red.playerId)) {
+                  && (red.state.path("activePlayerId").asInt(-1) == red.playerId)
+                  && LiveGameHarness.hasUnit(red.state, RED_UNIT)) {
                 JsonNode ack = red.request("{\"type\":\"pass\",\"unitId\":" + RED_UNIT + "}");
                 assertTrue(ack.get("sent").asBoolean(), ack.toString());
                 browserOrders++;

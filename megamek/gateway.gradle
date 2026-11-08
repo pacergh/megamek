@@ -96,6 +96,10 @@ tasks.register('gatewayTest', Test) {
     // Tests read unit files from testresources/ and data/ relative to the project directory, like the engine tests.
     workingDir = projectDir
     jvmArgs gatewayJvmArgs
+    // One JVM per test class: the engine sends its packets through the static Server.getServerInstance(), so a live
+    // test's finishing game could reach the next test's server in a shared JVM and drop one of its connections
+    // ("Server does not recognize player at connection N"), stalling that game. Production runs one server per JVM.
+    forkEvery = 1
     // -PgatewayDumpAttacks=file writes the live test's last structured attacks there (for eyeballing the parser).
     if (project.hasProperty('gatewayDumpAttacks')) {
         systemProperty 'gateway.dumpAttacks', project.property('gatewayDumpAttacks')

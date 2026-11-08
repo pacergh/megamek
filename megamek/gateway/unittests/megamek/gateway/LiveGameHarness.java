@@ -234,9 +234,13 @@ final class LiveGameHarness implements AutoCloseable {
             return "r" + (++requests);
         }
 
+        /**
+         * The seat's turn in {@code phase}, once the seat also sees its unit: a freshly opened seat can be shown the
+         * turn a moment before its client has received the game's units, and a browser only orders units it sees.
+         */
         boolean myTurn(String phase) {
             return (state != null) && phase.equals(state.path("phase").asText())
-                  && (state.path("activePlayerId").asInt(-1) == playerId);
+                  && (state.path("activePlayerId").asInt(-1) == playerId) && hasUnit(state, unitId);
         }
 
         /** Sends a request and waits for its reply (any other frames are kept as state updates). */

@@ -1,7 +1,7 @@
 // MegaMek web client - seat helper tests (protocol 0.3). GPLv3, part of MegaMek.
 import { describe, expect, it } from "vitest";
 import type { HelloFrame, PlayerView } from "../src/protocol";
-import { initialSeatRequest, loadSeat, openSeats, storeSeat } from "../src/seatPanel";
+import { concedeShown, initialSeatRequest, loadSeat, openSeats, storeSeat } from "../src/seatPanel";
 
 const player = (id: number, name: string, ghost: boolean, observer = false): PlayerView => ({
   id,
@@ -70,5 +70,15 @@ describe("seats", () => {
       },
     };
     expect(loadSeat(throwing)).toBeNull();
+  });
+});
+
+describe("concede (0.7)", () => {
+  it("is offered while a game is played, not in the lobby or once it is won", () => {
+    expect(concedeShown("movement")).toBe(true);
+    expect(concedeShown("initiative_report")).toBe(true);
+    expect(concedeShown("lounge")).toBe(false);
+    expect(concedeShown("victory")).toBe(false);
+    expect(concedeShown(null)).toBe(false);
   });
 });

@@ -52,6 +52,17 @@ export function initialSeatRequest(hello: HelloFrame, stored: Seat | null, seatP
   return null;
 }
 
+const CONCEDE_QUESTION =
+  "Concede this bout? Your opponent wins, and the result goes to the campaign. You can't take it back.";
+
+/** Errors a refused concede can come back with (the button is offered again). */
+const CONCEDE_ERRORS = new Set(["no-game", "game-over", "no-opponent", "concede-failed"]);
+
+/** Concede is offered while a game is being played: not before it starts (lobby) nor once it is won. */
+export function concedeShown(phase: string | null): boolean {
+  return phase !== null && phase !== "lounge" && phase !== "victory";
+}
+
 function sessionStore(): Storage | null {
   try {
     return window.sessionStorage;
@@ -65,11 +76,19 @@ export class SeatPanel {
   private hello: HelloFrame | null = null;
   private seat: Seat | null = loadSeat(sessionStore());
   private players: PlayerView[] = [];
+  private phase: string | null = null;
   private pending = false;
   private readonly picker = h("select", { "aria-label": "Player seat to take" });
   private readonly keyInput = h("input", { type: "password", placeholder: "seat key", size: 8, "aria-label": "Seat key" });
   private readonly joinBtn = h("button", { class: "small", title: "Take this player's seat: you then see only what that player sees" }, "Play as");
   private readonly leaveBtn = h("button", { class: "small", title: "Give the seat back and spectate again" }, "Leave");
+  private readonly concedeBtn = h(
+    "button",
+    { class: "small danger", title: "Give up the game: your opponent wins, and the result is reported" },
+    "Concede",
+  );
+  /** The seated player conceded this game; cleared with the seat. */
+  private conceded = false;
 
   constructor(
     private readonly send: (request: ClientRequest) => void,
@@ -84,6 +103,11 @@ export class SeatPanel {
       this.render();
     });
     this.leaveBtn.addEventListener("click", () => this.send({ type: "leave" }));
+    this.concedeBtn.addEventListener("click", () => {
+      if (this.conceded || !confirm(CONCEDE_QUESTION)) return;
+      this.concedeBtn.disabled = true;
+      this.send({ type: "concede" });
+    });
     this.render();
   }
 
@@ -108,8 +132,14 @@ export class SeatPanel {
     this.changed(this.seat);
   }
 
+  onConceded(): void {
+    this.conceded = true;
+    this.render();
+  }
+
   onLeft(): void {
     this.seat = null;
+    this.conceded = false;
     this.pending = false;
     storeSeat(sessionStore(), null);
     this.render();
@@ -121,6 +151,10 @@ export class SeatPanel {
    * seat with ?seat=, that is tried next (returned as the request to send).
    */
   onError(code: string): ClientRequest | null {
+    if (CONCEDE_ERRORS.has(code)) {
+      this.concedeBtn.disabled = false;
+      return null;
+    }
     if (!this.pending) return null;
     this.pending = false;
     let next: ClientRequest | null = null;
@@ -140,6 +174,7 @@ export class SeatPanel {
 
   update(state: StateFrame): void {
     this.players = state.players;
+    this.phase = state.phase;
     this.render();
   }
 
@@ -156,6 +191,7 @@ export class SeatPanel {
         h("span", { class: "k" }, "Playing as"),
         h("span", { class: "swatch", style: `background:${playerColour(this.players, this.seat.playerId)}` }),
         h("b", {}, me?.name ?? this.seat.playerName),
+        this.conceded ? h("span", { class: "k", title: "You gave up this game" }, "conceded") : concedeShown(this.phase) ? this.concedeBtn : null,
         this.leaveBtn,
       );
       return;

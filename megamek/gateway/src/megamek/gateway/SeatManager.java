@@ -36,6 +36,7 @@ package megamek.gateway;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -52,6 +53,7 @@ import megamek.common.game.Game;
 import megamek.gateway.Seat.SeatException;
 import megamek.logging.MMLogger;
 import megamek.server.Server;
+import megamek.server.totalWarfare.TWGameManager;
 
 /**
  * Hands out browser seats. A browser may take any player slot that nobody is connected to (a ghost player), exactly
@@ -121,6 +123,60 @@ final class SeatManager implements AutoCloseable {
         }
         byToken.put(seat.token(), seat);
         return seat;
+    }
+
+    /**
+     * The seat's player concedes: the engine's own forced victory (what the gamemaster's {@code /end} command does)
+     * for the one opposing side, ending at once rather than waiting for everyone to agree; MegaMek's {@code /defeat}
+     * alone only answers an opponent's {@code /victory}, which a bot never sends. The seat then plays out the rest of
+     * the game without orders ({@link Seat#playOutConceded}) so the engine reaches its victory phase even if the
+     * browser has gone. Only a game with exactly one opposing side with units (a duel, or two teams) can be conceded.
+     */
+    void concede(Seat seat) throws SeatException {
+        String[] refused = new String[2];
+        server.runUnderServerLock(() -> {
+            if (!(server.getGame() instanceof Game game)) {
+                refused[0] = "no-game";
+                refused[1] = "There is no game to concede";
+                return;
+            }
+            Player me = game.getPlayer(seat.playerId());
+            if (me == null) {
+                refused[0] = "no-such-seat";
+                refused[1] = "Your player is no longer in this game";
+                return;
+            }
+            if (game.getPhase().isVictory()) {
+                refused[0] = "game-over";
+                refused[1] = "The game is already over";
+                return;
+            }
+            Map<String, Player> opposingSides = new LinkedHashMap<>();
+            for (Player player : game.getPlayersList()) {
+                boolean ally = (me.getTeam() != Player.TEAM_NONE) && (player.getTeam() == me.getTeam());
+                // A unit-less faction (a scenario's watcher slot) neither wins nor loses a bout.
+                boolean unitless = game.getPlayerEntities(player, false).isEmpty();
+                if ((player.getId() == me.getId()) || player.isObserver() || ally || unitless) {
+                    continue;
+                }
+                String side = (player.getTeam() == Player.TEAM_NONE) ? "player " + player.getId()
+                      : "team " + player.getTeam();
+                opposingSides.putIfAbsent(side, player);
+            }
+            if (opposingSides.size() != 1) {
+                refused[0] = "no-opponent";
+                refused[1] = "Conceding needs exactly one opposing side; this game has " + opposingSides.size();
+                return;
+            }
+            Player victor = opposingSides.values().iterator().next();
+            ((TWGameManager) server.getGameManager()).forceVictory(victor, true, true);
+            server.sendServerChat(me.getName() + " concedes; " + victor.getName() + " wins.");
+            LOGGER.info("{} conceded; forced victory for {}", me.getName(), victor.getName());
+        });
+        if (refused[0] != null) {
+            throw new SeatException(refused[0], refused[1]);
+        }
+        seat.playOutConceded();
     }
 
     @Nullable Seat byToken(String token) {

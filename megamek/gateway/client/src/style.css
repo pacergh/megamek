@@ -64,6 +64,9 @@ header.top .spacer { flex: 1; }
   font: inherit; padding: 2px 8px; cursor: pointer;
 }
 .playback button:hover, button.small:hover { border-color: var(--muted); }
+button.small.danger { border-color: var(--bad); color: var(--bad); }
+header.top .return-link { color: var(--accent); font-size: 12px; white-space: nowrap; }
+.banner .return-link { color: inherit; pointer-events: auto; margin-left: 10px; font-size: 13px; }
 .playback button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .playback .queue { min-width: 64px; font-variant-numeric: tabular-nums; }
 

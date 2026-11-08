@@ -27,6 +27,7 @@ import { UnitLayer } from "./unitLayer";
 import { UnitPanel } from "./unitPanel";
 import { KnownPlayers, victoryText } from "./victory";
 import { ReplayBuffer } from "./history";
+import { returnLabel, returnUrl } from "./returnLink";
 
 const params = new URLSearchParams(location.search);
 const STEPS = [0, 200, 400, 700, 1000, 1500, 2500];
@@ -66,6 +67,11 @@ const resyncBtn = h("button", { class: "small", title: "Ask the gateway to re-se
 const turnBadge = h("span", { class: "turn-badge", hidden: true }, "Your turn");
 
 const brand = h("span", { class: "brand" }, "MegaMek Spectator");
+// The page that opened this game (?return=…), e.g. the campaign manager's bout page.
+const back = returnUrl(location.search);
+const backText = back ? returnLabel(location.search, back) : "";
+const backLink = () =>
+  back ? h("a", { class: "return-link", href: back, title: "Leave the game page (your seat is kept for a while)" }, backText) : null;
 const header = h(
   "header",
   { class: "top" },
@@ -75,6 +81,7 @@ const header = h(
   active.el,
   turnBadge,
   h("span", { class: "spacer" }),
+  backLink(),
   h("span", { class: "seat-slot" }),
   h("span", { class: "playback" }, pauseBtn, stepBtn, speed, liveBtn, queueEl, scrubber),
   resyncBtn,
@@ -209,7 +216,8 @@ function render(state: StateFrame, replay = false): void {
   empty.hidden = hasBoard;
   if (!hasBoard) empty.textContent = state.phase === "lounge" ? "In the lobby — waiting for the next game…" : "No board in this game state.";
   banner.hidden = !(hasBoard && (state.phase === "lounge" || state.phase === "victory"));
-  banner.textContent = state.phase === "victory" ? victoryText(state, players.all) : "Lobby — waiting for the next game";
+  if (state.phase === "victory") replace(banner, victoryText(state, players.all), backLink());
+  else banner.textContent = "Lobby — waiting for the next game";
   banner.classList.toggle("victory", state.phase === "victory");
   boardTitle.textContent = shown
     ? `${shown.name} · ${shown.width}×${shown.height}${boards.length > 1 ? ` · board ${boards.indexOf(shown) + 1} of ${boards.length}` : ""}`
@@ -482,6 +490,14 @@ if (params.has("demo")) {
       left() {
         seatPanel.onLeft();
         showToast("Seat given back; spectating.");
+      },
+      conceded() {
+        seatPanel.onConceded();
+        showToast(
+          back
+            ? `You conceded; the game ends in a moment. Use “${backText}” when you're ready.`
+            : "You conceded; the game ends in a moment.",
+        );
       },
       boards(f) {
         storeBoards(f);

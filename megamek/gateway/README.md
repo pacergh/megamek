@@ -66,7 +66,11 @@ seat in the client's "Play as" menu, or open `/?seat=Red%20Team`. Each seat is a
 server, so a seated browser sees exactly what the server shows that player. The Orders panel drives the game: click a
 highlighted hex to plan a move (click again or R / Shift+R to turn, Enter to move), click an enemy to see to-hit
 numbers and fire, Done in report phases. Esc drops a plan. The header's replay slider (or ← / →, L for live) scrubs
-back through the current game. A reload or a dropped connection resumes the seat.
+back through the current game. A reload or a dropped connection resumes the seat. **Concede** (next to Leave) gives
+the game to the other side: the engine's own forced victory, as the gamemaster's `/end` does, and the seat then plays
+out its remaining turns without orders, so the game ends even if the player has closed the tab. A launcher can open
+the client as `/?return=<its page>&returnName=<its name>` to get a "← Back to …" link in the header and on the
+victory banner (http(s) URLs only); the Solaris VII campaign manager does.
 
 ## Solaris VII campaign bouts
 
@@ -140,12 +144,13 @@ Esc deselect.
 `client/test/contract.test.ts` parses `ViewModel.java`, `Frames.java` and the Java wire-contract test and fails
 `npm run build` if the TypeScript types (`client/src/protocol.ts`) drift from them.
 
-## Protocol (`mm-spectator/0.6`)
+## Protocol (`mm-spectator/0.7`)
 
 Server → client frames: `hello` (on connect), `board` (every map with its hexes; on connect and whenever a map
 changes), `state` (full snapshot without hexes; names its `boardRevision`), `joined` / `left` (seat changes),
-`error`, `pong`. On connect, `resync` and seat changes the latest `board` frame is sent before the latest `state`.
-Client → server: `ping`, `resync`, `join {playerId | player, key?}`, `resume {token}`, `leave`. Spectators get
+`conceded` (0.7), `error`, `pong`. On connect, `resync` and seat changes the latest `board` frame is sent before the latest `state`.
+Client → server: `ping`, `resync`, `join {playerId | player, key?}`, `resume {token}`, `leave`, `concede` (0.7:
+seated only; refused with `game-over`, or `no-opponent` unless exactly one opposing side has units). Spectators get
 `error` / `read-only` for anything else.
 
 Seated players also send commands (`Commands.java`, each may carry a `requestId` that the reply echoes):

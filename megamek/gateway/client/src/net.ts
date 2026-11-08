@@ -6,6 +6,7 @@ import {
   validate,
   type BoardFrame,
   type ClientRequest,
+  type ConcededFrame,
   type ErrorFrame,
   type HelloFrame,
   type JoinedFrame,
@@ -26,6 +27,8 @@ export interface ConnectionEvents {
   joined(frame: JoinedFrame): void;
   /** This connection gave its seat back. */
   left(frame: LeftFrame): void;
+  /** This connection's player conceded the game. */
+  conceded(frame: ConcededFrame): void;
   error(frame: ErrorFrame): void;
   /** A reply to a seat command (ack, envelope, plan); correlated by requestId. */
   reply(frame: ReplyFrame): void;
@@ -179,6 +182,9 @@ export class Connection {
         break;
       case "left":
         this.events.left(frame);
+        break;
+      case "conceded":
+        this.events.conceded(frame);
         break;
       case "error":
         this.events.error(frame);

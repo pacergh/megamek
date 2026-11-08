@@ -177,6 +177,17 @@ class S7BoutResultTest {
     }
 
     @Test
+    void aConcessionIsASurrender() {
+        // What a browser seat's "concede" does: the engine's forced victory for the other side (SeatManager.concede).
+        game.setForceVictory(true);
+        sideWins(shadowHawk);
+        S7BoutResult.Document doc = S7BoutResult.build(game, bout, ENDED);
+        assertEquals("b", doc.outcome().winner());
+        assertEquals("surrender", doc.outcome().reason());
+        assertEquals("intact", unit(doc, "a").state());
+    }
+
+    @Test
     void aWinnerByPlayerIdAlsoMaps() {
         game.setVictoryPlayerId(shadowHawk.getOwnerId());
         game.setVictoryTeam(Player.TEAM_NONE);
