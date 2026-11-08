@@ -58,3 +58,30 @@ Short log of the decisions behind `megamek/gateway/client/` (branch `feature/spe
   tonnage, position (MegaMek hex number + 0-based x,y) and facing, elevation, armor/internal current/max bars, heat,
   walk/run/jump MP, pilot name, gunnery/piloting, pilot hits as six boxes, and status flags. Selection survives new
   frames by unit id; Esc clears it.
+
+## M4 — chrome and playback
+- Header: phase · round · acting player (owner swatch), playback controls, queue length, Resync, connection state
+  (dot + `live · <ping> ms` / `connecting…` / `offline`; hover for the socket URL and the hello frame's server,
+  protocol and spectator id). Gateway `error` frames show as a toast.
+- Side panels: players (swatch, team, bot/observer tags, live units, acting marker), selected unit, unit list, log.
+- **Game log:** the gateway sends only the previous + current round (≤150 lines). The client keeps every round it has
+  seen (a round is replaced only by a copy with at least as many lines, so cap-truncated rounds never shrink) and
+  resets on a new `gameId` — the panel is a whole-game log. Only changed rounds re-render; it follows the tail unless
+  the reader scrolled up; report section headers ("Movement Phase", ...) are highlighted, dashed separators dropped.
+- **Playback queue** (`?step=ms`, default 700, `0` = live — the spike page's behaviour): frames are shown at most one
+  per step; a frame arriving when the queue is idle and the last frame is older than the step shows immediately (no
+  added latency for slow human games). Controls: pause/resume (space), single step (→), "Live ⏭" to skip the backlog
+  (L), pace selector (written back into the URL). Queue capped at 300 (oldest dropped, counted in the tooltip).
+- **Catch-up (judgment call):** a full bot duel is ~100 frames in ~10 s, so at 700 ms/frame a looping server outruns
+  the viewer forever. Above 40 queued frames the effective step shrinks in proportion (never below ¼ of the chosen
+  step), shown as ⏩ next to the queue. `?catchup=0` restores the strict spike behaviour.
+- Unit tweens follow the effective step (≤80 % of it) so units always land before the next frame.
+- Lists update rows in place keyed by unit id — rebuilding them every frame swallowed clicks whose mousedown/mouseup
+  straddled a frame (found while testing against a live bot game).
+- Banner over the board in `lounge` ("Lobby — waiting for the next game") and `victory` ("Game over").
+- **Gateway ordering issue seen live (not a client bug):** `seq` order is not always game order. E.g. seq 410
+  `end_report` (heat 4) arrived before seq 411 `physical` (heat 7), then seq 414 `end_report` again. Cause in
+  `GameBridge`: a debounced snapshot waits for the server lock on the executor thread while the game thread races on
+  and enqueues immediate phase snapshots; the debounced one, built last from the newest state, is published first.
+  Visible as a one-frame flicker of heat/phase. The client does not try to reorder (no build stamp on the wire to do
+  it safely). See SPECTATOR-REPORT.md recommendations.

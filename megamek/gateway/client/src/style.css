@@ -86,6 +86,9 @@ main {
 .board-hud .zoom button { width: 26px; height: 24px; padding: 0; background: rgba(14,17,20,.82); }
 .board-title { position: absolute; left: 10px; top: 8px; font-size: 11px; color: var(--muted); pointer-events: none;
   background: rgba(14,17,20,.7); padding: 2px 8px; border-radius: 4px; }
+.banner { position: absolute; top: 40px; left: 50%; transform: translateX(-50%); background: rgba(14,17,20,.88);
+  border: 1px solid var(--accent); color: var(--accent); padding: 6px 16px; border-radius: 6px; font-weight: 600;
+  pointer-events: none; }
 .empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; text-align: center; }
 
 aside.side {
@@ -102,9 +105,9 @@ section.panel.grow { flex: 1; display: flex; flex-direction: column; }
 .players { list-style: none; margin: 0; padding: 0; }
 .players li { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
 .players li.active { color: var(--accent); font-weight: 600; }
-.players li.active::after { content: "◀ acting"; font-size: 10px; margin-left: auto; color: var(--accent); }
+.players li.active::after { content: "◀ acting"; font-size: 10px; color: var(--accent); }
 .players .tag { font-size: 10px; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; }
-.players .units { color: var(--muted); font-size: 11px; }
+.players .units { color: var(--muted); font-size: 11px; margin-left: auto; }
 
 /* Unit list + detail */
 .unit-list { list-style: none; margin: 0; padding: 0; max-height: 168px; overflow: auto; }

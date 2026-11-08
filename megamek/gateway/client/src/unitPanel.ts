@@ -9,6 +9,7 @@ export class UnitPanel {
   readonly listSection: HTMLElement;
   readonly detailSection: HTMLElement;
   private readonly list = h("ul", { class: "unit-list" });
+  private readonly rows = new Map<number, HTMLLIElement>();
   private readonly count = h("span");
   private readonly detail = h("div", { class: "detail" });
   private state: StateFrame | null = null;
@@ -48,27 +49,36 @@ export class UnitPanel {
     if (!state) return;
     const live = state.units.filter(isActive).length;
     this.count.textContent = `${live} active / ${state.units.length}`;
-    // Keep the list's scroll position: rebuild rows in place.
-    const rows = state.units.map((u) => {
+    // Update rows in place, keyed by unit id: rebuilding them every frame would swallow clicks whose mousedown and
+    // mouseup straddle a frame, and reset hover state.
+    const seen = new Set<number>();
+    state.units.forEach((u, index) => {
+      seen.add(u.id);
+      let li = this.rows.get(u.id);
+      if (!li) {
+        li = h("li", { "data-id": u.id }, h("span", { class: "swatch" }), h("span", { class: "nm" }), h("span", { class: "mini" }));
+        this.rows.set(u.id, li);
+      }
       const gone = !isActive(u);
       const mini = u.removed
         ? "out"
         : u.destroyed
           ? "destroyed"
           : `A${u.armorRemaining}/${u.armorMax}${u.heat ? ` H${u.heat}` : ""}`;
-      return h(
-        "li",
-        {
-          "data-id": u.id,
-          class: [gone ? "gone" : "", u.id === this.selectedId ? "selected" : ""].join(" ").trim() || undefined,
-          title: `#${u.id} ${u.name} (${u.owner ?? "?"})`,
-        },
-        h("span", { class: "swatch", style: `background:${playerColour(state.players, u.ownerId)}` }),
-        h("span", { class: "nm" }, u.name),
-        h("span", { class: "mini" }, mini),
-      );
+      li.className = [gone ? "gone" : "", u.id === this.selectedId ? "selected" : ""].join(" ").trim();
+      li.title = `#${u.id} ${u.name} (${u.owner ?? "?"})`;
+      const [swatch, name, small] = li.children as unknown as [HTMLElement, HTMLElement, HTMLElement];
+      swatch.style.background = playerColour(state.players, u.ownerId);
+      if (name.textContent !== u.name) name.textContent = u.name;
+      if (small.textContent !== mini) small.textContent = mini;
+      if (this.list.children[index] !== li) this.list.insertBefore(li, this.list.children[index] ?? null);
     });
-    replace(this.list, ...rows);
+    for (const [id, li] of this.rows) {
+      if (!seen.has(id)) {
+        li.remove();
+        this.rows.delete(id);
+      }
+    }
   }
 
   private renderDetail(): void {
