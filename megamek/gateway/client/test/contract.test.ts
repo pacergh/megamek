@@ -1,0 +1,189 @@
+// MegaMek spectator client - wire-contract guard. GPLv3, part of MegaMek.
+//
+// Reads the Java sources that define the spectator protocol and fails when src/protocol.ts no longer matches them:
+//   - ViewModel.java          record components (names, order, basic type) for every record
+//   - ViewModelBuilderTest    the Java wire-contract test's asserted field sets (jsonMatchesTheDocumentedSchema)
+//   - Frames.java             hello / error / pong field sets and the protocol id
+//   - ViewModelBuilder.java   SCHEMA_VERSION
+//   - docs/sample-state-frame.json validates against the descriptors
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { FRAMES, PROTOCOL, RECORDS, SCHEMA_VERSION, parseKind, validate, type RecordName } from "../src/protocol";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const gatewayDir = resolve(here, "../..");
+const read = (rel: string) => readFileSync(resolve(gatewayDir, rel), "utf8");
+
+const viewModelJava = read("src/megamek/gateway/ViewModel.java");
+const framesJava = read("src/megamek/gateway/Frames.java");
+const builderJava = read("src/megamek/gateway/ViewModelBuilder.java");
+const contractTestJava = read("unittests/megamek/gateway/ViewModelBuilderTest.java");
+
+interface JavaRecord {
+  name: string;
+  include: string | null;
+  components: { type: string; name: string }[];
+}
+
+/** Splits on commas that are not inside generic angle brackets. */
+function splitTopLevel(params: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const ch of params) {
+    if (ch === "<") depth++;
+    if (ch === ">") depth--;
+    if (ch === "," && depth === 0) {
+      parts.push(current);
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  if (current.trim()) parts.push(current);
+  return parts.map((p) => p.trim()).filter(Boolean);
+}
+
+function parseRecords(java: string): JavaRecord[] {
+  const records: JavaRecord[] = [];
+  const re = /(?:@JsonInclude\(JsonInclude\.Include\.(\w+)\)\s*)?public record (\w+)\(([^)]*)\)/g;
+  for (const m of java.matchAll(re)) {
+    const components = splitTopLevel(m[3]!).map((param) => {
+      const tokens = param.replace(/@\w+(\([^)]*\))?\s*/g, "").trim().split(/\s+/);
+      const name = tokens.pop()!;
+      return { type: tokens.join(" "), name };
+    });
+    records.push({ name: m[2]!, include: m[1] ?? null, components });
+  }
+  return records;
+}
+
+const PRIMITIVES = new Set(["int", "long", "double", "float", "short", "byte", "boolean"]);
+
+/** Java component type -> the descriptor base kind ("number", "string", "boolean", record name, plus "[]"). */
+function javaKind(type: string): { base: string; array: boolean; primitive: boolean } {
+  const list = /^List<(\w+)>$/.exec(type);
+  if (list) return { ...javaKind(list[1]!), array: true, primitive: false };
+  switch (type) {
+    case "int":
+    case "long":
+    case "double":
+    case "float":
+    case "short":
+    case "byte":
+    case "Integer":
+    case "Long":
+    case "Double":
+      return { base: "number", array: false, primitive: PRIMITIVES.has(type) };
+    case "boolean":
+    case "Boolean":
+      return { base: "boolean", array: false, primitive: type === "boolean" };
+    case "String":
+      return { base: "string", array: false, primitive: false };
+    default:
+      return { base: type, array: false, primitive: false };
+  }
+}
+
+const javaRecords = parseRecords(viewModelJava);
+
+describe("ViewModel.java records", () => {
+  it("parses the records", () => {
+    expect(javaRecords.map((r) => r.name).sort()).toEqual(Object.keys(RECORDS).sort());
+  });
+
+  for (const record of javaRecords) {
+    it(`${record.name} matches src/protocol.ts`, () => {
+      const ts: Record<string, string> = RECORDS[record.name as RecordName];
+      expect(ts, `no descriptor for ${record.name}`).toBeDefined();
+      // Same fields in the same order (Jackson writes record components in declaration order).
+      expect(Object.keys(ts)).toEqual(record.components.map((c) => c.name));
+      for (const c of record.components) {
+        const expected = javaKind(c.type);
+        const actual = parseKind(ts[c.name]!);
+        expect(`${actual.base}${actual.array ? "[]" : ""}`, `${record.name}.${c.name} (${c.type})`).toBe(
+          `${expected.base}${expected.array ? "[]" : ""}`,
+        );
+        if (expected.primitive) {
+          expect(actual.optional || actual.nullable, `${record.name}.${c.name} is a Java primitive`).toBe(false);
+        }
+        // NON_NULL records omit nulls (use "?"), ALWAYS records send them (use "|null"); never the other way round.
+        if (record.include === "NON_NULL") expect(actual.nullable, `${record.name}.${c.name}`).toBe(false);
+        else expect(actual.optional, `${record.name}.${c.name}`).toBe(false);
+      }
+    });
+  }
+});
+
+describe("Java wire-contract test (ViewModelBuilderTest.jsonMatchesTheDocumentedSchema)", () => {
+  const start = contractTestJava.indexOf("void jsonMatchesTheDocumentedSchema");
+  const end = contractTestJava.indexOf("private static Set<String> fieldNames", start);
+  const body = contractTestJava.slice(start, end);
+  // Which JSON node each asserted field set belongs to, keyed by the last get("...") in the fieldNames(...) argument.
+  const nodeToRecord: Record<string, RecordName> = {
+    "": "State",
+    board: "BoardView",
+    hexes: "HexView",
+    units: "UnitView",
+    move: "Movement",
+    pilot: "Pilot",
+    log: "LogEntry",
+  };
+  const assertions = [...body.matchAll(/assertEquals\(Set\.of\(([^)]*)\),\s*fieldNames\(([^;]*)\);/g)].map((m) => {
+    const fields = [...m[1]!.matchAll(/"(\w+)"/g)].map((f) => f[1]!);
+    const gets = [...m[2]!.matchAll(/get\("(\w+)"\)/g)].map((g) => g[1]!);
+    return { fields, node: gets.at(-1) ?? "" };
+  });
+
+  it("still asserts the same set of JSON nodes", () => {
+    expect(start).toBeGreaterThan(-1);
+    expect(assertions.map((a) => a.node).sort()).toEqual(Object.keys(nodeToRecord).sort());
+  });
+
+  for (const [node, record] of Object.entries(nodeToRecord)) {
+    it(`field set for ${record} equals src/protocol.ts`, () => {
+      const assertion = assertions.find((a) => a.node === node);
+      expect(assertion, `no fieldNames assertion for node '${node}'`).toBeDefined();
+      expect([...assertion!.fields].sort()).toEqual(Object.keys(RECORDS[record]).sort());
+    });
+  }
+});
+
+describe("Frames.java", () => {
+  const putsOf = (method: string) => {
+    const start = framesJava.indexOf(`public static String ${method}(`);
+    const end = framesJava.indexOf("return toJson(frame);", start);
+    expect(start, method).toBeGreaterThan(-1);
+    return [...framesJava.slice(start, end).matchAll(/frame\.put\("(\w+)"/g)].map((m) => m[1]!);
+  };
+
+  it("hello fields", () => expect(putsOf("hello")).toEqual(Object.keys(FRAMES.hello)));
+  it("error fields", () => expect(putsOf("error")).toEqual(Object.keys(FRAMES.error)));
+  it("pong frame", () => {
+    expect(framesJava).toContain('return "{\\"type\\":\\"pong\\"}";');
+    expect(Object.keys(FRAMES.pong)).toEqual(["type"]);
+  });
+  it("protocol id", () => expect(framesJava).toContain(`PROTOCOL = "${PROTOCOL}"`));
+  it("schema version", () => expect(builderJava).toContain(`SCHEMA_VERSION = ${SCHEMA_VERSION};`));
+});
+
+describe("captured sample frame", () => {
+  it("docs/sample-state-frame.json validates against the descriptors", () => {
+    const frame: unknown = JSON.parse(read("docs/sample-state-frame.json"));
+    expect(validate(frame, "State")).toEqual([]);
+  });
+
+  it("validation reports drift", () => {
+    const frame = JSON.parse(read("docs/sample-state-frame.json")) as Record<string, unknown>;
+    frame["newField"] = 1;
+    delete frame["round"];
+    (frame["units"] as Record<string, unknown>[])[0]!["heat"] = "hot";
+    expect(validate(frame, "State")).toEqual([
+      "State.newField: unexpected field",
+      "State.round: missing",
+      "State.units[0].heat: expected number, got string",
+    ]);
+  });
+});

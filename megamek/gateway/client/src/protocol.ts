@@ -1,0 +1,342 @@
+// MegaMek spectator client - the wire contract of the gateway's spectator protocol. GPLv3, part of MegaMek.
+//
+// Hand-written from megamek/gateway/src/megamek/gateway/ViewModel.java (the `state` frame) and Frames.java (hello,
+// error, pong). test/contract.test.ts parses both Java files plus the Java wire-contract test and fails if any field
+// set, order or basic type here drifts from them, so a Java-side change cannot slip past `npm run build`.
+//
+// Coordinates are MegaMek-native and 0-based (the Java client shows x=3,y=11 as hex "0412").
+
+/** Protocol identifier the gateway sends in its hello frame (Frames.PROTOCOL). */
+export const PROTOCOL = "mm-spectator/0.1";
+
+/** The `state` schema version this client was written against (ViewModelBuilder.SCHEMA_VERSION). */
+export const SCHEMA_VERSION = 1;
+
+// ---------------------------------------------------------------------------------------------------------------
+// state frame (ViewModel.State and its nested records)
+// ---------------------------------------------------------------------------------------------------------------
+
+/** ViewModel.State. Serialized with NON_NULL, so the nullable fields are simply absent. */
+export interface StateFrame {
+  type: "state";
+  schemaVersion: number;
+  /** Monotonic snapshot counter (per gateway process). */
+  seq: number;
+  gameId: string;
+  /** GamePhase enum name, lower case: "lounge", "deployment", "movement", "firing", "end_report", ... */
+  phase: string;
+  round: number;
+  activePlayerId?: number;
+  activePlayer?: string;
+  players: PlayerView[];
+  board?: BoardView;
+  units: UnitView[];
+  /** Previous and current round's reports as plain text lines, at most 150. */
+  log: LogEntry[];
+}
+
+export interface PlayerView {
+  id: number;
+  name: string;
+  team: number;
+  /** PlayerColour enum name, lower case ("blue", "red", "spring_green", ...). */
+  colour: string;
+  bot: boolean;
+  observer: boolean;
+}
+
+export interface BoardView {
+  id: number;
+  name: string;
+  width: number;
+  height: number;
+  /** Number of boards in the game; only board 0 is serialized. */
+  boardCount: number;
+  hexes: HexView[];
+}
+
+export interface HexView {
+  x: number;
+  y: number;
+  /** Hex level (MegaMek Hex.getLevel()). */
+  elevation: number;
+  /** "<terrain name>:<level>" using MegaMek's internal terrain names, e.g. "woods:1", "water:2". */
+  terrain: string[];
+}
+
+/** ViewModel.UnitView. Serialized with ALWAYS, so nullable fields are present as null. */
+export interface UnitView {
+  id: number;
+  name: string;
+  chassis: string;
+  model: string;
+  /** UnitType name: "Mek", "Tank", "BattleArmor", "Infantry", "ProtoMek", "VTOL", "Naval", ... */
+  unitType: string;
+  ownerId: number;
+  owner: string | null;
+  /** null when not on the board (undeployed, or removed from the game). */
+  pos: Position | null;
+  boardId: number;
+  /** 0 = north, clockwise in 60 degree steps. */
+  facing: number;
+  /** Torso / turret facing, same convention. */
+  secondaryFacing: number;
+  elevation: number;
+  tonnage: number;
+  move: Movement;
+  armorRemaining: number;
+  armorMax: number;
+  internalRemaining: number;
+  internalMax: number;
+  heat: number;
+  shutdown: boolean;
+  prone: boolean;
+  destroyed: boolean;
+  doomed: boolean;
+  deployed: boolean;
+  done: boolean;
+  /** Left the game (destroyed, fled, ...): listed after the on-board units, with pos null. */
+  removed: boolean;
+  pilot: Pilot | null;
+}
+
+export interface Position {
+  x: number;
+  y: number;
+}
+
+export interface Movement {
+  walk: number;
+  run: number;
+  jump: number;
+}
+
+export interface Pilot {
+  name: string;
+  gunnery: number;
+  piloting: number;
+  hits: number;
+  unconscious: boolean;
+  dead: boolean;
+}
+
+export interface LogEntry {
+  round: number;
+  text: string;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Other server -> client frames (Frames.java)
+// ---------------------------------------------------------------------------------------------------------------
+
+export interface HelloFrame {
+  type: "hello";
+  protocol: string;
+  server: string;
+  spectatorId: number;
+  role: string;
+  readOnly: boolean;
+  gameAttached: boolean;
+}
+
+/** Known codes: read-only, bad-json, no-state, snapshot-failed, serialization. */
+export interface ErrorFrame {
+  type: "error";
+  code: string;
+  message: string;
+}
+
+export interface PongFrame {
+  type: "pong";
+}
+
+export type ServerFrame = HelloFrame | StateFrame | ErrorFrame | PongFrame;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Client -> server requests. Anything else is answered with error/read-only.
+// ---------------------------------------------------------------------------------------------------------------
+
+export type ClientRequest = { type: "ping" } | { type: "resync" };
+
+// ---------------------------------------------------------------------------------------------------------------
+// Runtime field descriptors. `satisfies Record<keyof T, ...>` makes the compiler reject a missing or extra key, so
+// these always describe exactly the interfaces above; the contract test compares them with the Java records.
+//
+// Kind syntax: "number" | "string" | "boolean" | "<Record>" | "<kind>[]", suffixed with "?" when the field is
+// omitted if null (NON_NULL) or "|null" when it is sent as null.
+// ---------------------------------------------------------------------------------------------------------------
+
+type Descriptor<T> = { readonly [K in keyof T]-?: string };
+
+export const RECORDS = {
+  State: {
+    type: "string",
+    schemaVersion: "number",
+    seq: "number",
+    gameId: "string",
+    phase: "string",
+    round: "number",
+    activePlayerId: "number?",
+    activePlayer: "string?",
+    players: "PlayerView[]",
+    board: "BoardView?",
+    units: "UnitView[]",
+    log: "LogEntry[]",
+  } satisfies Descriptor<StateFrame>,
+  PlayerView: {
+    id: "number",
+    name: "string",
+    team: "number",
+    colour: "string",
+    bot: "boolean",
+    observer: "boolean",
+  } satisfies Descriptor<PlayerView>,
+  BoardView: {
+    id: "number",
+    name: "string",
+    width: "number",
+    height: "number",
+    boardCount: "number",
+    hexes: "HexView[]",
+  } satisfies Descriptor<BoardView>,
+  HexView: {
+    x: "number",
+    y: "number",
+    elevation: "number",
+    terrain: "string[]",
+  } satisfies Descriptor<HexView>,
+  UnitView: {
+    id: "number",
+    name: "string",
+    chassis: "string",
+    model: "string",
+    unitType: "string",
+    ownerId: "number",
+    owner: "string|null",
+    pos: "Position|null",
+    boardId: "number",
+    facing: "number",
+    secondaryFacing: "number",
+    elevation: "number",
+    tonnage: "number",
+    move: "Movement",
+    armorRemaining: "number",
+    armorMax: "number",
+    internalRemaining: "number",
+    internalMax: "number",
+    heat: "number",
+    shutdown: "boolean",
+    prone: "boolean",
+    destroyed: "boolean",
+    doomed: "boolean",
+    deployed: "boolean",
+    done: "boolean",
+    removed: "boolean",
+    pilot: "Pilot|null",
+  } satisfies Descriptor<UnitView>,
+  Position: { x: "number", y: "number" } satisfies Descriptor<Position>,
+  Movement: { walk: "number", run: "number", jump: "number" } satisfies Descriptor<Movement>,
+  Pilot: {
+    name: "string",
+    gunnery: "number",
+    piloting: "number",
+    hits: "number",
+    unconscious: "boolean",
+    dead: "boolean",
+  } satisfies Descriptor<Pilot>,
+  LogEntry: { round: "number", text: "string" } satisfies Descriptor<LogEntry>,
+} as const;
+
+export const FRAMES = {
+  hello: {
+    type: "string",
+    protocol: "string",
+    server: "string",
+    spectatorId: "number",
+    role: "string",
+    readOnly: "boolean",
+    gameAttached: "boolean",
+  } satisfies Descriptor<HelloFrame>,
+  error: { type: "string", code: "string", message: "string" } satisfies Descriptor<ErrorFrame>,
+  pong: { type: "string" } satisfies Descriptor<PongFrame>,
+} as const;
+
+export type RecordName = keyof typeof RECORDS;
+
+interface ParsedKind {
+  base: string;
+  array: boolean;
+  optional: boolean;
+  nullable: boolean;
+}
+
+export function parseKind(kind: string): ParsedKind {
+  let k = kind;
+  const optional = k.endsWith("?");
+  if (optional) k = k.slice(0, -1);
+  const nullable = k.endsWith("|null");
+  if (nullable) k = k.slice(0, -"|null".length);
+  const array = k.endsWith("[]");
+  if (array) k = k.slice(0, -2);
+  return { base: k, array, optional, nullable };
+}
+
+/**
+ * Structural check of a value against a record descriptor. Returns human-readable problems (empty = valid). Used by
+ * the contract test on the captured sample frame and, in dev builds, on every live frame to spot wire drift early.
+ * Unknown extra fields are reported too, since they mean the Java side grew a field this client doesn't know.
+ */
+export function validate(value: unknown, record: RecordName, path: string = record, out: string[] = []): string[] {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    out.push(`${path}: expected object`);
+    return out;
+  }
+  const obj = value as Record<string, unknown>;
+  const fields: Record<string, string> = RECORDS[record];
+  for (const key of Object.keys(obj)) {
+    if (!(key in fields)) out.push(`${path}.${key}: unexpected field`);
+  }
+  for (const [key, kind] of Object.entries(fields)) {
+    const k = parseKind(kind);
+    const v = obj[key];
+    const at = `${path}.${key}`;
+    if (v === undefined) {
+      if (!k.optional) out.push(`${at}: missing`);
+      continue;
+    }
+    if (v === null) {
+      if (!k.nullable) out.push(`${at}: unexpected null`);
+      continue;
+    }
+    if (k.array) {
+      if (!Array.isArray(v)) {
+        out.push(`${at}: expected array`);
+        continue;
+      }
+      // Checking every element of a 272-hex board is cheap enough, but cap pathological arrays.
+      v.slice(0, 2000).forEach((item, i) => checkScalar(item, k.base, `${at}[${i}]`, out));
+    } else {
+      checkScalar(v, k.base, at, out);
+    }
+  }
+  return out;
+}
+
+function checkScalar(v: unknown, base: string, at: string, out: string[]): void {
+  if (base === "number" || base === "string" || base === "boolean") {
+    if (typeof v !== base) out.push(`${at}: expected ${base}, got ${typeof v}`);
+  } else if (base in RECORDS) {
+    validate(v, base as RecordName, at, out);
+  } else {
+    out.push(`${at}: unknown kind ${base}`);
+  }
+}
+
+/** Parses one WebSocket text message. Throws on non-JSON or a frame without a string `type`. */
+export function parseFrame(text: string): ServerFrame {
+  const value: unknown = JSON.parse(text);
+  if (typeof value !== "object" || value === null || typeof (value as { type?: unknown }).type !== "string") {
+    throw new Error("frame without a type");
+  }
+  return value as ServerFrame;
+}

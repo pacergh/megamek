@@ -1,0 +1,138 @@
+// MegaMek spectator client - WebSocket connection to the gateway. GPLv3, part of MegaMek.
+import { PROTOCOL, parseFrame, validate, type ClientRequest, type ErrorFrame, type HelloFrame, type StateFrame } from "./protocol";
+
+export type ConnectionStatus = "connecting" | "open" | "closed";
+
+export interface ConnectionEvents {
+  status(status: ConnectionStatus, detail: string): void;
+  hello(frame: HelloFrame): void;
+  state(frame: StateFrame): void;
+  error(frame: ErrorFrame): void;
+  /** Round-trip time of the last ping, in ms. */
+  latency(ms: number): void;
+}
+
+const PING_EVERY_MS = 10_000;
+const MAX_BACKOFF_MS = 10_000;
+
+/**
+ * Where to connect: `?ws=<url>` wins; the Vite dev server (another origin) defaults to the gateway on
+ * ws://localhost:8080/ws; a build served by the gateway uses its own origin.
+ */
+export function resolveSocketUrl(location: Location, dev: boolean): string {
+  const override = new URLSearchParams(location.search).get("ws");
+  if (override) return override;
+  if (dev) return "ws://localhost:8080/ws";
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  return `${proto}//${location.host}/ws`;
+}
+
+/** Keeps one socket open with exponential-backoff reconnects and a ping heartbeat. */
+export class Connection {
+  private socket: WebSocket | null = null;
+  private backoff = 500;
+  private pingTimer: number | undefined;
+  private pingSentAt = 0;
+  private stopped = false;
+  private warnedDrift = false;
+
+  constructor(
+    private readonly url: string,
+    private readonly events: ConnectionEvents,
+    private readonly checkContract: boolean,
+  ) {}
+
+  start(): void {
+    this.stopped = false;
+    this.open();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    window.clearInterval(this.pingTimer);
+    this.socket?.close();
+  }
+
+  send(request: ClientRequest): void {
+    if (this.socket?.readyState === WebSocket.OPEN) {
+      if (request.type === "ping") this.pingSentAt = performance.now();
+      this.socket.send(JSON.stringify(request));
+    }
+  }
+
+  /** Asks the gateway to re-send its latest snapshot. */
+  resync(): void {
+    this.send({ type: "resync" });
+  }
+
+  private open(): void {
+    this.events.status("connecting", this.url);
+    let socket: WebSocket;
+    try {
+      socket = new WebSocket(this.url);
+    } catch (e) {
+      this.events.status("closed", `bad URL ${this.url}: ${String(e)}`);
+      return;
+    }
+    this.socket = socket;
+    socket.onopen = () => {
+      this.backoff = 500;
+      this.events.status("open", this.url);
+      window.clearInterval(this.pingTimer);
+      this.pingTimer = window.setInterval(() => this.send({ type: "ping" }), PING_EVERY_MS);
+      this.send({ type: "ping" });
+    };
+    socket.onclose = (event) => {
+      window.clearInterval(this.pingTimer);
+      if (this.socket !== socket) return;
+      this.socket = null;
+      if (this.stopped) {
+        this.events.status("closed", "stopped");
+        return;
+      }
+      const wait = this.backoff;
+      this.backoff = Math.min(this.backoff * 2, MAX_BACKOFF_MS);
+      this.events.status("closed", `closed (${event.code}); retrying in ${(wait / 1000).toFixed(1)} s`);
+      window.setTimeout(() => this.open(), wait);
+    };
+    // onerror is always followed by onclose, which does the reporting and reconnecting.
+    socket.onerror = () => {};
+    socket.onmessage = (event) => this.onMessage(String(event.data));
+  }
+
+  private onMessage(text: string): void {
+    let frame;
+    try {
+      frame = parseFrame(text);
+    } catch (e) {
+      console.warn("Ignoring unparseable frame", e);
+      return;
+    }
+    switch (frame.type) {
+      case "hello":
+        if (frame.protocol !== PROTOCOL) {
+          console.warn(`Gateway speaks ${frame.protocol}; this client was written for ${PROTOCOL}`);
+        }
+        this.events.hello(frame);
+        break;
+      case "state":
+        if (this.checkContract && !this.warnedDrift) {
+          const problems = validate(frame, "State");
+          if (problems.length) {
+            this.warnedDrift = true;
+            console.warn("state frame does not match src/protocol.ts:", problems.slice(0, 20));
+          }
+        }
+        this.events.state(frame);
+        break;
+      case "error":
+        this.events.error(frame);
+        break;
+      case "pong":
+        if (this.pingSentAt) this.events.latency(performance.now() - this.pingSentAt);
+        break;
+      default:
+        console.warn("Unknown frame type", (frame as { type: string }).type);
+    }
+  }
+}
