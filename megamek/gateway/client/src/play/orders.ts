@@ -36,6 +36,8 @@ export type PlanStep =
   | "planning"
   | "planned"
   | "planned-illegal"
+  | "stepped"
+  | "stepped-illegal"
   | "pick-target"
   | "aim"
   | "aim-none"

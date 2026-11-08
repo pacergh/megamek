@@ -65,6 +65,8 @@ export class PlayController {
   private deployAt: Position | null = null;
   private deployFacing = 0;
   private destination: Position | null = null;
+  /** Steps taken one at a time (0.8): the engine's step types; a clicked hex extends the path from their end. */
+  private steps: string[] = [];
   private facing: number | null = null;
   private plan: MovePlanFrame | null = null;
   private attackPlan: AttackPlanFrame | null = null;
@@ -94,6 +96,7 @@ export class PlayController {
     if (mode === "deployment") return this.deployAt ? "placed" : "pick-hex";
     if (mode === "movement") {
       if (!unit.deployed && !this.deployAt) return "pick-entry";
+      if (!this.destination && this.steps.length) return !this.plan ? "planning" : this.plan.legal ? "stepped" : "stepped-illegal";
       if (!this.destination) return unit.deployed ? "pick-destination" : "entry-placed";
       return !this.plan ? "planning" : this.plan.legal ? "planned" : "planned-illegal";
     }
@@ -113,7 +116,7 @@ export class PlayController {
 
   /** Esc / Undo has a plan to drop (nothing has been sent for it yet). */
   get canUndo(): boolean {
-    return Boolean(this.destination || this.attackPlan || this.physicalPlan || this.deployAt);
+    return Boolean(this.destination || this.steps.length || this.attackPlan || this.physicalPlan || this.deployAt);
   }
 
   /** The seat changed (joined, left, resumed). */
@@ -148,6 +151,7 @@ export class PlayController {
     this.envelope = null;
     this.deployAt = null;
     this.destination = null;
+    this.steps = [];
     this.facing = null;
     this.plan = null;
     this.attackPlan = null;
@@ -195,6 +199,8 @@ export class PlayController {
 
   hover(hex: Position | null): void {
     if (this.orders.mode !== "movement" || this.actor === null || this.destination !== null || !hex) return;
+    // Stepping: the plan on show is the steps; a click (not a hover) adds a leg from their end.
+    if (this.steps.length) return;
     if (this.unit(this.actor)?.pos === null && !this.deployAt) return;
     const reachable = this.host.overlay.envelopeAt(hex.x, hex.y);
     if (!reachable) {
@@ -214,6 +220,9 @@ export class PlayController {
       const base = this.facing ?? this.plan?.facing ?? 0;
       this.facing = rotate(base, by);
       void this.planTo(this.destination, this.facing, false);
+    } else if (this.orders.mode === "movement" && this.actor !== null && (this.steps.length || this.unit(this.actor)?.deployed)) {
+      // No hex planned: turning is a step of its own (turn in place, or between steps).
+      this.addStep(by > 0 ? "turn_right" : "turn_left");
     } else if (this.deployAt) {
       this.deployFacing = rotate(this.deployFacing, by);
       if (this.orders.mode === "movement") void this.loadEnvelope();
@@ -225,12 +234,51 @@ export class PlayController {
   confirm(): void {
     // A hover preview is not a plan: only a clicked destination moves (else Enter would send "stand still").
     if (this.orders.mode === "movement" && this.destination && this.plan?.legal) void this.move();
-    else if (this.orders.mode === "movement" && this.deployAt && !this.destination) void this.move();
+    else if (this.orders.mode === "movement" && !this.destination && this.steps.length && this.plan?.legal) void this.move();
+    else if (this.orders.mode === "movement" && this.deployAt && !this.destination && !this.steps.length) void this.move();
     else if (this.orders.mode === "firing" && this.attackPlan && this.chosenWeapons.size) void this.fire();
     else if (this.orders.mode === "physical" && this.physicalPlan && this.chosenPhysical) void this.physical();
     else if (this.orders.mode === "deployment" && this.deployAt) void this.deploy();
     else if (this.orders.mode === "pass") void this.pass();
     else if (this.orders.mode === "acknowledge") void this.done();
+  }
+
+  /** W / S (and the step buttons; R / Shift+R with no hex planned): one more step on the path (0.8 gateways). */
+  addStep(step: string): void {
+    if (this.orders.mode !== "movement" || this.actor === null || this.busy) return;
+    const unit = this.unit(this.actor);
+    if (!unit || (!unit.deployed && !this.deployAt)) return;
+    // A clicked leg becomes part of the path first: "walk there, then turn and step on".
+    if (this.destination) {
+      const end = this.plan?.end;
+      if (this.plan?.legal && end?.x === this.destination.x && end.y === this.destination.y) this.steps = stepTypes(this.plan);
+      this.destination = null;
+      this.facing = null;
+    }
+    this.steps = [...this.steps, step];
+    void this.planSteps();
+  }
+
+  /** Backspace: drop the clicked leg, or else the last step. True when there was something to take back. */
+  undoStep(): boolean {
+    if (this.orders.mode !== "movement") return false;
+    if (this.destination) {
+      this.destination = null;
+      this.facing = null;
+    } else if (this.steps.length) {
+      this.steps = this.steps.slice(0, -1);
+    } else {
+      return false;
+    }
+    if (this.steps.length) {
+      void this.planSteps();
+    } else {
+      this.plan = null;
+      this.host.overlay.setPlan(null);
+      void this.loadEnvelope();
+      this.render();
+    }
+    return true;
   }
 
   /** Esc: drop the current plan (keep the unit selected). */
@@ -267,9 +315,13 @@ export class PlayController {
   private async loadEnvelope(): Promise<void> {
     const id = this.actor;
     if (id === null) return;
-    const request: CommandRequest = this.deployAt
-      ? { type: "moveOptions", unitId: id, gear: this.gear, deployAt: this.deployAt, deployFacing: this.deployFacing }
-      : { type: "moveOptions", unitId: id, gear: this.gear };
+    const request: CommandRequest = {
+      type: "moveOptions",
+      unitId: id,
+      gear: this.gear,
+      ...(this.deployAt ? { deployAt: this.deployAt, deployFacing: this.deployFacing } : {}),
+      ...(this.steps.length ? { steps: this.steps } : {}),
+    };
     const env = await this.request<MoveEnvelopeFrame | ReplyFrame>(request);
     if (!env || this.actor !== id) return;
     if (env.type === "ack") {
@@ -282,6 +334,27 @@ export class PlayController {
     this.render();
   }
 
+  /** The engine's plan for the steps so far, and the envelope from where they end. */
+  private async planSteps(): Promise<void> {
+    const id = this.actor;
+    if (id === null) return;
+    this.plan = null;
+    this.render();
+    const request: CommandRequest = {
+      type: "planMove",
+      unitId: id,
+      gear: this.gear,
+      steps: this.steps,
+      ...(this.deployAt ? { deployAt: this.deployAt, deployFacing: this.deployFacing } : {}),
+    };
+    const plan = await this.hoverPlans.run(() => this.request<MovePlanFrame>(request));
+    if (!plan || plan.type !== "movePlan" || this.actor !== id || this.destination) return;
+    this.plan = plan;
+    this.host.overlay.setPlan(plan);
+    this.render();
+    await this.loadEnvelope();
+  }
+
   private async planTo(hex: Position, facing: number | null, preview: boolean): Promise<void> {
     const id = this.actor;
     if (id === null) return;
@@ -292,6 +365,7 @@ export class PlayController {
       gear: this.gear,
       ...(facing !== null ? { facing } : {}),
       ...(this.deployAt ? { deployAt: this.deployAt, deployFacing: this.deployFacing } : {}),
+      ...(this.steps.length ? { steps: this.steps } : {}),
     };
     const plan = await this.hoverPlans.run(() => this.request<MovePlanFrame>(request));
     if (!plan || plan.type !== "movePlan" || this.actor !== id) return;
@@ -406,6 +480,7 @@ export class PlayController {
           ...(this.destination ? { to: this.destination } : {}),
           ...(this.facing !== null ? { facing: this.facing } : {}),
           ...(this.deployAt ? { deployAt: this.deployAt, deployFacing: this.deployFacing } : {}),
+          ...(this.steps.length ? { steps: this.steps } : {}),
         };
     return this.send(request, id);
   }
@@ -564,6 +639,7 @@ export class PlayController {
         const b = h("button", { class: `small${g === this.gear ? " on" : ""}` }, label);
         b.addEventListener("click", () => {
           this.gear = g;
+          this.steps = [];
           this.destination = null;
           this.facing = null;
           this.plan = null;
@@ -591,32 +667,48 @@ export class PlayController {
       );
     }
     const plan = this.plan;
-    if (!this.destination) {
+    const planned = Boolean(this.destination || this.steps.length);
+    // Step by step (0.8 gateways): one hex or turn at a time; the plan line shows MP used and left after each.
+    lines.push(
+      h(
+        "div",
+        { class: "steps" },
+        this.button("↑ Step", "One step forward (W)", () => this.addStep("forwards")),
+        this.button("↓ Back", "One step backwards (S)", () => this.addStep("backwards")),
+        this.button("↶", "Turn left one hexside (Shift+R)", () => this.addStep("turn_left")),
+        this.button("↷", "Turn right one hexside (R)", () => this.addStep("turn_right")),
+        this.button("⌫", "Take back the last step (Backspace)", () => void this.undoStep(), false, !planned),
+      ),
+    );
+    if (!planned) {
       lines.push(
         h(
           "p",
           { class: "hint" },
           `Walk ${unit.move.walk} · run ${unit.move.run}${unit.move.jump ? ` · jump ${unit.move.jump}` : ""} MP. ` +
-            "Hover a highlighted hex to see the path, click it to plan. Click it again (or R) to turn.",
+            "Hover a highlighted hex to see the path, click it to plan (again, or R, to turn) — or go step by step.",
         ),
       );
     }
-    if (plan && this.destination) {
+    if (plan && planned) {
+      const left = Math.max(0, (plan.maxMp ?? plan.mpUsed) - plan.mpUsed);
       lines.push(
         h(
           "div",
           { class: `plan ${plan.legal ? "" : "illegal"}` },
-          `${plan.end ? hexLabel(plan.end.x, plan.end.y) : "?"} facing ${FACING_NAMES[plan.facing]} · ${plan.mpUsed} MP · ${plan.moveType}${plan.legal ? "" : " · not legal"} `,
+          `${plan.end ? hexLabel(plan.end.x, plan.end.y) : "?"} facing ${FACING_NAMES[plan.facing]} · ${plan.mpUsed}` +
+            `${plan.maxMp !== undefined ? ` of ${plan.maxMp} MP · ${left} left` : " MP"} · ${plan.moveType}${plan.legal ? "" : " · not legal"} `,
           this.button("↺", "Turn left (Shift+R)", () => this.rotate(-1)),
           this.button("↻", "Turn right (R)", () => this.rotate(1)),
         ),
       );
+      for (const roll of plan.rolls ?? []) lines.push(h("div", { class: "psr" }, `Piloting roll ${roll}`));
     }
     lines.push(
       h(
         "div",
         { class: "actions" },
-        this.button("Move", "Send this move to the server (Enter)", () => void this.move(), true, !(plan?.legal && this.destination)),
+        this.button("Move", "Send this move to the server (Enter)", () => void this.move(), true, !(plan?.legal && planned)),
         walkOn
           ? this.button("Enter only", "Enter the map at the chosen hex and stop (Enter)", () => void this.move(), false, !this.deployAt)
           : this.button("Stand still", "End this unit's movement without moving", () => void this.move(true)),
@@ -752,4 +844,9 @@ export class PlayController {
     );
     return lines;
   }
+}
+
+/** The step types of a plan, as `steps` to send back (the gear and the walk-on add their own first steps). */
+export function stepTypes(plan: MovePlanFrame): string[] {
+  return plan.steps.map((s) => s.step).filter((s) => s !== "start_jump" && s !== "deploy");
 }

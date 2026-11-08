@@ -45,6 +45,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Nullable;
+import megamek.client.ui.SharedUtility;
 import megamek.common.ManeuverType;
 import megamek.common.ToHitData;
 import megamek.common.actions.EntityAction;
@@ -203,7 +204,10 @@ final class CommandHandler {
     private void move(Move request) throws BadRequest {
         Entity entity = unit(request.unitId());
         try (Placement ignored = place(entity, request.deployAt(), request.deployFacing())) {
-            MovePath path = plan(entity, request.to(), request.facing(), request.gear(), request.deployAt() != null);
+            MovePath path = plan(entity, request.to(), request.facing(), request.gear(), request.deployAt() != null,
+                  request.steps());
+            // As MovementDisplay.ready(): the path is clipped to its legal part before it is sent.
+            path.clipToPossible();
             client.moveEntity(entity.getId(), path);
         }
         sent(request.requestId(), "move");
@@ -379,7 +383,8 @@ final class CommandHandler {
             throw new BadRequest("unsupported", "No movement envelope for " + entity.getShortName()
                   + (entity.isAero() ? " (aerospace movement is not supported yet)" : " (not on the board)"));
         }
-        // As MovementDisplay.computeSimpleMovementEnvelope: a one-to-all shortest-path search from the unit.
+        // As MovementDisplay.computeSimpleMovementEnvelope: a one-to-all shortest-path search from the unit (or from
+        // where the steps taken so far end).
         MovePath start = new MovePath(game(), entity);
         if ("jump".equals(gear)) {
             start.addStep(MoveStepType.START_JUMP);
@@ -387,6 +392,7 @@ final class CommandHandler {
         if (walkOn) {
             start.addStep(MoveStepType.DEPLOY);
         }
+        addSteps(start, request.steps());
         int maxMp = maxMp(entity, gear);
         ShortestPathFinder finder = ShortestPathFinder.newInstanceOfOneToAll(maxMp, stepType(gear), game());
         finder.run(start);
@@ -412,7 +418,7 @@ final class CommandHandler {
 
     private void planMove(PlanMove request, Entity entity, boolean walkOn) throws BadRequest {
         String gear = gear(request.gear());
-        MovePath path = plan(entity, request.to(), request.facing(), gear, walkOn);
+        MovePath path = plan(entity, request.to(), request.facing(), gear, walkOn, request.steps());
         List<PlannedStep> steps = new ArrayList<>();
         Vector<MoveStep> stepVector = path.getStepVector();
         for (int i = 0; i < stepVector.size(); i++) {
@@ -425,9 +431,32 @@ final class CommandHandler {
         }
         Coords end = path.getFinalCoords();
         boolean legal = path.isMoveLegal() && steps.stream().allMatch(PlannedStep::legal);
+        List<String> rolls = new ArrayList<>();
+        // SharedUtility clips the path it checks, so give it a copy (as MovementDisplay does).
+        for (TargetRoll roll : SharedUtility.getPSRList(path.clone())) {
+            rolls.add(roll.getValueAsString() + ": " + roll.getDesc());
+        }
         send(new MovePlan("movePlan", request.requestId(), entity.getId(), gear, legal, path.getMpUsed(),
               moveType(path.getLastStepMovementType()), (end == null) ? null : new Position(end.getX(), end.getY()),
-              path.getFinalFacing(), steps));
+              path.getFinalFacing(), steps, path.getMaxMP(), rolls));
+    }
+
+    /** Step types a browser may add one at a time (movement-phase steps of ground units; jumps come from the gear). */
+    static final List<String> STEP_TYPES = List.of("forwards", "backwards", "turn_left", "turn_right", "lateral_left",
+          "lateral_right", "lateral_left_backwards", "lateral_right_backwards", "go_prone", "get_up", "careful_stand",
+          "hull_down", "unjam_rac");
+
+    /** Appends the requested steps, as the Java client's step keys and stance buttons do ({@code MovePath.addStep}). */
+    private static void addSteps(MovePath path, @Nullable List<String> steps) throws BadRequest {
+        if (steps == null) {
+            return;
+        }
+        for (String step : steps) {
+            if (!STEP_TYPES.contains(step)) {
+                throw new BadRequest("bad-request", "Unknown step '" + step + "'; one of " + STEP_TYPES);
+            }
+            path.addStep(MoveStepType.valueOf(step.toUpperCase(Locale.ROOT)));
+        }
     }
 
     /**
@@ -435,15 +464,16 @@ final class CommandHandler {
      * turns to the requested facing. {@code to} null (or the unit's own hex) plans only the turns. A walk-on unit
      * (already {@link #place placed}) starts with the DEPLOY step.
      */
-    private MovePath plan(Entity entity, Position to, Integer facing, String gearName, boolean walkOn)
-          throws BadRequest {
+    private MovePath plan(Entity entity, Position to, Integer facing, String gearName, boolean walkOn,
+          @Nullable List<String> stepsFirst) throws BadRequest {
         String gear = gear(gearName);
         if (entity.getPosition() == null) {
             throw new BadRequest("unsupported", entity.getShortName() + " is not on the board (walk-on units need "
                   + "deployAt)");
         }
         MovePath path = new MovePath(game(), entity);
-        if ((to == null) && (facing == null) && !walkOn) {
+        boolean stepped = (stepsFirst != null) && !stepsFirst.isEmpty();
+        if ((to == null) && (facing == null) && !walkOn && !stepped) {
             return path;
         }
         // As MovementDisplay.addDeploymentToMovePath: a jump is declared before the walk-on DEPLOY step.
@@ -453,9 +483,12 @@ final class CommandHandler {
         if (walkOn) {
             path.addStep(MoveStepType.DEPLOY);
         }
+        addSteps(path, stepsFirst);
         if (to != null) {
             Coords dest = new Coords(to.x(), to.y());
-            if (!dest.equals(entity.getPosition())) {
+            // As MovementDisplay.extendPathTo: the path finder extends the path from where it ends.
+            Coords from = (path.getFinalCoords() != null) ? path.getFinalCoords() : entity.getPosition();
+            if (!dest.equals(from)) {
                 path.findPathTo(dest, stepType(gear));
             }
         }

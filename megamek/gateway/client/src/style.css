@@ -400,3 +400,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .crit.tone-warn { border-color: #c27a3a; color: #f5b27a; }
 .crit.tone-info { border-color: #8fb4ff; color: #cfe0ff; }
 @media (prefers-reduced-motion: reduce) { .alert { animation: none; } }
+
+/* A1: step-by-step movement */
+.orders-body .steps { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.orders-body .psr { font-size: 11.5px; color: #f5b27a; margin: 2px 0; }

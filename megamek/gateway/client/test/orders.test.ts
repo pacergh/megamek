@@ -139,6 +139,8 @@ describe("pathPoints", () => {
     const plan: MovePlanFrame = {
       type: "movePlan",
       requestId: null,
+      maxMp: 6,
+      rolls: [],
       unitId: 1,
       gear: "walk",
       legal: false,

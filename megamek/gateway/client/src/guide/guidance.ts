@@ -41,10 +41,13 @@ export const GUIDE_TEXT = {
       "entry-placed":
         "Turn {unit} with [R] / [Shift+R], then [Enter] or **Done** to enter there and stop — or click a coloured hex to move on in. [Esc] picks another hex.",
       "pick-destination":
-        "Move {unit} — hover a coloured hex to see the path (green walk, yellow run, blue jump) and click to plan it. Not moving? **Stand still**.",
+        "Move {unit} — hover a coloured hex to see the path (green walk, yellow run, blue jump) and click to plan it, or step with [W] / [S] and [R]. Not moving? **Stand still**.",
       planning: "Working out the path…",
       planned: "Path planned. Click the hex again or press [R] to turn, then [Enter] or **Done** to move. [Esc] drops the plan.",
       "planned-illegal": "The engine can't make that move (the red part) — pick another hex or gear, or [Esc] to drop the plan.",
+      stepped:
+        "Stepping: [W] forward, [S] back, [R] / [Shift+R] turn, [Backspace] takes a step back — or click a coloured hex to go on from here. [Enter] or **Done** moves.",
+      "stepped-illegal": "The engine can't take that step (the red part) — [Backspace] to take it back.",
     },
     firing: {
       "pick-unit": "Firing — choose a unit to fire: click it on the board or its button in **Orders**.",

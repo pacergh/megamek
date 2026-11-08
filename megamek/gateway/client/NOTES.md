@@ -558,3 +558,27 @@ Java client would send, validated by the server.
 - Verified live against looping bot games: 29 alerts in ~90 s ("Critical hit — Marauder MAD-3R: CRITICAL HIT on
   Shoulder", "Limb blown off", "Unit destroyed … by ejection"). The contract samples were re-captured with
   `capture-sample.mjs … events` so they carry real crits and events.
+
+## A1 — step-by-step movement
+- **No new command:** `moveOptions`, `planMove` and `move` take an optional `steps` list — the engine's step types in
+  lower case, applied in order with `MovePath.addStep` exactly as the Java client's step keys add them; a `to` hex
+  then extends the path from where the steps end (`findPathTo` from the path's end, as `MovementDisplay.extendPathTo`).
+  The gateway allows the ground steps (`forwards`, `backwards`, `turn_left/right`, the four laterals, and — for A4/A6 —
+  `go_prone`, `get_up`, `careful_stand`, `hull_down`, `unjam_rac`); anything else is `bad-request`. The whole path is
+  still one `MovePath` the server validates.
+- `MovePlan` gains `maxMp` (`MovePath.getMaxMP()`: MP left = maxMp − mpUsed) and `rolls` (the piloting rolls the
+  path calls for, `SharedUtility.getPSRList` on a copy — it clips the path it checks, as the Java client knows).
+- **Fidelity fix:** `move` now `clipToPossible()`s the path before sending, as `MovementDisplay.ready()` does (the
+  research found the gateway skipped it). The existing seat tests still pass.
+- Client: **W** step forward, **S** step back, **R / Shift+R** a turn step when no hex is planned (with a planned hex
+  they still turn its final facing), **Backspace** takes the last step (or the clicked leg) back; Orders has ↑ Step,
+  ↓ Back, ↶ ↷ and ⌫ buttons and shows "1512 facing SW · 3 of 6 MP · 3 left" plus any piloting roll after every
+  step; the envelope is recomputed from where the steps end. A clicked hex extends from the stepped end; a step after
+  a clicked leg makes that leg part of the path ("walk there, then turn and step on"). Hover previews are off while
+  stepping, so the plan on show is always what Enter sends.
+- New plan steps `stepped` / `stepped-illegal` with their sentences, Done meaning ("Done · move") and registry lines
+  (W, S, Backspace — the player guide names them, its test checks).
+- Live (`PlayActionsLiveTest.stepByStepMovementWithAMidPathStop`): forward/turn/forward compiled like a Java-built
+  `MovePath` (end, facing, 1 MP per step), a click leg from the stepped end, a smaller envelope after two steps, a
+  refused `start_jump`, and a two-step move with a mid-path stop applied by the server exactly there. Also played by
+  hand: W W R Enter moved the Rifleman to 1512 facing SW.

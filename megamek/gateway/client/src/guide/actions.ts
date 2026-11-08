@@ -71,6 +71,8 @@ function done(i: ActionInput): ActionState {
       if (i.step === "pick-destination") return off("Click a coloured hex to plan a move first — or Stand still in Orders.");
       if (i.step === "planning") return off("Working out the path…");
       if (i.step === "planned-illegal") return off("The engine can't make that move — pick another hex or gear.");
+      if (i.step === "stepped") return on("move", `Move ${unit} along these steps (Enter).`);
+      if (i.step === "stepped-illegal") return off("The engine can't take that step — Backspace takes it back.");
       break;
     case "firing":
       if (i.step === "aim") return on(`fire ${i.chosen}`, `Fire ${i.chosen} weapon${i.chosen === 1 ? "" : "s"} (Enter).`);

@@ -567,6 +567,11 @@ const keyHandlers: Record<KeyAction, (e: KeyboardEvent) => void> = {
     if (help.open) help.toggle(false);
     else if (!play.cancel()) select(null);
   },
+  "step-forward": () => play.addStep("forwards"),
+  "step-back": () => play.addStep("backwards"),
+  "undo-step": (e) => {
+    if (play.undoStep()) e.preventDefault();
+  },
   "rotate-right": () => play.rotate(1),
   "rotate-left": () => play.rotate(-1),
   "zoom-in": () => board.zoomBy(1.25),

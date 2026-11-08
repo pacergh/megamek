@@ -99,7 +99,22 @@ export const CONTROLS = [
   { id: "move-gear", groups: ["movement"], mouse: "**Walk/Run**, **Backwards**, **Jump**", does: "Choose how to move (the coloured hexes follow)." },
   { id: "move-preview", groups: ["movement"], mouse: "Hover a coloured hex", does: "Show the engine's path there." },
   { id: "move-plan", groups: ["movement"], mouse: "Click a coloured hex", does: "Plan the move; click the same hex again to turn." },
-  { id: "rotate-right", groups: ["deployment", "movement"], keys: ["R"], mouse: "**↻**", does: "Turn clockwise: the unit being placed, or a planned move's final facing." },
+  {
+    id: "step-forward",
+    groups: ["movement"],
+    keys: ["W"],
+    mouse: "**↑ Step**",
+    does: "One step forward. Orders shows the MP used and left after every step, and any piloting roll.",
+  },
+  { id: "step-back", groups: ["movement"], keys: ["S"], mouse: "**↓ Back**", does: "One step backwards." },
+  {
+    id: "undo-step",
+    groups: ["movement"],
+    keys: ["Backspace"],
+    mouse: "**⌫**",
+    does: "Take back the last step (or the clicked leg). A clicked hex goes on from where the steps end.",
+  },
+  { id: "rotate-right", groups: ["deployment", "movement"], keys: ["R"], mouse: "**↻**", does: "Turn clockwise: the unit being placed, a planned move's final facing, or one turn step." },
   { id: "rotate-left", groups: ["deployment", "movement"], keys: ["Shift+R"], mouse: "**↺**", does: "Turn anticlockwise." },
   {
     id: "deploy-confirm",

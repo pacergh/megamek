@@ -148,7 +148,7 @@ describe("PlayController steps and Done", () => {
     await reply({ type: "moveEnvelope", unitId: 10, gear: "walk", maxMp: 6, hexes: envelope });
     expect(play.step).toBe("pick-destination");
 
-    const plan = { type: "movePlan" as const, unitId: 10, gear: "walk", mpUsed: 1, moveType: "walk", end: { x: 5, y: 6 }, facing: 3, steps: [] };
+    const plan = { type: "movePlan" as const, unitId: 10, gear: "walk", mpUsed: 1, moveType: "walk", end: { x: 5, y: 6 }, facing: 3, steps: [], maxMp: 6, rolls: [] as string[] };
     play.hover({ x: 5, y: 6 });
     await reply({ ...plan, legal: true });
     expect(play.step).toBe("pick-destination");
@@ -176,6 +176,65 @@ describe("PlayController steps and Done", () => {
     expect(play.step).toBe("planned");
     expect(done().enabled).toBe(true);
     expect(enter()).toMatchObject({ type: "move", unitId: 10, to: { x: 5, y: 6 }, facing: 4 });
+  });
+
+  it("movement step by step (A1): steps, a leg from their end, undo, and Enter moves", async () => {
+    play.update(state("movement", [unit(10, 1)]));
+    await reply({ type: "moveEnvelope", unitId: 10, gear: "walk", maxMp: 6, hexes: [{ x: 5, y: 7, mp: 2, moveType: "walk", facing: 3 }] });
+    const stepPlan = (steps: string[], legal = true) => ({
+      type: "movePlan" as const,
+      unitId: 10,
+      gear: "walk",
+      legal,
+      mpUsed: steps.length,
+      moveType: "walk",
+      end: { x: 5, y: 5 + steps.filter((s) => s === "forwards").length },
+      facing: 3,
+      steps: steps.map((step, i) => ({ x: 5, y: 6, facing: 3, step, mpUsed: i + 1, moveType: "walk", legal })),
+      maxMp: 6,
+      rolls: [] as string[],
+    });
+
+    play.addStep("forwards");
+    expect(last()).toMatchObject({ type: "planMove", unitId: 10, steps: ["forwards"] });
+    expect(last()).not.toHaveProperty("to");
+    await reply(stepPlan(["forwards"]));
+    expect(last()).toMatchObject({ type: "moveOptions", steps: ["forwards"] }); // the envelope from the step's end
+    await reply({ type: "moveEnvelope", unitId: 10, gear: "walk", maxMp: 6, hexes: [{ x: 5, y: 8, mp: 3, moveType: "walk", facing: 3 }] });
+    expect(play.step).toBe("stepped");
+    expect(done()).toMatchObject({ enabled: true, hint: "move" });
+    expect(play.section.querySelector(".plan")!.textContent).toContain("1 of 6 MP · 5 left");
+
+    // R with no hex planned is a turn step; Backspace takes it back.
+    play.rotate(1);
+    expect(last()).toMatchObject({ type: "planMove", steps: ["forwards", "turn_right"] });
+    await reply(stepPlan(["forwards", "turn_right"]));
+    expect(play.undoStep()).toBe(true);
+    expect(last()).toMatchObject({ type: "planMove", steps: ["forwards"] });
+    await reply(stepPlan(["forwards"]));
+
+    // A clicked hex goes on from where the steps end; a step after it makes that leg part of the path.
+    play.click({ x: 5, y: 8 }, []);
+    expect(last()).toMatchObject({ type: "planMove", to: { x: 5, y: 8 }, steps: ["forwards"] });
+    await reply({ ...stepPlan(["forwards", "forwards", "forwards"]), end: { x: 5, y: 8 } });
+    expect(play.step).toBe("planned");
+    play.addStep("turn_left");
+    expect(last()).toMatchObject({ type: "planMove", steps: ["forwards", "forwards", "forwards", "turn_left"] });
+    expect(last()).not.toHaveProperty("to");
+    await reply(stepPlan(["forwards", "forwards", "forwards", "turn_left"]));
+
+    // An illegal step: Done off, Enter does nothing.
+    play.addStep("forwards");
+    await reply(stepPlan(["forwards", "forwards", "forwards", "turn_left", "forwards"], false));
+    expect(play.step).toBe("stepped-illegal");
+    expect(done().enabled).toBe(false);
+    expect(enter()).toBeNull();
+    play.undoStep();
+    await reply(stepPlan(["forwards", "forwards", "forwards", "turn_left"]));
+
+    // Enter: the steps go to the server as one path (it is validated there).
+    expect(enter()).toMatchObject({ type: "move", unitId: 10, steps: ["forwards", "forwards", "forwards", "turn_left"] });
+    expect(last()).not.toHaveProperty("to");
   });
 
   it("movement walk-on: entry hex then Enter enters and stops", async () => {

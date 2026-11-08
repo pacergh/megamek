@@ -36,7 +36,7 @@ describe("HelpPanel", () => {
     // Markup is rendered, not shown raw.
     expect(panel.el.textContent).not.toMatch(/\*\*/);
     const rotate = panel.el.querySelector('[data-group="deployment"] li[data-control="rotate-right"]')!;
-    expect(rotate.textContent).toBe("R or ↻Turn clockwise: the unit being placed, or a planned move's final facing.");
+    expect(rotate.textContent).toBe("R or ↻Turn clockwise: the unit being placed, a planned move's final facing, or one turn step.");
   });
 
   it("lists each phase's controls in the order you use them", () => {
@@ -48,6 +48,9 @@ describe("HelpPanel", () => {
       "move-gear",
       "move-preview",
       "move-plan",
+      "step-forward",
+      "step-back",
+      "undo-step",
       "rotate-right",
       "rotate-left",
       "move-confirm",

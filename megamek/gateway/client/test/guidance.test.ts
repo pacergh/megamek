@@ -212,7 +212,7 @@ describe("guidance: victory and leaving", () => {
 
 describe("guidance: complete copy", () => {
   const phases = [...TURN_PHASES, "lounge", "initiative", "initiative_report", "movement_report", "firing_report", "physical_report", "end", "end_report", "victory"];
-  const steps: PlanStep[] = ["none", "sending", "no-actors", "pick-unit", "pick-hex", "placed", "pick-entry", "entry-placed", "pick-destination", "planning", "planned", "planned-illegal", "pick-target", "aim", "aim-none", "pass"];
+  const steps: PlanStep[] = ["none", "sending", "no-actors", "pick-unit", "pick-hex", "placed", "pick-entry", "entry-placed", "pick-destination", "planning", "planned", "planned-illegal", "stepped", "stepped-illegal", "pick-target", "aim", "aim-none", "pass"];
   const modes: OrderMode[] = ["spectating", "waiting", "acknowledge", ...ACTING_MODES];
 
   it("every phase x mode x step x role has a non-empty message with no unfilled {var}", () => {

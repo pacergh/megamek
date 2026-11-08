@@ -179,6 +179,9 @@ changes to-hit numbers for and against you, and the heat you build.
 - Select your unit: its reachable hexes light up — green walk, yellow run, blue jump — with the MP each costs.
   **Walk/Run**, **Backwards** and **Jump** change how it moves.
 - Hover a coloured hex to see the engine's path; click it to plan; click it again, or `R` / `Shift+R`, to turn.
+- Or go **step by step**: `W` (**↑ Step**) one hex forward, `S` (**↓ Back**) one back, `R` / `Shift+R` one turn,
+  `Backspace` (**⌫**) takes the last step back. Orders shows the MP used and left after every step and any piloting
+  roll the path needs; a clicked hex goes on from where the steps end, and you can stop wherever you like.
 - `Enter`, **Done** or **Move** sends the move; **Stand still** ends the unit's movement without moving; `Esc` /
   **Undo** / **Clear** drops the plan.
 

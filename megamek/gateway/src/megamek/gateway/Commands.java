@@ -70,16 +70,23 @@ public final class Commands {
 
     /**
      * The movement envelope: every hex the unit can legally end in this turn, in this gear. For a unit that walks on
-     * this turn, {@code deployAt}/{@code deployFacing} is where it enters (see {@link Move}).
+     * this turn, {@code deployAt}/{@code deployFacing} is where it enters (see {@link Move}). {@code steps} (0.8):
+     * the envelope from the end of these steps (see {@link PlanMove}).
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record MoveOptions(String type, String requestId, int unitId, String gear, Position deployAt,
-          Integer deployFacing) {}
+          Integer deployFacing, List<String> steps) {}
 
-    /** A path to {@code to} (null = stay), ending facing {@code facing} (null = as the path ends). */
+    /**
+     * A path to {@code to} (null = stay), ending facing {@code facing} (null = as the path ends). {@code steps} (0.8):
+     * steps taken one at a time first, as the Java client's step keys add them — the engine's step types in lower case
+     * ({@code forwards}, {@code backwards}, {@code turn_left}, {@code turn_right}, {@code lateral_left}, ...,
+     * {@code go_prone}, {@code get_up}, {@code careful_stand}, {@code hull_down}, {@code unjam_rac}); {@code to} then
+     * extends the path from where the steps end.
+     */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record PlanMove(String type, String requestId, int unitId, Position to, Integer facing, String gear,
-          Position deployAt, Integer deployFacing) {}
+          Position deployAt, Integer deployFacing, List<String> steps) {}
 
     /**
      * Moves the unit along the path {@code planMove} would plan with the same arguments; {@code to} null = stand still.
@@ -89,7 +96,7 @@ public final class Commands {
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Move(String type, String requestId, int unitId, Position to, Integer facing, String gear,
-          Position deployAt, Integer deployFacing) {}
+          Position deployAt, Integer deployFacing, List<String> steps) {}
 
     /** To-hit numbers for every weapon of the unit against a target unit. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -145,9 +152,13 @@ public final class Commands {
     /** {@code moveType}: the engine's movement type for the cheapest path there ("walk", "run", "jump", ...). */
     public record ReachableHex(int x, int y, int mp, String moveType, int facing) {}
 
+    /**
+     * {@code maxMp} (0.8): the most MP the path may use in its gear (MP left = maxMp - mpUsed); {@code rolls} (0.8):
+     * the piloting rolls the path would call for, as the Java client lists them ("5: running into rubble").
+     */
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record MovePlan(String type, String requestId, int unitId, String gear, boolean legal, int mpUsed,
-          String moveType, Position end, int facing, List<PlannedStep> steps) {}
+          String moveType, Position end, int facing, List<PlannedStep> steps, int maxMp, List<String> rolls) {}
 
     /** One step of a planned path as the engine compiled it ({@code step}: "forwards", "turn_left", ...). */
     public record PlannedStep(int x, int y, int facing, String step, int mpUsed, String moveType, boolean legal) {}

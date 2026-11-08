@@ -360,6 +360,8 @@ export interface MoveOptionsRequest {
   gear?: Gear;
   deployAt?: Position;
   deployFacing?: number;
+  /** 0.8: steps taken one at a time first (the engine's step types, lower case); `to` then extends from their end. */
+  steps?: string[];
 }
 export interface PlanMoveRequest {
   type: "planMove";
@@ -370,6 +372,8 @@ export interface PlanMoveRequest {
   gear?: Gear;
   deployAt?: Position;
   deployFacing?: number;
+  /** 0.8: steps taken one at a time first (the engine's step types, lower case); `to` then extends from their end. */
+  steps?: string[];
 }
 export interface MoveRequest {
   type: "move";
@@ -382,6 +386,8 @@ export interface MoveRequest {
   /** Walk-on deployment: the hex an undeployed unit enters on (the path starts with a DEPLOY step). */
   deployAt?: Position;
   deployFacing?: number;
+  /** 0.8: steps taken one at a time first (the engine's step types, lower case); `to` then extends from their end. */
+  steps?: string[];
 }
 export interface PlanAttackRequest {
   type: "planAttack";
@@ -486,6 +492,10 @@ export interface MovePlanFrame {
   end: Position | null;
   facing: number;
   steps: PlannedStep[];
+  /** 0.8: the most MP the path may use in its gear (MP left = maxMp - mpUsed). */
+  maxMp: number;
+  /** 0.8: the piloting rolls the path would call for, as the Java client lists them. */
+  rolls: string[];
 }
 
 export interface PlannedStep {
@@ -749,6 +759,7 @@ export const COMMAND_RECORDS = {
     gear: "string?",
     deployAt: "Position?",
     deployFacing: "number?",
+    steps: "string[]?",
   } satisfies Descriptor<MoveOptionsRequest>,
   PlanMove: {
     type: "string",
@@ -759,6 +770,7 @@ export const COMMAND_RECORDS = {
     gear: "string?",
     deployAt: "Position?",
     deployFacing: "number?",
+    steps: "string[]?",
   } satisfies Descriptor<PlanMoveRequest>,
   Move: {
     type: "string",
@@ -769,6 +781,7 @@ export const COMMAND_RECORDS = {
     gear: "string?",
     deployAt: "Position?",
     deployFacing: "number?",
+    steps: "string[]?",
   } satisfies Descriptor<MoveRequest>,
   PlanAttack: { type: "string", requestId: "string?", unitId: "number", targetId: "number" } satisfies Descriptor<PlanAttackRequest>,
   Fire: {
@@ -818,6 +831,8 @@ export const COMMAND_RECORDS = {
     end: "Position|null",
     facing: "number",
     steps: "PlannedStep[]",
+    maxMp: "number",
+    rolls: "string[]",
   } satisfies Descriptor<MovePlanFrame>,
   PlannedStep: {
     x: "number",
