@@ -74,3 +74,38 @@ Branch: `spike/web-gateway` (local only, never pushed). Base: `main` @ `995e0ad5
   - `Player.getColour()` returns `megamek.client.ui.util.PlayerColour` — engine model depends on a client-UI package.
   - **The view is omniscient** (no double-blind / hidden-unit / obscured-report filtering) — SPIKE-TODO before
     exposing to players of a hidden-information game.
+
+## Milestone 4 — Live wiring on the real dedicated server
+
+- `GatewayMain` = gateway options + the **unchanged** `DedicatedServer.start(rest)` path, then
+  `Server.getServerInstance()`; `GameBridge` attaches a `GameListenerAdapter` to the server's authoritative `Game`.
+- **Only engine change:** `Server.runUnderServerLock(Runnable)` — a 3-line public hook that runs an action inside the
+  same `synchronized (serverLock)` the packet pump uses. Snapshots are built under it, so the gateway never reads a
+  half-applied packet. Building/sending never happens on the packet thread (the listener only flags work).
+- Debounce 100 ms (one packet fires a burst of entity events → one frame); identical consecutive states are not
+  re-sent; a 2 s watch tick re-attaches when the server swaps its `Game` (savegame load, post-victory reset) and
+  picks up report-only changes (reports fire no server-side event).
+- `ScenarioSeeder` (mirrors `megamek.utilities.ScenarioGameRunner`): `ScenarioLoader(file).load().createGame()` →
+  `server.setGame` → `applyDamage` → `calculatePlayerInitialCounts`, under the server lock. With `--bots`: faction 1
+  = `HeadlessClient` watcher, other factions = Princess via `BotFactory`. Without `--bots` the factions are open seats a
+  Java client can claim by player name (cross-play path; not exercised tonight).
+- Sample scenario `megamek/gateway/scenarios/GatewaySpikeDuel.mms`: Rifleman RFL-3N vs Marauder MAD-3R,
+  `AGoAC Maps/16x17 Grassland 2.board`.
+- **Verified end-to-end:** `--scenario … --bots --pace 400` with `record-frames.mjs`: 49 frames for one full game,
+  21 with unit changes (positions, facing, armor 110→19 / 184→62, heat), phases lounge→initiative_report→movement→
+  firing→end_report, both 'Meks destroyed in round 17 with the ejected pilots appearing as new units (ids 202/203),
+  then reset to lounge. Browser pane showed the board + units moving. A real captured frame is saved as
+  `megamek/gateway/docs/sample-state-frame.json`.
+- Findings:
+  - Bot-vs-bot games run at Princess speed (a whole duel in ~5–60 s). Server-side `--pace` (watcher withholds its
+    report-phase "done") is **best effort only**: `TWGameManager.resetActivePlayersDone()` pre-marks unit-less
+    players done and report phases don't reset it, so the watcher often isn't waited on. Real fix chosen: client-side
+    playback queue in the spectator page (`?step=700` default, `?step=0` = live). This is also the natural place for a
+    future anti-ghosting spectator delay.
+  - A lone ejected pilot keeps its side "alive" and Princess ignores it, so a game can stall without victory;
+    `--loop` therefore implies `--rounds 20` (watcher sends `/victory`, as ScenarioGameRunner does).
+  - After victory the server resets to the lobby and the bots disconnect; `--loop` waits for `LOUNGE`, drops the
+    watcher, pauses 8 s, reloads the scenario.
+  - Pre-existing noise in logs: `RandomUnitGenerator` ERRORs (RAT data) and an AutosaveService error line at start;
+    unrelated to the gateway.
+  - Cosmetic terrain (`ground_fluff:N`) is included in hex terrain; clients can ignore it (possible filter later).

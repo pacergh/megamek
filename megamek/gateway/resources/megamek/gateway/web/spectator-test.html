@@ -33,6 +33,8 @@
   <span>Round: <b id="round">–</b></span>
   <span>Active: <b id="active">–</b></span>
   <span>Frames: <b id="count">0</b></span>
+  <span>Queued: <b id="queued">0</b></span>
+  <span>Seq: <b id="seq">–</b></span>
 </header>
 <main>
   <div class="panel">
@@ -62,6 +64,14 @@ const OWNER_COLORS = ["#4f9de0", "#e05a4f", "#5fbf5f", "#d6b23a", "#b36fd6", "#3
 const ownerColor = new Map();
 let frameCount = 0;
 let socket;
+// Playback: state frames are queued and drawn one per STEP ms so a fast bot game can be watched; ?step=0 = live.
+const STEP = Number(new URLSearchParams(location.search).get("step") ?? 700);
+const MAX_QUEUE = 300;
+const queue = [];
+setInterval(() => {
+  if (queue.length) renderState(queue.shift());
+  $("queued").textContent = queue.length;
+}, Math.max(STEP, 50));
 
 function colorFor(owner) {
   if (!ownerColor.has(owner)) ownerColor.set(owner, OWNER_COLORS[ownerColor.size % OWNER_COLORS.length]);
@@ -89,7 +99,11 @@ function connect() {
     logFrame(event.data);
     let frame;
     try { frame = JSON.parse(event.data); } catch (e) { console.error("bad frame", e); return; }
-    if (frame.type === "state") renderState(frame);
+    if (frame.type === "state") {
+      if (STEP <= 0) { renderState(frame); return; }
+      queue.push(frame);
+      if (queue.length > MAX_QUEUE) queue.splice(0, queue.length - MAX_QUEUE);
+    }
     else if (frame.type === "error") { $("status").textContent = "error: " + frame.message; $("status").className = "bad"; }
   };
 }
@@ -124,6 +138,7 @@ function hexFill(hex) {
 
 function renderState(state) {
   $("phase").textContent = state.phase;
+  $("seq").textContent = state.seq;
   $("round").textContent = state.round ?? state.turn;
   $("active").textContent = state.activePlayer ?? "–";
   const board = state.board;

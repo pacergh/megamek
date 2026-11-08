@@ -475,6 +475,19 @@ public class Server implements Runnable {
         return gameManager.getGame();
     }
 
+    /**
+     * Runs the given action while holding the lock that packet handling holds, so that it sees the game between
+     * packets and never mid-update. Intended for read-only observers on other threads, such as the web gateway.
+     * The action must be short and must not block on anything that the packet thread could be waiting for.
+     *
+     * @param action the action to run under the server lock
+     */
+    public void runUnderServerLock(Runnable action) {
+        synchronized (serverLock) {
+            action.run();
+        }
+    }
+
     public EmailService getEmailService() {
         return mailer;
     }

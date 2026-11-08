@@ -33,20 +33,33 @@
 
 package megamek.gateway;
 
+import java.io.File;
+import java.io.ObjectInputFilter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import megamek.common.net.marshalling.SanityInputFilter;
 import megamek.logging.MMLogger;
+import megamek.server.DedicatedServer;
+import megamek.server.Server;
 
 /**
- * Entry point of the server-only build: starts the web gateway (and, from milestone 4 on, a dedicated server).
+ * Entry point of the server-only build: the regular MegaMek dedicated server (started through the unchanged
+ * {@link DedicatedServer#start(String[])} path) with the web gateway attached to its authoritative game.
  *
  * <pre>
- *   --ws-port N     gateway HTTP/WebSocket port (default 8080)
- *   --ws-host H     gateway bind address (default 0.0.0.0)
- *   --demo          publish a hardcoded fake state frame (transport test, no engine game)
+ * Gateway options (everything else is passed to the dedicated server, e.g. -port 2346 -password x savegame.sav.gz):
+ *   --ws-port N        gateway HTTP/WebSocket port (default 8080)
+ *   --ws-host H        gateway bind address (default 0.0.0.0)
+ *   --scenario FILE    load an MMS scenario into the server after it starts
+ *   --bots             with --scenario: first faction = headless watcher, all others = Princess bots (self-playing)
+ *   --rounds N         with --bots: request victory after N rounds (default 0 = play to the end)
+ *   --pace MS          with --bots: the watcher waits MS milliseconds in every report phase (default 0)
+ *   --loop             with --bots: when a game ends, reload the scenario and play again (demo kiosk mode);
+ *                      implies --rounds 20 unless --rounds is given
+ *   --demo             gateway only, no engine: publish a hardcoded fake state (transport test)
  * </pre>
  */
 public final class GatewayMain {
@@ -56,24 +69,96 @@ public final class GatewayMain {
 
     public static void main(String[] args) throws Exception {
         System.setProperty("java.awt.headless", "true");
+        // Same deserialization filter MegaMek.main installs; the in-process bots read server packets.
+        ObjectInputFilter.Config.setSerialFilter(new SanityInputFilter());
+
         int wsPort = GatewayServer.DEFAULT_PORT;
         String wsHost = "0.0.0.0";
         boolean demo = false;
+        boolean bots = false;
+        int rounds = 0;
+        long pace = 0;
+        boolean loop = false;
+        File scenario = null;
+        List<String> serverArgs = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
                 case "--ws-port" -> wsPort = Integer.parseInt(args[++i]);
                 case "--ws-host" -> wsHost = args[++i];
                 case "--demo" -> demo = true;
-                default -> LOGGER.warn("Ignoring unknown argument {}", args[i]);
+                case "--scenario" -> scenario = new File(args[++i]);
+                case "--bots" -> bots = true;
+                case "--rounds" -> rounds = Integer.parseInt(args[++i]);
+                case "--pace" -> pace = Long.parseLong(args[++i]);
+                case "--loop" -> loop = true;
+                default -> serverArgs.add(args[i]);
             }
+        }
+
+        if (loop && (rounds == 0)) {
+            // A unit-less side never loses (e.g. a lone ejected pilot keeps its team alive while bots ignore it), so a
+            // kiosk loop needs an upper bound.
+            rounds = DEFAULT_LOOP_ROUNDS;
         }
 
         GatewayServer gateway = new GatewayServer(wsHost, wsPort).start();
         Runtime.getRuntime().addShutdownHook(new Thread(gateway::close, "Gateway shutdown"));
         if (demo) {
             gateway.publishSnapshot(Frames.toJson(fakeState()));
+            Thread.currentThread().join();
+            return;
+        }
+
+        DedicatedServer.start(serverArgs.toArray(new String[0]));
+        Server server = Server.getServerInstance();
+        if (server == null) {
+            LOGGER.fatal("Dedicated server did not start; see the log above. Stopping the gateway.");
+            gateway.close();
+            System.exit(1);
+            return;
+        }
+        LOGGER.info("Dedicated server on port {}; web gateway on port {}", server.getPort(), gateway.port());
+
+        GameBridge bridge = new GameBridge(server, gateway).start();
+        Runtime.getRuntime().addShutdownHook(new Thread(bridge::close, "Gateway bridge shutdown"));
+
+        if (scenario != null) {
+            ScenarioSeeder seeder = new ScenarioSeeder(server);
+            int gameNumber = 0;
+            do {
+                gameNumber++;
+                LOGGER.info("Starting scenario game #{}", gameNumber);
+                seeder.load(scenario);
+                bridge.requestSnapshot();
+                if (!bots) {
+                    break;
+                }
+                seeder.connectBots(rounds, pace);
+                if (loop) {
+                    waitForGameOver(server);
+                    seeder.disconnectClients();
+                    Thread.sleep(LOOP_PAUSE_MILLIS);
+                }
+            } while (loop);
         }
         Thread.currentThread().join();
+    }
+
+    private static final long LOOP_PAUSE_MILLIS = 8000;
+    private static final int DEFAULT_LOOP_ROUNDS = 20;
+    private static final long GAME_TIMEOUT_MILLIS = 60L * 60 * 1000;
+
+    /** A finished game is reset to the lobby by the server; a hung one is abandoned after an hour. */
+    private static void waitForGameOver(Server server) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + GAME_TIMEOUT_MILLIS;
+        while (System.currentTimeMillis() < deadline) {
+            Thread.sleep(1000);
+            if (server.getGame().getPhase().isLounge()) {
+                LOGGER.info("Scenario game over");
+                return;
+            }
+        }
+        LOGGER.warn("Scenario game did not finish within the timeout; restarting it");
     }
 
     /** SPIKE: a hardcoded state frame in the target shape, used only to prove the transport. */
