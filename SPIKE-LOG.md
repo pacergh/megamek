@@ -27,3 +27,22 @@ Branch: `spike/web-gateway` (local only, never pushed). Base: `main` @ `995e0ad5
 | Pilot | `megamek.common.units.Crew` (`getName, getGunnery, getPiloting, getHits`) |
 | Headless scenario play | `megamek.common.scenario.ScenarioLoader(file).load().createGame()`, and `megamek.utilities.ScenarioGameRunner` (first faction = HeadlessClient watcher, other factions = Princess bots) |
 | JSON | Jackson (`jackson-databind` arrives transitively via `jackson-dataformat-yaml`) — reused, no new JSON lib |
+
+## Milestone 2 — Gateway skeleton
+
+- **Library: Javalin 6.7.0** (Apache-2.0; embeds Jetty 11, EPL-2.0/Apache-2.0) — serves the WebSocket and the static
+  page from one port. SLF4J output bridged into MegaMek's Log4j2 via `log4j-slf4j2-impl` (Apache-2.0).
+  JSON via Jackson `ObjectMapper` (already on the classpath through `jackson-dataformat-yaml`).
+- **Isolation decision:** all gateway code is a separate Gradle source set (`megamek/gateway/{src,resources,unittests}`,
+  wired by `megamek/gateway.gradle`, applied with one line at the end of `megamek/build.gradle`). Javalin therefore
+  never lands on the desktop client classpath or in `MegaMek.jar`. Checkstyle is disabled for the spike source sets.
+- Endpoints: `GET /` → redirect to `/spectator-test.html`; `GET /state` (latest snapshot JSON, curl-friendly);
+  `GET /health`; WebSocket `/ws`.
+- Protocol frames: `hello` (on connect; protocol `mm-spectator/0.1`, spectatorId, readOnly:true), `state`
+  (latest snapshot, sent right after hello and on each change), `error` (`read-only`, `bad-json`, `no-state`),
+  `pong` (reply to `{"type":"ping"}`); `{"type":"resync"}` re-sends the latest state. Anything else → `error:read-only`.
+- All socket writes go through one single-threaded executor (Jetty's blocking send is not concurrent-safe per session;
+  also keeps the game thread from blocking on slow browsers). WS idle timeout raised to 30 min + auto pings every 15 s.
+- **Verified:** `./gradlew :megamek:runGateway -PgatewayArgs="--demo"`; browser pane at http://localhost:8080/ showed
+  `hello` + fake `state`, canvas rendered 16×17 hexes + 2 units. Scripted WS check returned
+  `hello, state, error:read-only, pong, error:bad-json`.

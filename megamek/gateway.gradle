@@ -1,0 +1,81 @@
+// Web gateway spike (spike/web-gateway branch).
+//
+// The gateway lives in its own source set so that Javalin/Jetty never reach the desktop client's classpath or the
+// regular MegaMek.jar. It compiles against the engine (sourceSets.main) and adds only its own web dependencies.
+//
+//   ./gradlew :megamek:gatewayTest      - view-model and transport tests
+//   ./gradlew :megamek:runGateway       - dedicated server + gateway (add -PgatewayArgs="--scenario <file>")
+//   ./gradlew :megamek:gatewayServerJar - slim, server-only runnable jar (see build/gateway-server/)
+
+sourceSets {
+    gateway {
+        java {
+            srcDirs = ['gateway/src']
+        }
+        resources {
+            srcDirs = ['gateway/resources']
+        }
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+    gatewayTest {
+        java {
+            srcDirs = ['gateway/unittests']
+        }
+        compileClasspath += sourceSets.main.output + sourceSets.gateway.output
+        runtimeClasspath += sourceSets.main.output + sourceSets.gateway.output
+    }
+}
+
+configurations {
+    gatewayImplementation.extendsFrom implementation
+    gatewayRuntimeOnly.extendsFrom runtimeOnly
+    gatewayTestImplementation.extendsFrom gatewayImplementation, testImplementation
+    gatewayTestRuntimeOnly.extendsFrom gatewayRuntimeOnly, testRuntimeOnly
+}
+
+dependencies {
+    // Javalin 6 (Apache-2.0) embeds Jetty 11 (EPL-2.0 / Apache-2.0) and serves both WebSocket and static files.
+    gatewayImplementation 'io.javalin:javalin:6.7.0'
+    // Javalin/Jetty log through SLF4J; route that into MegaMek's existing Log4j2 (Apache-2.0).
+    gatewayRuntimeOnly 'org.apache.logging.log4j:log4j-slf4j2-impl:2.25.5'
+    // ObjectMapper; already on the engine classpath transitively via jackson-dataformat-yaml, declared explicitly here.
+    gatewayImplementation 'com.fasterxml.jackson.core:jackson-databind:2.21.2'
+}
+
+// The engine's own checkstyle/spotless rules are not tuned for spike code; keep `check` about the engine.
+tasks.named('checkstyleGateway') { enabled = false }
+tasks.named('checkstyleGatewayTest') { enabled = false }
+
+def gatewayJvmArgs = [
+        '-Djava.awt.headless=true',
+        '--add-opens', 'java.base/java.util=ALL-UNNAMED',
+        '--add-opens', 'java.base/java.util.concurrent=ALL-UNNAMED'
+]
+
+tasks.register('gatewayTest', Test) {
+    description = 'Runs the web gateway spike tests.'
+    group = 'verification'
+    testClassesDirs = sourceSets.gatewayTest.output.classesDirs
+    classpath = sourceSets.gatewayTest.runtimeClasspath
+    useJUnitPlatform()
+    // Tests read unit files from testresources/ and data/ relative to the project directory, like the engine tests.
+    workingDir = projectDir
+    jvmArgs gatewayJvmArgs
+    maxHeapSize = '2g'
+    testLogging {
+        events 'passed', 'skipped', 'failed'
+        exceptionFormat = 'full'
+        showStandardStreams = false
+    }
+}
+
+tasks.register('runGateway', JavaExec) {
+    description = 'Runs a dedicated server with the web gateway attached (from the project directory).'
+    group = 'application'
+    classpath = sourceSets.gateway.runtimeClasspath
+    mainClass = 'megamek.gateway.GatewayMain'
+    workingDir = projectDir
+    jvmArgs gatewayJvmArgs + ['-Xmx2g']
+    args((project.findProperty('gatewayArgs') ?: '').toString().tokenize(' '))
+}

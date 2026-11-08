@@ -1,0 +1,193 @@
+<!doctype html>
+<!-- MegaMek web gateway spike: read-only spectator test page. GPLv3, part of MegaMek. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MegaMek Spectator Test</title>
+<style>
+  :root { --bg: #15181c; --panel: #1f242a; --text: #d8dee6; --muted: #8b96a3; --accent: #e0a33a; --bad: #e05a4f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, sans-serif; }
+  header { padding: 8px 16px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; background: var(--panel); }
+  header b { color: var(--accent); }
+  #status.bad { color: var(--bad); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 12px; padding: 12px 16px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border-radius: 6px; padding: 8px; min-width: 0; }
+  canvas { display: block; max-width: 100%; height: auto; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 4px 0 8px; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  td, th { text-align: left; padding: 2px 4px; border-bottom: 1px solid #2c333b; white-space: nowrap; }
+  #frames, #gamelog { height: 220px; overflow: auto; font: 11px/1.35 ui-monospace, monospace; white-space: pre-wrap;
+    word-break: break-all; background: #111418; padding: 6px; border-radius: 4px; }
+  #frames div { border-bottom: 1px solid #222; padding: 2px 0; }
+  .dead { opacity: .45; text-decoration: line-through; }
+</style>
+</head>
+<body>
+<header>
+  <b>MegaMek spectator</b>
+  <span id="status">connecting…</span>
+  <span>Phase: <b id="phase">–</b></span>
+  <span>Round: <b id="round">–</b></span>
+  <span>Active: <b id="active">–</b></span>
+  <span>Frames: <b id="count">0</b></span>
+</header>
+<main>
+  <div class="panel">
+    <h2>Board <span id="boardInfo"></span></h2>
+    <canvas id="board" width="800" height="600"></canvas>
+  </div>
+  <div>
+    <div class="panel">
+      <h2>Units</h2>
+      <table><thead><tr><th>ID</th><th>Unit</th><th>Owner</th><th>Pos</th><th>F</th><th>Armor</th><th>IS</th><th>Heat</th></tr></thead>
+        <tbody id="units"></tbody></table>
+    </div>
+    <div class="panel" style="margin-top:12px">
+      <h2>Game log (latest round)</h2>
+      <div id="gamelog"></div>
+    </div>
+    <div class="panel" style="margin-top:12px">
+      <h2>Raw frames (newest first)</h2>
+      <div id="frames"></div>
+    </div>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const OWNER_COLORS = ["#4f9de0", "#e05a4f", "#5fbf5f", "#d6b23a", "#b36fd6", "#3ac9c1"];
+const ownerColor = new Map();
+let frameCount = 0;
+let socket;
+
+function colorFor(owner) {
+  if (!ownerColor.has(owner)) ownerColor.set(owner, OWNER_COLORS[ownerColor.size % OWNER_COLORS.length]);
+  return ownerColor.get(owner);
+}
+
+function logFrame(text) {
+  frameCount++;
+  $("count").textContent = frameCount;
+  const div = document.createElement("div");
+  div.textContent = new Date().toLocaleTimeString() + "  " + (text.length > 600 ? text.slice(0, 600) + " …(" + text.length + " chars)" : text);
+  const frames = $("frames");
+  frames.prepend(div);
+  while (frames.childElementCount > 200) frames.lastChild.remove();
+  console.log("frame", text.length, "chars", text.slice(0, 200));
+}
+
+function connect() {
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  const host = location.host || "localhost:8080";
+  socket = new WebSocket(proto + "//" + host + "/ws");
+  socket.onopen = () => { $("status").textContent = "connected"; $("status").className = ""; };
+  socket.onclose = () => { $("status").textContent = "disconnected – retrying"; $("status").className = "bad"; setTimeout(connect, 2000); };
+  socket.onmessage = (event) => {
+    logFrame(event.data);
+    let frame;
+    try { frame = JSON.parse(event.data); } catch (e) { console.error("bad frame", e); return; }
+    if (frame.type === "state") renderState(frame);
+    else if (frame.type === "error") { $("status").textContent = "error: " + frame.message; $("status").className = "bad"; }
+  };
+}
+
+// Flat-topped hexes in columns; odd columns (0-based x) sit half a hex lower, matching MegaMek's BoardView.
+function hexCenter(x, y, s) {
+  const h = Math.sqrt(3) * s;
+  return [s + x * 1.5 * s, h / 2 + y * h + (x & 1) * h / 2];
+}
+
+function hexPath(ctx, cx, cy, s) {
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const a = Math.PI / 3 * i;
+    ctx.lineTo(cx + s * Math.cos(a), cy + s * Math.sin(a));
+  }
+  ctx.closePath();
+}
+
+function hexFill(hex) {
+  const t = (hex.terrain || []).join(" ");
+  if (/water/.test(t)) return "#2d5f8f";
+  if (/building|fuel_tank|bldg/.test(t)) return "#7a7a7a";
+  if (/heavy_woods|ultra_woods/.test(t)) return "#1f5a2a";
+  if (/woods|jungle/.test(t)) return "#2f7a3a";
+  if (/pavement|road|bridge/.test(t)) return "#8a8270";
+  if (/rough|rubble/.test(t)) return "#7a6a50";
+  const e = Math.max(-3, Math.min(6, hex.elevation || 0));
+  const l = 38 + e * 6;
+  return "hsl(85, 25%, " + l + "%)";
+}
+
+function renderState(state) {
+  $("phase").textContent = state.phase;
+  $("round").textContent = state.round ?? state.turn;
+  $("active").textContent = state.activePlayer ?? "–";
+  const board = state.board;
+  const canvas = $("board");
+  const ctx = canvas.getContext("2d");
+  if (!board || !board.width) { ctx.clearRect(0, 0, canvas.width, canvas.height); return; }
+  $("boardInfo").textContent = board.width + "×" + board.height + (board.name ? " – " + board.name : "");
+  const s = Math.max(8, Math.min(28, Math.floor(1100 / (board.width * 1.5 + 0.5))));
+  canvas.width = Math.ceil(s * (board.width * 1.5 + 0.5));
+  canvas.height = Math.ceil(Math.sqrt(3) * s * (board.height + 0.5));
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.lineWidth = 1;
+  for (const hex of board.hexes) {
+    const [cx, cy] = hexCenter(hex.x, hex.y, s);
+    hexPath(ctx, cx, cy, s);
+    ctx.fillStyle = hexFill(hex);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(0,0,0,.35)";
+    ctx.stroke();
+    if (hex.elevation && s >= 16) {
+      ctx.fillStyle = "rgba(255,255,255,.55)";
+      ctx.font = "9px sans-serif";
+      ctx.fillText(String(hex.elevation), cx - s * 0.5, cy - s * 0.45);
+    }
+  }
+  const tbody = $("units");
+  tbody.innerHTML = "";
+  for (const unit of state.units || []) {
+    const row = document.createElement("tr");
+    if (unit.destroyed) row.className = "dead";
+    const pos = unit.pos ? unit.pos.x + "," + unit.pos.y : "off-board";
+    [unit.id, unit.name, unit.owner, pos, unit.facing, unit.armorRemaining + "/" + unit.armorMax,
+      unit.internalRemaining + "/" + unit.internalMax, unit.heat].forEach((v) => {
+      const td = document.createElement("td"); td.textContent = v ?? "–"; row.appendChild(td);
+    });
+    row.firstChild.style.color = colorFor(unit.owner);
+    tbody.appendChild(row);
+    if (!unit.pos) continue;
+    const [cx, cy] = hexCenter(unit.pos.x, unit.pos.y, s);
+    ctx.beginPath();
+    ctx.arc(cx, cy, s * 0.55, 0, Math.PI * 2);
+    ctx.fillStyle = unit.destroyed ? "#444" : colorFor(unit.owner);
+    ctx.fill();
+    ctx.strokeStyle = "#000";
+    ctx.stroke();
+    // MegaMek facing: 0 = north, clockwise in 60° steps.
+    const a = -Math.PI / 2 + (unit.facing || 0) * Math.PI / 3;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(a) * s * 0.9, cy + Math.sin(a) * s * 0.9);
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.lineWidth = 1;
+    ctx.fillStyle = "#fff";
+    ctx.font = "bold 10px sans-serif";
+    ctx.fillText(String(unit.id), cx - s * 0.3, cy + s * 0.15);
+  }
+  const log = $("gamelog");
+  log.textContent = (state.log || []).map((l) => "[" + l.round + "] " + l.text).join("\n");
+  log.scrollTop = log.scrollHeight;
+}
+
+connect();
+</script>
+</body>
+</html>

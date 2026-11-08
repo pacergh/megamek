@@ -1075,3 +1075,6 @@ tasks.register('roundTripSaveUnitsTest', Test) {
         includeTestsMatching 'megamek.common.loaders.BulkRoundTripTest'
     }
 }
+
+// Web gateway spike: separate source set, tasks and slim server jar. See gateway.gradle.
+apply from: file("gateway.gradle")
