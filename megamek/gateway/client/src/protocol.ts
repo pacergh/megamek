@@ -464,7 +464,27 @@ export type CommandRequest =
   | PhysicalRequest
   | PassRequest
   | DeployOptionsRequest
-  | DeployRequest;
+  | DeployRequest
+  | SetModeRequest
+  | SetAmmoRequest;
+
+/** 0.8: switch a weapon's mode, by name (one of the weapon's `modes` in an attack plan). */
+export interface SetModeRequest {
+  type: "setMode";
+  requestId?: string;
+  unitId: number;
+  weaponId: number;
+  mode: string;
+}
+
+/** 0.8: load a weapon from another ammunition bin (one of the weapon's `ammo` choices). */
+export interface SetAmmoRequest {
+  type: "setAmmo";
+  requestId?: string;
+  unitId: number;
+  weaponId: number;
+  ammoId: number;
+}
 
 /** Reply to a command: sent = handed to the engine (whether the engine accepted it shows in the next states). */
 export interface AckFrame {
@@ -484,6 +504,8 @@ export interface MoveEnvelopeFrame {
   gear: string;
   maxMp: number;
   hexes: ReachableHex[];
+  /** 0.8: a jammed autocannon can be cleared this turn (the `unjam_rac` step). */
+  canUnjam: boolean;
 }
 
 export interface ReachableHex {
@@ -587,6 +609,21 @@ export interface WeaponOption {
   heat: number;
   /** 0.8: the weapon can make an aimed shot in the plan's aiming mode. */
   aimable: boolean;
+  /** 0.8: the modes the weapon can switch between (empty when none) and the current one. */
+  modes: string[];
+  mode: string | null;
+  /** 0.8: the bins the weapon can be loaded from, and the one it is loaded from. */
+  ammo: AmmoChoice[];
+  ammoId: number | null;
+  /** 0.8 */
+  jammed: boolean;
+}
+
+/** Commands.AmmoChoice (0.8): an ammunition bin a weapon can be loaded from. */
+export interface AmmoChoice {
+  ammoId: number;
+  name: string;
+  shots: number;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -848,6 +885,9 @@ export const COMMAND_RECORDS = {
   Pass: { type: "string", requestId: "string?", unitId: "number" } satisfies Descriptor<PassRequest>,
   DeployOptions: { type: "string", requestId: "string?", unitId: "number" } satisfies Descriptor<DeployOptionsRequest>,
   Deploy: { type: "string", requestId: "string?", unitId: "number", at: "Position", facing: "number" } satisfies Descriptor<DeployRequest>,
+  SetMode: { type: "string", requestId: "string?", unitId: "number", weaponId: "number", mode: "string" } satisfies Descriptor<SetModeRequest>,
+  SetAmmo: { type: "string", requestId: "string?", unitId: "number", weaponId: "number", ammoId: "number" } satisfies Descriptor<SetAmmoRequest>,
+  AmmoChoice: { ammoId: "number", name: "string", shots: "number" } satisfies Descriptor<AmmoChoice>,
   Ack: {
     type: "string",
     requestId: "string|null",
@@ -863,6 +903,7 @@ export const COMMAND_RECORDS = {
     gear: "string",
     maxMp: "number",
     hexes: "ReachableHex[]",
+    canUnjam: "boolean",
   } satisfies Descriptor<MoveEnvelopeFrame>,
   ReachableHex: { x: "number", y: "number", mp: "number", moveType: "string", facing: "number" } satisfies Descriptor<ReachableHex>,
   MovePlan: {
@@ -932,6 +973,11 @@ export const COMMAND_RECORDS = {
     shotsLeft: "number|null",
     heat: "number",
     aimable: "boolean",
+    modes: "string[]",
+    mode: "string|null",
+    ammo: "AmmoChoice[]",
+    ammoId: "number|null",
+    jammed: "boolean",
   } satisfies Descriptor<WeaponOption>,
 } as const;
 

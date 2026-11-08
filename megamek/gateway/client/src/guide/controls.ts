@@ -126,6 +126,12 @@ export const CONTROLS = [
   { id: "deploy-undo", groups: ["deployment"], sameKeys: "cancel", mouse: "**Undo** or **Clear**", does: "Pick another hex." },
   { id: "move-confirm", groups: ["movement"], sameKeys: "confirm", mouse: "**Done** or **Move**", does: "Send the move." },
   { id: "move-still", groups: ["movement"], mouse: "**Stand still**", does: "End the unit's movement without moving." },
+  {
+    id: "unjam",
+    groups: ["movement"],
+    mouse: "**Unjam**",
+    does: "Spend the turn clearing a jammed autocannon (offered when one is jammed); the attempt is rolled after firing.",
+  },
   { id: "move-undo", groups: ["movement"], sameKeys: "cancel", mouse: "**Undo** or **Clear**", does: "Drop the planned path." },
 
   // Firing and physical attacks
@@ -142,6 +148,13 @@ export const CONTROLS = [
     mouse: "**↶ Twist** / **Twist ↷**, or **Flip arms**",
     does: "Turn the torso a hexside (or flip the arms) for this attack: the engine's to-hit numbers and the arc on the board follow.",
   },
+  {
+    id: "weapon-mode",
+    groups: ["firing"],
+    mouse: "The mode menu in a weapon's row",
+    does: "Switch its mode (rate of fire, …): the engine's to-hit and heat follow. Some modes change only next round.",
+  },
+  { id: "weapon-ammo", groups: ["firing"], mouse: "The ammo menu in a weapon's row", does: "Load it from another bin (e.g. slug or cluster)." },
   {
     id: "aim-shot",
     groups: ["firing"],

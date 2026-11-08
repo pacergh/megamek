@@ -529,6 +529,38 @@ export class PlayController {
     );
   }
 
+  /**
+   * Unjam (0.8 gateways): the path so far plus the engine's `unjam_rac` step, sent at once — as the Java client's
+   * Unjam button does; the server resolves the attempt at the end of the firing phase.
+   */
+  unjam(): Promise<void> {
+    const id = this.actor;
+    if (id === null || this.orders.mode !== "movement") return Promise.resolve();
+    const legPlanned = this.destination && this.plan?.legal;
+    const steps = [...(legPlanned ? stepTypes(this.plan!) : this.steps), "unjam_rac"];
+    return this.send(
+      {
+        type: "move",
+        unitId: id,
+        gear: this.gear,
+        steps,
+        ...(this.deployAt ? { deployAt: this.deployAt, deployFacing: this.deployFacing } : {}),
+      },
+      id,
+    );
+  }
+
+  /** A weapon's mode, or the bin it fires from (0.8 gateways): sent, then the engine's numbers asked for again. */
+  private async weaponSetting(request: CommandRequest): Promise<void> {
+    const ack = await this.request<ReplyFrame>(request);
+    if (!ack || ack.type !== "ack") return;
+    if (!ack.sent) {
+      this.host.toast(`Not changed: ${ack.message ?? ack.code}`);
+      return;
+    }
+    if (this.targetUnit) void this.target(this.targetUnit);
+  }
+
   /** Aim at a location of the target (0.8 gateways; only what `attackPlan.aimable` offers), or stop aiming. */
   setAim(location: string | null): void {
     if (this.orders.mode !== "firing" || !this.targetUnit) return;
@@ -783,6 +815,9 @@ export class PlayController {
           ? this.button("Enter only", "Enter the map at the chosen hex and stop (Enter)", () => void this.move(), false, !this.deployAt)
           : this.button("Stand still", "End this unit's movement without moving", () => void this.move(true)),
         this.button("Clear", "Drop the plan (Esc)", () => void this.cancel()),
+        this.envelope?.canUnjam
+          ? this.button("Unjam", "Spend the turn clearing the jammed autocannon (the unit stops where the path ends)", () => void this.unjam())
+          : null,
       ),
     );
     return lines;
@@ -826,6 +861,8 @@ export class PlayController {
               `${w.name} `,
               h("span", { class: "loc" }, w.location),
               plan.aimAt && w.aimable ? h("span", { class: "aimed", title: `Aimed at ${plan.aimAt}` }, " ✓") : null,
+              w.jammed ? h("span", { class: "jam", title: "Jammed: unjam it in the movement phase" }, " jammed") : null,
+              ...this.weaponSettings(unit.id, w),
             ),
             h("td", { class: "num" }, w.toHit !== null ? `${w.toHit}+` : w.toHitText),
             h("td", { class: "num" }, w.shotsLeft !== null ? `${w.shotsLeft}` : ""),
@@ -898,6 +935,36 @@ export class PlayController {
       );
     }
     return rows;
+  }
+
+  /** Mode and ammunition menus for a weapon that has a choice (0.8 attack plans list them). */
+  private weaponSettings(unitId: number, w: AttackPlanFrame["weapons"][number]): Node[] {
+    const menus: Node[] = [];
+    const menu = (label: string, options: [string, string][], current: string, change: (value: string) => void) => {
+      const select = h("select", { class: "setting", "aria-label": label, title: label }) as HTMLSelectElement;
+      for (const [value, text] of options) select.append(h("option", { value }, text));
+      select.value = current;
+      select.addEventListener("change", () => change(select.value));
+      return select;
+    };
+    if ((w.modes ?? []).length >= 2) {
+      menus.push(
+        menu(`Mode of ${w.name}`, w.modes.map((m) => [m, m]), w.mode ?? "", (mode) =>
+          void this.weaponSetting({ type: "setMode", unitId, weaponId: w.weaponId, mode }),
+        ),
+      );
+    }
+    if ((w.ammo ?? []).length >= 2) {
+      menus.push(
+        menu(
+          `Ammunition for ${w.name}`,
+          w.ammo.map((a) => [String(a.ammoId), `${a.name} (${a.shots})`]),
+          String(w.ammoId ?? ""),
+          (ammoId) => void this.weaponSetting({ type: "setAmmo", unitId, weaponId: w.weaponId, ammoId: Number(ammoId) }),
+        ),
+      );
+    }
+    return menus;
   }
 
   /** Twist the torso a hexside either way, or flip the arms (0.8 attack plans say what the engine allows). */

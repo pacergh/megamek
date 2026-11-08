@@ -621,3 +621,28 @@ Java client would send, validated by the server.
   (immobile bonus traded for the head penalty) and the engine resolved the fired shot at exactly the planned number;
   with the TacOps option, every weapon's called-high number is +3 and the engine resolved it at that number. Not
   played by hand: the dev gateway can't start with a shut-down target or the option set.
+
+## A4 — unjam, weapon modes and ammunition
+- **Unjam** is a movement-phase step in MegaMek, not an action: `unjam_rac` (already allowed by A1's `steps`)
+  appended to the path, sent at once — the Java client's Unjam button. `moveEnvelope.canUnjam` = `canUnjamRAC()`
+  (a jammed rotary AC; jammed Ultra/standard ACs only with the unjam-UAC option *and* a rules module where UACs can
+  jam — this fork's core module says they can't) and not jumping. The server turns the step into an unjam attempt
+  resolved after the firing phase.
+- **Modes**: new command `setMode {unitId, weaponId, mode}` — the mode by name from the weapon's `modes` (the
+  mount's own list, as the Java mode menu reads it), applied to the seat's copy (`setMode(i)`) then
+  `sendModeChange`, exactly as `FiringDisplay.changeMode` (the server doesn't echo mode changes). A mode that can't
+  switch at once takes effect next round, as the engine decides.
+- **Ammo**: new command `setAmmo {unitId, weaponId, ammoId}` — one of the weapon's `ammo` choices (usable bins of the
+  weapon's ammo type and rack size the engine lets it switch to, as the Java weapon panel filters them), loaded in the
+  seat's copy (`loadWeapon`) then `sendAmmoChange` with the bin's carrier.
+- `WeaponOption` adds `modes`, `mode`, `ammo: AmmoChoice[]` (`ammoId`, `name`, `shots`), `ammoId`, `jammed`.
+- Client: mode and ammo menus in a weapon's row (only with a real choice) that send the change and re-ask for the
+  numbers; a "jammed" tag; an **Unjam** button in Orders when the envelope allows it.
+- New test scenario `GatewayTestWeapons.mms`: Rifleman RFL-8D (two rotary AC/5s) vs Enforcer ENF-5D (LB 10-X with
+  slug and cluster bins).
+- Found on the way: `Mounted.setJammed(true)` only marks a jam *this phase*; `setJammedImmediately` jams it (the
+  tests jam a rotary AC on the server and in the seat's copy, as a jam in play would leave them).
+- Live tests: a rotary AC switched to another rate of fire (the engine's heat changes; the server's weapon follows;
+  an unknown mode is `bad-request`), the LB 10-X reloaded from its other bin (the server's weapon follows), and a
+  jammed rotary AC offered and sent for unjamming (the server marks the unit as unjamming). By hand vs Princess: the
+  left RAC to 6-shot → its heat 1 → 6.

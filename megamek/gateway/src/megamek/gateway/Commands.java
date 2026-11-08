@@ -136,6 +136,21 @@ public final class Commands {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Pass(String type, String requestId, int unitId) {}
 
+    /**
+     * Switches a weapon's mode (0.8): {@code mode} is one of the weapon's {@code modes} in the attack plan, by name.
+     * As the Java client: applied to the seat's copy, then sent with {@code sendModeChange}; a mode that can't switch
+     * at once takes effect next round, as the engine decides.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record SetMode(String type, String requestId, int unitId, int weaponId, String mode) {}
+
+    /**
+     * Loads a weapon with another ammunition bin (0.8): {@code ammoId} is one of the weapon's {@code ammo} choices in
+     * the attack plan. As the Java client: loaded in the seat's copy, then sent with {@code sendAmmoChange}.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record SetAmmo(String type, String requestId, int unitId, int weaponId, int ammoId) {}
+
     /** The hexes the unit may deploy to. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record DeployOptions(String type, String requestId, int unitId) {}
@@ -152,9 +167,10 @@ public final class Commands {
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record Ack(String type, String requestId, String command, boolean sent, String code, String message) {}
 
+    /** {@code canUnjam} (0.8): a jammed autocannon can be cleared this turn (the {@code unjam_rac} step). */
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record MoveEnvelope(String type, String requestId, int unitId, String gear, int maxMp,
-          List<ReachableHex> hexes) {}
+          List<ReachableHex> hexes, boolean canUnjam) {}
 
     /** {@code moveType}: the engine's movement type for the cheapest path there ("walk", "run", "jump", ...). */
     public record ReachableHex(int x, int y, int mp, String moveType, int facing) {}
@@ -199,9 +215,16 @@ public final class Commands {
      * One weapon against the planned target: the engine's to-hit number (null when the shot is impossible or
      * automatic, see {@code toHitText}) and its reason, whether it can fire this phase, and shots left (null = no
      * ammo needed). {@code heat} (0.8): the heat firing it adds, as the engine charges it (modes, rate of fire).
-     * {@code aimable} (0.8): the weapon can make an aimed shot in the plan's aiming mode.
+     * {@code aimable} (0.8): the weapon can make an aimed shot in the plan's aiming mode. {@code modes} (0.8): the modes
+     * it can switch between (empty when none), {@code mode} the current one; {@code ammo} (0.8): the bins it can be
+     * loaded from, {@code ammoId} the one it is loaded from (null without ammo); {@code jammed} (0.8).
      */
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record WeaponOption(int weaponId, String name, String location, Integer toHit, String toHitText,
-          String reason, boolean canFire, Integer shotsLeft, int heat, boolean aimable) {}
+          String reason, boolean canFire, Integer shotsLeft, int heat, boolean aimable, List<String> modes,
+          String mode, List<AmmoChoice> ammo, Integer ammoId, boolean jammed) {}
+
+    /** An ammunition bin a weapon can be loaded from (0.8): its equipment id, the engine's name, shots left. */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record AmmoChoice(int ammoId, String name, int shots) {}
 }

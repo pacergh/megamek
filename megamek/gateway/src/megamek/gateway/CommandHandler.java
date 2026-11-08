@@ -103,6 +103,9 @@ import megamek.gateway.Commands.PhysicalOption;
 import megamek.gateway.Commands.PhysicalPlan;
 import megamek.gateway.Commands.PlannedStep;
 import megamek.gateway.Commands.ReachableHex;
+import megamek.gateway.Commands.SetAmmo;
+import megamek.gateway.Commands.SetMode;
+import megamek.gateway.Commands.AmmoChoice;
 import megamek.gateway.Commands.WeaponOption;
 import megamek.gateway.ViewModel.Position;
 import megamek.logging.MMLogger;
@@ -122,7 +125,7 @@ final class CommandHandler {
 
     /** Request types this handler understands; anything else is not a command. */
     static final List<String> TYPES = List.of("done", "moveOptions", "planMove", "move", "planAttack", "fire",
-          "planPhysical", "physical", "pass", "deployOptions", "deploy");
+          "planPhysical", "physical", "pass", "deployOptions", "deploy", "setMode", "setAmmo");
 
     /** The physical attacks offered, as the Java client's physical display offers them for a 'Mek. */
     static final List<String> PHYSICAL_ATTACKS = List.of("punch-left", "punch-right", "kick-left", "kick-right",
@@ -157,6 +160,8 @@ final class CommandHandler {
                     case "pass" -> pass(parse(request, Pass.class));
                     case "deployOptions" -> deployOptions(parse(request, DeployOptions.class));
                     case "deploy" -> deploy(parse(request, Deploy.class));
+                    case "setMode" -> setMode(parse(request, SetMode.class));
+                    case "setAmmo" -> setAmmo(parse(request, SetAmmo.class));
                     default -> reject(requestId, type, "unknown-request", "Unknown request '" + type + "'");
                 }
             } catch (BadRequest e) {
@@ -347,6 +352,74 @@ final class CommandHandler {
         sent(request.requestId(), "physical");
     }
 
+    /** The modes a weapon can switch between, as the Java client's mode menu lists them (empty when none). */
+    static List<String> modes(WeaponMounted weapon) {
+        List<String> modes = new ArrayList<>();
+        if (weapon.hasModes() && weapon.isModeSwitchable()) {
+            for (int i = 0; i < weapon.getModesCount(); i++) {
+                modes.add(weapon.getMode(i).getName());
+            }
+        }
+        return modes;
+    }
+
+    /**
+     * The bins a weapon can be loaded from, as the Java client's weapon panel offers them: usable ammunition of the
+     * weapon's type and rack size that the engine allows it to switch to.
+     */
+    static List<AmmoChoice> ammoChoices(Entity entity, WeaponMounted weapon) {
+        List<AmmoChoice> choices = new ArrayList<>();
+        if ((weapon.getType().getAmmoType() == AmmoType.AmmoTypeEnum.NA) || (weapon.getLinkedAmmo() == null)) {
+            return choices;
+        }
+        for (AmmoMounted ammo : entity.getAmmo()) {
+            AmmoType type = ammo.getType();
+            if (ammo.isAmmoUsable() && AmmoType.canSwitchToAmmo(weapon, type)
+                  && (type.getAmmoType() == weapon.getType().getAmmoType())
+                  && (type.getRackSize() == weapon.getType().getRackSize())) {
+                choices.add(new AmmoChoice(ammo.getEquipmentNum(), ammo.getName(), ammo.getUsableShotsLeft()));
+            }
+        }
+        return choices;
+    }
+
+    /** As FiringDisplay.changeMode: switch the weapon on the seat's copy, then send the mode change. */
+    private void setMode(SetMode request) throws BadRequest {
+        Entity entity = unit(request.unitId());
+        if (!(entity.getEquipment(request.weaponId()) instanceof WeaponMounted weapon)) {
+            throw new BadRequest("bad-request", "Unit #" + entity.getId() + " has no weapon #" + request.weaponId());
+        }
+        int mode = modes(weapon).indexOf(request.mode());
+        if (mode < 0) {
+            throw new BadRequest("bad-request", weapon.getDesc() + " has no mode '" + request.mode() + "'; one of "
+                  + modes(weapon));
+        }
+        weapon.setMode(mode);
+        client.sendModeChange(entity.getId(), request.weaponId(), mode);
+        sent(request.requestId(), "setMode");
+    }
+
+    /** As the Java weapon panel: load the weapon from that bin on the seat's copy, then send the ammo change. */
+    private void setAmmo(SetAmmo request) throws BadRequest {
+        Entity entity = unit(request.unitId());
+        if (!(entity.getEquipment(request.weaponId()) instanceof WeaponMounted weapon)) {
+            throw new BadRequest("bad-request", "Unit #" + entity.getId() + " has no weapon #" + request.weaponId());
+        }
+        AmmoMounted ammo = null;
+        for (AmmoMounted candidate : entity.getAmmo()) {
+            if (candidate.getEquipmentNum() == request.ammoId()) {
+                ammo = candidate;
+            }
+        }
+        if ((ammo == null) || ammoChoices(entity, weapon).stream().noneMatch(c -> c.ammoId() == request.ammoId())) {
+            throw new BadRequest("bad-request", weapon.getDesc() + " can't be loaded from ammo #" + request.ammoId());
+        }
+        entity.loadWeapon(weapon, ammo);
+        Entity carrier = ammo.getEntity();
+        client.sendAmmoChange(entity.getId(), request.weaponId(), carrier.getEquipmentNum(ammo), carrier.getId(), 0);
+        sent(request.requestId(), "setAmmo");
+    }
+
     private void pass(Pass request) throws BadRequest {
         Entity entity = unit(request.unitId());
         Runnable send = passAction(client, game(), entity);
@@ -435,7 +508,9 @@ final class CommandHandler {
             }
         }
         hexes.sort((a, b) -> (a.y() != b.y()) ? Integer.compare(a.y(), b.y()) : Integer.compare(a.x(), b.x()));
-        send(new MoveEnvelope("moveEnvelope", request.requestId(), entity.getId(), gear, maxMp, hexes));
+        // As MovementDisplay.updateRACButton: a jammed autocannon, walking or backing up (the server checks the MP).
+        boolean canUnjam = entity.canUnjamRAC() && !"jump".equals(gear);
+        send(new MoveEnvelope("moveEnvelope", request.requestId(), entity.getId(), gear, maxMp, hexes, canUnjam));
     }
 
     private void planMove(PlanMove request) throws BadRequest {
@@ -607,7 +682,11 @@ final class CommandHandler {
             }
             weapons.add(new WeaponOption(weaponId, weapon.getDesc(), attacker.getLocationAbbr(weapon.getLocation()),
                   automatic ? null : value, toHit.getValueAsString(), toHit.getDesc(),
-                  weapon.canFire() && !weapon.isUsedThisRound(), shots, weapon.getCurrentHeat(), aimable));
+                  weapon.canFire() && !weapon.isUsedThisRound(), shots, weapon.getCurrentHeat(), aimable,
+                  modes(weapon), (weapon.hasModes() && weapon.isModeSwitchable()) ? weapon.curMode().getName() : null,
+                  ammoChoices(attacker, weapon),
+                  (weapon.getLinkedAmmo() != null) ? weapon.getLinkedAmmo().getEquipmentNum() : null,
+                  weapon.isJammed()));
         }
         int range = ((attacker.getPosition() == null) || (target.getPosition() == null)) ? -1
               : Compute.effectiveDistance(game(), attacker, target);

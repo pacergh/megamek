@@ -414,3 +414,8 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .orders-body .aim .k { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: #9aa5b1; }
 .orders-body .doll .loc.blocked { opacity: .45; }
 .orders-body .aimed { color: #ffd75e; font-weight: 700; }
+
+/* A4: weapon modes, ammo, jams */
+.orders-body select.setting { margin-left: 4px; max-width: 150px; font-size: 11px; background: #1b2026; color: var(--text);
+  border: 1px solid #39424c; border-radius: 4px; padding: 1px 2px; }
+.orders-body .jam { color: #ff8a7a; font-size: 11px; font-weight: 700; }

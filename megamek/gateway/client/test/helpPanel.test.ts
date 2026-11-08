@@ -55,12 +55,15 @@ describe("HelpPanel", () => {
       "rotate-left",
       "move-confirm",
       "move-still",
+      "unjam",
       "move-undo",
     ]);
     expect(ids("firing")).toEqual([
       "fire-target",
       "fire-weapons",
       "torso-twist",
+      "weapon-mode",
+      "weapon-ammo",
       "aim-shot",
       "called-shot",
       "fire-confirm",

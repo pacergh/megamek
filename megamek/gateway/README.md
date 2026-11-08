@@ -184,6 +184,7 @@ changes to-hit numbers for and against you, and the heat you build.
   roll the path needs; a clicked hex goes on from where the steps end, and you can stop wherever you like.
 - `Enter`, **Done** or **Move** sends the move; **Stand still** ends the unit's movement without moving; `Esc` /
   **Undo** / **Clear** drops the plan.
+- With a jammed autocannon, **Unjam** spends the turn clearing it (the attempt is rolled after firing).
 
 ### Firing
 Each unit declares its weapon attacks. All fire is resolved together at the end of the phase, so the order doesn't
@@ -192,6 +193,8 @@ matter.
   start ticked; untick what shouldn't fire.
 - **↶ Twist** / **Twist ↷** turns the torso a hexside for the attack (or **Flip arms** to fire the arm weapons
   backwards): the engine's numbers are recomputed and the forward arc is tinted on the board.
+- A weapon with modes (a rotary AC's rate of fire, …) or more than one ammo bin (slug / cluster) has menus in its
+  row; the engine's numbers and heat follow the change.
 - **Aimed shots:** when the target can't move (or your targeting computer is set to aim) the target's paper doll
   appears; click a location to aim there (weapons that can aim get a ✓). **Called shots** (TacOps option): **High**,
   **Low**, **Left**, **Right** — +3 to-hit. Aiming and calling don't mix, as in the engine.

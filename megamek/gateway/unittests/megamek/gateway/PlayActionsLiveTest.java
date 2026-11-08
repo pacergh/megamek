@@ -347,4 +347,143 @@ class PlayActionsLiveTest {
         JsonNode attack = resolved(shooter, chosen.get("name").asText());
         assertEquals(chosen.get("toHit").asInt(), attack.get("toHit").asInt(), "the engine resolved the called shot: " + attack);
     }
+
+    // -----------------------------------------------------------------------------------------------------------------
+    // A4 weapon modes, ammo and unjamming
+    // -----------------------------------------------------------------------------------------------------------------
+
+    static final File WEAPONS = new File("gateway/scenarios/GatewayTestWeapons.mms");
+
+    private megamek.common.game.Game serverGame() {
+        return (megamek.common.game.Game) harness.server.getGame();
+    }
+
+    /** Waits (pumping both seats) until the server's game satisfies {@code check}. */
+    private void awaitServer(Predicate<megamek.common.game.Game> check, String what) throws Exception {
+        long deadline = System.currentTimeMillis() + 10_000;
+        while (System.currentTimeMillis() < deadline) {
+            boolean[] ok = new boolean[1];
+            harness.server.runUnderServerLock(() -> ok[0] = check.test(serverGame()));
+            if (ok[0]) {
+                return;
+            }
+            for (Player p : players) {
+                p.pump(50);
+            }
+        }
+        throw new AssertionError("the server never saw: " + what);
+    }
+
+    /** Switches a Rotary AC to another rate of fire: the engine's heat follows, and the server's weapon too. */
+    private void switchMode(Player red) throws Exception {
+        JsonNode plan = planAttack(red, BLUE_UNIT, null, null);
+        JsonNode uac = null;
+        for (JsonNode w : plan.get("weapons")) {
+            if (w.get("modes").size() >= 2) {
+                uac = w;
+                break;
+            }
+        }
+        assertNotNull(uac, "a Rotary AC with modes: " + plan);
+        String from = uac.get("mode").asText();
+        String to = null;
+        for (JsonNode m : uac.get("modes")) {
+            if (!m.asText().equals(from)) {
+                to = m.asText();
+                break;
+            }
+        }
+        int weaponId = uac.get("weaponId").asInt();
+        JsonNode ack = red.request("{\"type\":\"setMode\",\"unitId\":" + RED_UNIT + ",\"weaponId\":" + weaponId
+              + ",\"mode\":\"" + to + "\"}");
+        assertTrue(ack.get("sent").asBoolean(), ack.toString());
+        JsonNode after = weapon(planAttack(red, BLUE_UNIT, null, null), weaponId);
+        assertEquals(to, after.get("mode").asText());
+        assertTrue(after.get("heat").asInt() != uac.get("heat").asInt(),
+              "the mode changes the shots and heat: " + uac + " -> " + after);
+        String expected = to;
+        awaitServer(g -> expected.equals(g.getEntity(RED_UNIT).getEquipment(weaponId).curMode().getName()),
+              "the Rotary AC in mode " + to);
+        JsonNode bad = red.request("{\"type\":\"setMode\",\"unitId\":" + RED_UNIT + ",\"weaponId\":" + weaponId
+              + ",\"mode\":\"Warp\"}");
+        assertEquals("bad-request", bad.get("code").asText());
+    }
+
+    /** Loads the LB 10-X from its other bin (standard / cluster): the server's weapon is loaded from it too. */
+    private void switchAmmo(Player blue) throws Exception {
+        JsonNode plan = planAttack(blue, RED_UNIT, null, null);
+        JsonNode lbx = null;
+        for (JsonNode w : plan.get("weapons")) {
+            if (w.get("ammo").size() >= 2) {
+                lbx = w;
+                break;
+            }
+        }
+        assertNotNull(lbx, "an LB 10-X with two bins: " + plan);
+        int current = lbx.get("ammoId").asInt();
+        int other = -1;
+        for (JsonNode a : lbx.get("ammo")) {
+            if (a.get("ammoId").asInt() != current) {
+                other = a.get("ammoId").asInt();
+            }
+        }
+        int weaponId = lbx.get("weaponId").asInt();
+        JsonNode ack = blue.request("{\"type\":\"setAmmo\",\"unitId\":" + BLUE_UNIT + ",\"weaponId\":" + weaponId
+              + ",\"ammoId\":" + other + "}");
+        assertTrue(ack.get("sent").asBoolean(), ack.toString());
+        assertEquals(other, weapon(planAttack(blue, RED_UNIT, null, null), weaponId).get("ammoId").asInt());
+        int loaded = other;
+        awaitServer(g -> {
+            var w = (megamek.common.equipment.WeaponMounted) g.getEntity(BLUE_UNIT).getEquipment(weaponId);
+            return (w.getLinkedAmmo() != null) && (w.getLinkedAmmo().getEquipmentNum() == loaded);
+        }, "the LB 10-X loaded from bin " + other);
+    }
+
+    @Test
+    @Timeout(value = 3, unit = TimeUnit.MINUTES)
+    void weaponModesAndAmmoAreSwitchedAsTheJavaClientDoes() throws Exception {
+        start(WEAPONS, game -> { });
+        Player first = until(p -> p.myTurn("firing"), 150);
+        if (first.unitId == RED_UNIT) {
+            switchMode(first);
+        } else {
+            switchAmmo(first);
+        }
+        JsonNode ack = first.request("{\"type\":\"fire\",\"unitId\":" + first.unitId + ",\"weaponIds\":[]}");
+        assertTrue(ack.get("sent").asBoolean(), ack.toString());
+        Player second = until(p -> (p != first) && p.myTurn("firing"), 60);
+        if (second.unitId == RED_UNIT) {
+            switchMode(second);
+        } else {
+            switchAmmo(second);
+        }
+    }
+
+    @Test
+    @Timeout(value = 3, unit = TimeUnit.MINUTES)
+    void aJammedRotaryAutocannonIsUnjammedInTheMovementPhase() throws Exception {
+        start(WEAPONS, game -> { });
+        Player red = until(p -> (p.unitId == RED_UNIT) && p.myTurn("movement"), 150);
+        // A Rotary AC jams in play: jam it in the server's game and in the seat's copy, as the server's entity update
+        // after a jam would leave them.
+        harness.server.runUnderServerLock(() -> jamRotary(serverGame().getEntity(RED_UNIT)));
+        Seat seat = harness.seat(red.playerId);
+        Seat.onClientThread(() -> jamRotary(seat.client().getGame().getEntity(RED_UNIT)));
+        JsonNode envelope = red.request("{\"type\":\"moveOptions\",\"unitId\":" + RED_UNIT + ",\"gear\":\"walk\"}");
+        assertTrue(envelope.get("canUnjam").asBoolean(), envelope.toString());
+        JsonNode ack = red.request("{\"type\":\"move\",\"unitId\":" + RED_UNIT + ",\"steps\":[\"unjam_rac\"]}");
+        assertTrue(ack.get("sent").asBoolean(), ack.toString());
+        // The server turns the step into an unjam attempt, resolved at the end of the firing phase.
+        awaitServer(g -> g.getEntity(RED_UNIT).isUnjammingRAC(), "Red unjamming its autocannon");
+    }
+
+    private static void jamRotary(Entity entity) {
+        for (megamek.common.equipment.WeaponMounted w : entity.getWeaponList()) {
+            if (w.getType().getAmmoType() == megamek.common.equipment.AmmoType.AmmoTypeEnum.AC_ROTARY) {
+                w.setJammedImmediately(true);
+                return;
+            }
+        }
+        throw new AssertionError("no Rotary AC on " + entity.getShortName());
+    }
 }

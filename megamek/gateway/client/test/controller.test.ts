@@ -145,7 +145,7 @@ describe("PlayController steps and Done", () => {
     ];
     play.update(state("movement", [unit(10, 1)]));
     expect(last().type).toBe("moveOptions");
-    await reply({ type: "moveEnvelope", unitId: 10, gear: "walk", maxMp: 6, hexes: envelope });
+    await reply({ type: "moveEnvelope", canUnjam: false, unitId: 10, gear: "walk", maxMp: 6, hexes: envelope });
     expect(play.step).toBe("pick-destination");
 
     const plan = { type: "movePlan" as const, unitId: 10, gear: "walk", mpUsed: 1, moveType: "walk", end: { x: 5, y: 6 }, facing: 3, steps: [], maxMp: 6, rolls: [] as string[] };
@@ -166,7 +166,7 @@ describe("PlayController steps and Done", () => {
 
     // Clicking the previewed hex uses the previewed path straight away; turning re-plans.
     play.cancel();
-    await reply({ type: "moveEnvelope", unitId: 10, gear: "walk", maxMp: 6, hexes: envelope });
+    await reply({ type: "moveEnvelope", canUnjam: false, unitId: 10, gear: "walk", maxMp: 6, hexes: envelope });
     play.hover({ x: 5, y: 6 });
     await reply({ ...plan, legal: true });
     play.click({ x: 5, y: 6 }, []);
@@ -180,7 +180,7 @@ describe("PlayController steps and Done", () => {
 
   it("movement step by step (A1): steps, a leg from their end, undo, and Enter moves", async () => {
     play.update(state("movement", [unit(10, 1)]));
-    await reply({ type: "moveEnvelope", unitId: 10, gear: "walk", maxMp: 6, hexes: [{ x: 5, y: 7, mp: 2, moveType: "walk", facing: 3 }] });
+    await reply({ type: "moveEnvelope", canUnjam: false, unitId: 10, gear: "walk", maxMp: 6, hexes: [{ x: 5, y: 7, mp: 2, moveType: "walk", facing: 3 }] });
     const stepPlan = (steps: string[], legal = true) => ({
       type: "movePlan" as const,
       unitId: 10,
@@ -200,7 +200,7 @@ describe("PlayController steps and Done", () => {
     expect(last()).not.toHaveProperty("to");
     await reply(stepPlan(["forwards"]));
     expect(last()).toMatchObject({ type: "moveOptions", steps: ["forwards"] }); // the envelope from the step's end
-    await reply({ type: "moveEnvelope", unitId: 10, gear: "walk", maxMp: 6, hexes: [{ x: 5, y: 8, mp: 3, moveType: "walk", facing: 3 }] });
+    await reply({ type: "moveEnvelope", canUnjam: false, unitId: 10, gear: "walk", maxMp: 6, hexes: [{ x: 5, y: 8, mp: 3, moveType: "walk", facing: 3 }] });
     expect(play.step).toBe("stepped");
     expect(done()).toMatchObject({ enabled: true, hint: "move" });
     expect(play.section.querySelector(".plan")!.textContent).toContain("1 of 6 MP · 5 left");
@@ -247,7 +247,7 @@ describe("PlayController steps and Done", () => {
     expect(play.step).toBe("entry-placed");
     expect(done()).toMatchObject({ enabled: true, hint: "enter" });
     expect(last().type).toBe("moveOptions"); // the envelope from the entry hex
-    await reply({ type: "moveEnvelope", unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
+    await reply({ type: "moveEnvelope", canUnjam: false, unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
     expect(enter()).toMatchObject({ type: "move", unitId: 10, deployAt: { x: 7, y: 0 } });
     expect(last()).not.toHaveProperty("to");
   });
@@ -258,7 +258,7 @@ describe("PlayController steps and Done", () => {
     expect(play.step).toBe("pick-target");
     expect(play.click({ x: 5, y: 8 }, [enemy])).toBe(true);
     expect(last()).toMatchObject({ type: "planAttack", unitId: 10, targetId: 20 });
-    const weapon = { name: "Medium Laser", location: "RA", toHitText: "7", reason: "", shotsLeft: null, heat: 1, aimable: false };
+    const weapon = { name: "Medium Laser", location: "RA", toHitText: "7", reason: "", shotsLeft: null, heat: 1, aimable: false, modes: [] as string[], mode: null, ammo: [], ammoId: null, jammed: false };
     await reply({
       type: "attackPlan",
       unitId: 10,
@@ -305,7 +305,7 @@ describe("PlayController steps and Done", () => {
     const enemy = unit(20, 2, { pos: { x: 5, y: 8 } });
     play.update(state("firing", [unit(10, 1), enemy]));
     play.click({ x: 5, y: 8 }, [enemy]);
-    const weapon = { weaponId: 1, name: "Medium Laser", location: "RA", toHit: 7, toHitText: "7", reason: "", canFire: true, shotsLeft: null, heat: 3, aimable: false };
+    const weapon = { weaponId: 1, name: "Medium Laser", location: "RA", toHit: 7, toHitText: "7", reason: "", canFire: true, shotsLeft: null, heat: 3, aimable: false, modes: [] as string[], mode: null, ammo: [], ammoId: null, jammed: false };
     const plan = (secondaryFacing: number, armsFlipped = false) => ({
       type: "attackPlan" as const,
       unitId: 10,
@@ -351,7 +351,7 @@ describe("PlayController steps and Done", () => {
     const enemy = unit(20, 2, { pos: { x: 5, y: 8 }, shutdown: true, locations: biped });
     play.update(state("firing", [unit(10, 1), enemy]));
     play.click({ x: 5, y: 8 }, [enemy]);
-    const weapon = { weaponId: 1, name: "Medium Laser", location: "RA", toHit: 3, toHitText: "3", reason: "", canFire: true, shotsLeft: null, heat: 3, aimable: true };
+    const weapon = { weaponId: 1, name: "Medium Laser", location: "RA", toHit: 3, toHitText: "3", reason: "", canFire: true, shotsLeft: null, heat: 3, aimable: true, modes: [] as string[], mode: null, ammo: [], ammoId: null, jammed: false };
     const plan = (extra: { aimAt?: string; called?: string; toHit?: number } = {}) => ({
       type: "attackPlan" as const,
       unitId: 10,
@@ -385,7 +385,7 @@ describe("PlayController steps and Done", () => {
     const enemy = unit(20, 2, { pos: { x: 5, y: 8 } });
     play.update(state("firing", [unit(10, 1), enemy]));
     play.click({ x: 5, y: 8 }, [enemy]);
-    const weapon = { weaponId: 1, name: "AC/5", location: "RT", toHit: 6, toHitText: "6", reason: "", canFire: true, shotsLeft: 10, heat: 1, aimable: false };
+    const weapon = { weaponId: 1, name: "AC/5", location: "RT", toHit: 6, toHitText: "6", reason: "", canFire: true, shotsLeft: 10, heat: 1, aimable: false, modes: [] as string[], mode: null, ammo: [], ammoId: null, jammed: false };
     const plan = (called: string | null) => ({
       type: "attackPlan" as const,
       unitId: 10,
@@ -414,11 +414,83 @@ describe("PlayController steps and Done", () => {
     expect(enter()).toMatchObject({ type: "fire", weaponIds: [1], called: "high" });
   });
 
+  it("weapon modes and ammunition (A4): menus send the change, then the engine's numbers are asked for again", async () => {
+    const enemy = unit(20, 2, { pos: { x: 5, y: 8 } });
+    play.update(state("firing", [unit(10, 1), enemy]));
+    play.click({ x: 5, y: 8 }, [enemy]);
+    const rac = {
+      weaponId: 3,
+      name: "Rotary AC/5",
+      location: "RA",
+      toHit: 5,
+      toHitText: "5",
+      reason: "",
+      canFire: true,
+      shotsLeft: 20,
+      heat: 1,
+      aimable: false,
+      modes: ["Single", "2-shot", "4-shot", "6-shot"],
+      mode: "Single",
+      ammo: [
+        { ammoId: 7, name: "IS Rotary AC/5 Ammo", shots: 20 },
+        { ammoId: 8, name: "IS Rotary AC/5 Ammo", shots: 20 },
+      ],
+      ammoId: 7,
+      jammed: false,
+    };
+    const plan = (weapon: typeof rac) => ({
+      type: "attackPlan" as const,
+      unitId: 10,
+      targetId: 20,
+      range: 3,
+      weapons: [weapon],
+      secondaryFacing: 0,
+      twists: [] as number[],
+      canFlipArms: false,
+      armsFlipped: false,
+      arc: [],
+      aimMode: "none",
+      aimable: [] as string[],
+      aimAt: null,
+      calls: [] as string[],
+      called: null,
+    });
+    await reply(plan(rac));
+    const [modeMenu, ammoMenu] = [...play.section.querySelectorAll<HTMLSelectElement>("select.setting")];
+    expect([...modeMenu!.options].map((o) => o.value)).toEqual(rac.modes);
+    modeMenu!.value = "4-shot";
+    modeMenu!.dispatchEvent(new Event("change"));
+    expect(last()).toMatchObject({ type: "setMode", unitId: 10, weaponId: 3, mode: "4-shot" });
+    await reply({ type: "ack", command: "setMode", sent: true, code: null, message: null });
+    expect(last()).toMatchObject({ type: "planAttack", unitId: 10, targetId: 20 });
+    await reply(plan({ ...rac, mode: "4-shot", heat: 4 }));
+    expect(play.section.querySelector<HTMLSelectElement>("select.setting")!.value).toBe("4-shot");
+
+    const ammo = [...play.section.querySelectorAll<HTMLSelectElement>("select.setting")][1]!;
+    expect(ammoMenu).toBeDefined();
+    ammo.value = "8";
+    ammo.dispatchEvent(new Event("change"));
+    expect(last()).toMatchObject({ type: "setAmmo", unitId: 10, weaponId: 3, ammoId: 8 });
+    await reply({ type: "ack", command: "setAmmo", sent: true, code: null, message: null });
+    expect(last().type).toBe("planAttack");
+    await reply(plan({ ...rac, mode: "4-shot", ammoId: 8, jammed: true }));
+    expect(play.section.querySelector(".jam")!.textContent).toBe(" jammed");
+  });
+
+  it("unjam (A4): offered when the envelope says so; sends the path with the unjam step", async () => {
+    play.update(state("movement", [unit(10, 1)]));
+    await reply({ type: "moveEnvelope", canUnjam: true, unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
+    const unjam = [...play.section.querySelectorAll<HTMLButtonElement>(".actions button")].find((b) => b.textContent === "Unjam")!;
+    expect(unjam).toBeDefined();
+    unjam.click();
+    expect(last()).toMatchObject({ type: "move", unitId: 10, steps: ["unjam_rac"] });
+  });
+
   it("flipped arms go with the attack instead of a twist (A2)", async () => {
     const enemy = unit(20, 2, { pos: { x: 5, y: 8 } });
     play.update(state("firing", [unit(10, 1), enemy]));
     play.click({ x: 5, y: 8 }, [enemy]);
-    const weapon = { weaponId: 1, name: "AC/5", location: "RT", toHit: 6, toHitText: "6", reason: "", canFire: true, shotsLeft: 10, heat: 1, aimable: false };
+    const weapon = { weaponId: 1, name: "AC/5", location: "RT", toHit: 6, toHitText: "6", reason: "", canFire: true, shotsLeft: 10, heat: 1, aimable: false, modes: [] as string[], mode: null, ammo: [], ammoId: null, jammed: false };
     const plan = (armsFlipped: boolean) => ({
       type: "attackPlan" as const,
       unitId: 10,
