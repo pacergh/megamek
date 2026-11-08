@@ -486,4 +486,85 @@ class PlayActionsLiveTest {
         }
         throw new AssertionError("no Rotary AC on " + entity.getShortName());
     }
+
+    // -----------------------------------------------------------------------------------------------------------------
+    // A5 charge, death from above, club, push
+    // -----------------------------------------------------------------------------------------------------------------
+
+    static final File JUMPERS = new File("gateway/scenarios/GatewayTestJumpers.mms");
+    static final File CLUB = new File("gateway/scenarios/GatewayTestClub.mms");
+
+    /**
+     * Plans and sends a charge / DFA at the other unit; the server then has it as that unit's attack. The engine only
+     * allows one at a unit that has finished moving, so the second unit to move makes it (the first stands still).
+     */
+    private void attackOnTheMove(String attack, String gear) throws Exception {
+        start(JUMPERS, game -> { });
+        Player mover = until(p -> p.myTurn("movement")
+              && unit(p.state, (p.unitId == RED_UNIT) ? BLUE_UNIT : RED_UNIT).get("done").asBoolean(), 150);
+        int targetId = (mover.unitId == RED_UNIT) ? BLUE_UNIT : RED_UNIT;
+        String request = "\"unitId\":" + mover.unitId + ",\"gear\":\"" + gear + "\",\"attack\":\"" + attack
+              + "\",\"targetId\":" + targetId;
+        JsonNode plan = mover.request("{\"type\":\"planMove\"," + request + "}");
+        assertEquals("movePlan", plan.get("type").asText(), plan.toString());
+        JsonNode preview = plan.get("attack");
+        assertEquals(attack, preview.get("kind").asText(), plan.toString());
+        assertEquals(targetId, preview.get("targetId").asInt());
+        assertTrue(plan.get("legal").asBoolean(), plan.toString());
+        assertFalse(preview.get("toHit").isNull(), "the engine has a to-hit number: " + preview);
+        assertTrue(preview.get("damage").asInt() > 0, preview.toString());
+        assertTrue(preview.get("damageTaken").asInt() > 0, preview.toString());
+        String last = plan.get("steps").get(plan.get("steps").size() - 1).get("step").asText();
+        assertEquals(attack, last, "the path ends with the " + attack + " step");
+
+        JsonNode ack = mover.request("{\"type\":\"move\"," + request + "}");
+        assertTrue(ack.get("sent").asBoolean(), ack.toString());
+        int id = mover.unitId;
+        awaitServer(g -> "charge".equals(attack) ? g.getEntity(id).isCharging() : g.getEntity(id).isMakingDfa(),
+              "the " + attack + " declared by unit " + id);
+    }
+
+    @Test
+    @Timeout(value = 3, unit = TimeUnit.MINUTES)
+    void aChargeIsDeclaredWithItsMove() throws Exception {
+        attackOnTheMove("charge", "walk");
+    }
+
+    @Test
+    @Timeout(value = 3, unit = TimeUnit.MINUTES)
+    void deathFromAboveIsDeclaredWithItsJump() throws Exception {
+        attackOnTheMove("dfa", "jump");
+    }
+
+    @Test
+    @Timeout(value = 3, unit = TimeUnit.MINUTES)
+    void aClubAndAPushAreOfferedAndTheEngineResolvesTheClub() throws Exception {
+        start(CLUB, game -> { });
+        Player red = until(p -> (p.unitId == RED_UNIT) && p.myTurn("physical"), 180);
+        JsonNode plan = red.request("{\"type\":\"planPhysical\",\"unitId\":" + RED_UNIT + ",\"targetId\":" + BLUE_UNIT + "}");
+        JsonNode club = null;
+        JsonNode push = null;
+        for (JsonNode o : plan.get("options")) {
+            if ("club".equals(o.get("attack").asText())) {
+                club = o;
+            } else if ("push".equals(o.get("attack").asText())) {
+                push = o;
+            }
+        }
+        assertNotNull(club, "the Hatchetman's hatchet: " + plan);
+        assertNotNull(push, plan.toString());
+        assertFalse(club.get("toHit").isNull(), club.toString());
+        assertEquals(9, club.get("damage").asInt(), "a hatchet does a fifth of the 'Mek's 45 tons: " + club);
+
+        JsonNode ack = red.request("{\"type\":\"physical\",\"unitId\":" + RED_UNIT + ",\"targetId\":" + BLUE_UNIT
+              + ",\"attack\":\"club\"}");
+        assertTrue(ack.get("sent").asBoolean(), ack.toString());
+        Player after = until(p -> (p == red) && (p.state != null)
+              && "physical_report".equals(p.state.path("phase").asText()), 90);
+        boolean reported = false;
+        for (JsonNode line : after.state.get("log")) {
+            reported |= line.get("text").asText().contains("Hatchet");
+        }
+        assertTrue(reported, "the engine reported the hatchet attack: " + after.state.get("log"));
+    }
 }

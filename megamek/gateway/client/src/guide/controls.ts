@@ -127,6 +127,12 @@ export const CONTROLS = [
   { id: "move-confirm", groups: ["movement"], sameKeys: "confirm", mouse: "**Done** or **Move**", does: "Send the move." },
   { id: "move-still", groups: ["movement"], mouse: "**Stand still**", does: "End the unit's movement without moving." },
   {
+    id: "charge",
+    groups: ["movement"],
+    mouse: "**Charge** (or **DFA** when jumping), then click an enemy",
+    does: "Ram (or jump onto) an enemy that has already moved: the engine shows the odds and damage; Enter moves and declares it.",
+  },
+  {
     id: "unjam",
     groups: ["movement"],
     mouse: "**Unjam**",
@@ -173,6 +179,12 @@ export const CONTROLS = [
     groups: ["physical"],
     mouse: "Click an adjacent enemy",
     does: "See punch, kick and push with to-hit and damage; the likeliest hit is pre-selected.",
+  },
+  {
+    id: "physical-club",
+    groups: ["physical"],
+    mouse: "**club** in the options",
+    does: "Swing a club or hatchet the unit carries (it appears when it has one); push is there too.",
   },
   { id: "physical-confirm", groups: ["physical"], sameKeys: "confirm", mouse: "**Done** or **Attack**", does: "Make the attack." },
   { id: "fire-none", groups: ["firing", "physical"], mouse: "**No attack**", does: "This unit doesn't attack this phase." },

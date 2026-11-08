@@ -148,7 +148,7 @@ describe("PlayController steps and Done", () => {
     await reply({ type: "moveEnvelope", canUnjam: false, unitId: 10, gear: "walk", maxMp: 6, hexes: envelope });
     expect(play.step).toBe("pick-destination");
 
-    const plan = { type: "movePlan" as const, unitId: 10, gear: "walk", mpUsed: 1, moveType: "walk", end: { x: 5, y: 6 }, facing: 3, steps: [], maxMp: 6, rolls: [] as string[] };
+    const plan = { type: "movePlan" as const, unitId: 10, gear: "walk", mpUsed: 1, moveType: "walk", end: { x: 5, y: 6 }, facing: 3, steps: [], maxMp: 6, rolls: [] as string[], attack: null };
     play.hover({ x: 5, y: 6 });
     await reply({ ...plan, legal: true });
     expect(play.step).toBe("pick-destination");
@@ -193,6 +193,7 @@ describe("PlayController steps and Done", () => {
       steps: steps.map((step, i) => ({ x: 5, y: 6, facing: 3, step, mpUsed: i + 1, moveType: "walk", legal })),
       maxMp: 6,
       rolls: [] as string[],
+      attack: null,
     });
 
     play.addStep("forwards");
@@ -235,6 +236,51 @@ describe("PlayController steps and Done", () => {
     // Enter: the steps go to the server as one path (it is validated there).
     expect(enter()).toMatchObject({ type: "move", unitId: 10, steps: ["forwards", "forwards", "forwards", "turn_left"] });
     expect(last()).not.toHaveProperty("to");
+  });
+
+  it("charge and death from above (A5): pick the attack, click an enemy, the engine's odds, then Enter", async () => {
+    const enemy = unit(20, 2, { pos: { x: 5, y: 8 }, done: true });
+    play.update(state("movement", [unit(10, 1, { move: { walk: 4, run: 6, jump: 4 } }), enemy]));
+    await reply({ type: "moveEnvelope", canUnjam: false, unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
+    const button = (label: string) => [...play.section.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label)!;
+    expect(button("DFA")).toBeDefined(); // the unit has jump jets
+    button("Charge").click();
+    expect(play.step).toBe("melee-target");
+    expect(done().enabled).toBe(false);
+    play.click({ x: 5, y: 8 }, [enemy]);
+    expect(last()).toMatchObject({ type: "planMove", unitId: 10, gear: "walk", attack: "charge", targetId: 20 });
+    const plan = (toHit: number | null) => ({
+      type: "movePlan" as const,
+      unitId: 10,
+      gear: "walk",
+      legal: toHit !== null,
+      mpUsed: 3,
+      moveType: "run",
+      end: { x: 5, y: 7 },
+      facing: 3,
+      steps: [{ x: 5, y: 7, facing: 3, step: "charge", mpUsed: 3, moveType: "run", legal: toHit !== null }],
+      maxMp: 6,
+      rolls: [] as string[],
+      attack: { kind: "charge", targetId: 20, toHit, toHitText: toHit === null ? "Impossible" : String(toHit), reason: toHit === null ? "Target must be done with movement" : "", damage: 22, damageTaken: 6 },
+    });
+    await reply(plan(null));
+    expect(play.step).toBe("melee-illegal");
+    expect(enter()).toBeNull();
+    expect(play.section.querySelector(".plan")!.textContent).toContain("Target must be done with movement");
+    play.click({ x: 5, y: 8 }, [enemy]);
+    await reply(plan(7));
+    expect(play.step).toBe("melee-planned");
+    expect(done()).toMatchObject({ enabled: true, hint: "attack" });
+    expect(play.section.querySelector(".plan")!.textContent).toBe("Charge Unit 20: 7+ · deals 22 · takes 6");
+    expect(enter()).toMatchObject({ type: "move", unitId: 10, attack: "charge", targetId: 20, gear: "walk" });
+
+    // Death from above always jumps.
+    await reply({ type: "ack", command: "move", sent: true, code: null, message: null });
+    play.cancel();
+    await flush();
+    button("DFA").click();
+    play.click({ x: 5, y: 8 }, [enemy]);
+    expect(last()).toMatchObject({ type: "planMove", gear: "jump", attack: "dfa", targetId: 20 });
   });
 
   it("movement walk-on: entry hex then Enter enters and stops", async () => {

@@ -48,6 +48,9 @@ export const GUIDE_TEXT = {
       stepped:
         "Stepping: [W] forward, [S] back, [R] / [Shift+R] turn, [Backspace] takes a step back — or click a coloured hex to go on from here. [Enter] or **Done** moves.",
       "stepped-illegal": "The engine can't take that step (the red part) — [Backspace] to take it back.",
+      "melee-target": "Charge or death from above with {unit}: click an enemy that has finished moving. [Esc] goes back to moving.",
+      "melee-planned": "The engine's odds and damage are in Orders — [Enter] or **Done** moves and declares the attack. [Esc] cancels.",
+      "melee-illegal": "The engine says that attack can't be made (the reason is in Orders) — click another enemy, or [Esc].",
     },
     firing: {
       "pick-unit": "Firing — choose a unit to fire: click it on the board or its button in **Orders**.",

@@ -55,6 +55,7 @@ describe("HelpPanel", () => {
       "rotate-left",
       "move-confirm",
       "move-still",
+      "charge",
       "unjam",
       "move-undo",
     ]);
@@ -71,7 +72,7 @@ describe("HelpPanel", () => {
       "fire-undo",
       "fire-lines",
     ]);
-    expect(ids("physical")).toEqual(["physical-target", "physical-confirm", "fire-none", "fire-undo"]);
+    expect(ids("physical")).toEqual(["physical-target", "physical-club", "physical-confirm", "fire-none", "fire-undo"]);
   });
 
   it("starts closed; the button and toggle() open and close it, moving focus sensibly", () => {

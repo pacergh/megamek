@@ -50,6 +50,9 @@ import megamek.common.CalledShot;
 import megamek.common.LosEffects;
 import megamek.common.ManeuverType;
 import megamek.common.ToHitData;
+import megamek.common.actions.ChargeAttackAction;
+import megamek.common.actions.ClubAttackAction;
+import megamek.common.actions.DfaAttackAction;
 import megamek.common.actions.EntityAction;
 import megamek.common.actions.FlipArmsAction;
 import megamek.common.actions.KickAttackAction;
@@ -67,6 +70,7 @@ import megamek.common.enums.GamePhase;
 import megamek.common.enums.MoveStepType;
 import megamek.common.equipment.AmmoMounted;
 import megamek.common.equipment.AmmoType;
+import megamek.common.equipment.MiscMounted;
 import megamek.common.equipment.WeaponMounted;
 import megamek.common.game.Game;
 import megamek.common.moves.MovePath;
@@ -93,6 +97,7 @@ import megamek.gateway.Commands.Fire;
 import megamek.gateway.Commands.Move;
 import megamek.gateway.Commands.MoveEnvelope;
 import megamek.gateway.Commands.MoveOptions;
+import megamek.gateway.Commands.MoveAttack;
 import megamek.gateway.Commands.MovePlan;
 import megamek.gateway.Commands.Pass;
 import megamek.gateway.Commands.PlanAttack;
@@ -220,7 +225,7 @@ final class CommandHandler {
         Entity entity = unit(request.unitId());
         try (Placement ignored = place(entity, request.deployAt(), request.deployFacing())) {
             MovePath path = plan(entity, request.to(), request.facing(), request.gear(), request.deployAt() != null,
-                  request.steps());
+                  request.steps(), request.attack(), request.targetId());
             // As MovementDisplay.ready(): the path is clipped to its legal part before it is sent.
             path.clipToPossible();
             client.moveEntity(entity.getId(), path);
@@ -335,10 +340,15 @@ final class CommandHandler {
         switch (attack) {
             case "punch-left" -> actions.add(punch(entity, target, PunchAttackAction.LEFT));
             case "punch-right" -> actions.add(punch(entity, target, PunchAttackAction.RIGHT));
-            case "punch-both" -> {
-                // As the Java client's Punch button with both arms able: one action per arm.
-                actions.add(punch(entity, target, PunchAttackAction.LEFT));
-                actions.add(punch(entity, target, PunchAttackAction.RIGHT));
+            // As the Java client's Punch button with both arms able: one BOTH action (the server splits it).
+            case "punch-both" -> actions.add(punch(entity, target, PunchAttackAction.BOTH));
+            case "club" -> {
+                MiscMounted club = entity.getClubs().isEmpty() ? null : entity.getClubs().getFirst();
+                if (club == null) {
+                    throw new BadRequest("bad-request", entity.getShortName() + " has no club");
+                }
+                actions.add(new ClubAttackAction(entity.getId(), target.getTargetType(), target.getId(), club,
+                      ToHitData.HIT_NORMAL, false));
             }
             case "kick-left" -> actions.add(new KickAttackAction(entity.getId(), target.getTargetType(),
                   target.getId(), KickAttackAction.LEFT));
@@ -522,7 +532,8 @@ final class CommandHandler {
 
     private void planMove(PlanMove request, Entity entity, boolean walkOn) throws BadRequest {
         String gear = gear(request.gear());
-        MovePath path = plan(entity, request.to(), request.facing(), gear, walkOn, request.steps());
+        MovePath path = plan(entity, request.to(), request.facing(), gear, walkOn, request.steps(), request.attack(),
+              request.targetId());
         List<PlannedStep> steps = new ArrayList<>();
         Vector<MoveStep> stepVector = path.getStepVector();
         for (int i = 0; i < stepVector.size(); i++) {
@@ -542,7 +553,79 @@ final class CommandHandler {
         }
         send(new MovePlan("movePlan", request.requestId(), entity.getId(), gear, legal, path.getMpUsed(),
               moveType(path.getLastStepMovementType()), (end == null) ? null : new Position(end.getX(), end.getY()),
-              path.getFinalFacing(), steps, path.getMaxMP(), rolls));
+              path.getFinalFacing(), steps, path.getMaxMP(), rolls, moveAttack(entity, path, request.attack(),
+                    request.targetId())));
+    }
+
+    /**
+     * The charge / death-from-above preview MovementDisplay shows before it asks to confirm: the engine's to-hit for
+     * the path (computed on a copy — it compiles and clips the path it is given), the damage dealt and taken.
+     */
+    private @Nullable MoveAttack moveAttack(Entity entity, MovePath path, @Nullable String attack,
+          @Nullable Integer targetId) throws BadRequest {
+        if (attack == null) {
+            return null;
+        }
+        Entity target = unit(targetId);
+        ToHitData toHit;
+        int damage;
+        int taken;
+        if ("charge".equals(attack)) {
+            boolean tacOps = game().getOptions().booleanOption(OptionsConstants.ADVANCED_COMBAT_TAC_OPS_CHARGE_DAMAGE);
+            toHit = new ChargeAttackAction(entity.getId(), target.getTargetType(), target.getId(), target.getPosition())
+                  .toHit(game(), path.clone());
+            damage = ChargeAttackAction.getDamageFor(entity, tacOps, path.getHexesMoved());
+            taken = ChargeAttackAction.getDamageTakenBy(entity, target, tacOps, path.getHexesMoved());
+        } else {
+            toHit = DfaAttackAction.toHit(game(), entity.getId(), target, path.clone());
+            damage = DfaAttackAction.getDamageFor(entity, target.isConventionalInfantry());
+            taken = DfaAttackAction.getDamageTakenBy(entity);
+        }
+        int value = toHit.getValue();
+        boolean automatic = (value == TargetRoll.IMPOSSIBLE) || (value == TargetRoll.AUTOMATIC_FAIL)
+              || (value == TargetRoll.AUTOMATIC_SUCCESS);
+        return new MoveAttack(attack, target.getId(), automatic ? null : value, toHit.getValueAsString(),
+              toHit.getDesc(), damage, taken);
+    }
+
+    /**
+     * A charge or death from above, as MovementDisplay builds one: the path finder extends the path to the target's
+     * hex with the CHARGE / DFA step type (a DFA jumps: START_JUMP first), the last step is swapped for that step if the
+     * finder didn't end with it, and the target is put on it — the server builds the attack from it.
+     */
+    private MovePath attackPath(Entity entity, String gearName, boolean walkOn, @Nullable List<String> stepsFirst,
+          String attack, @Nullable Integer targetId) throws BadRequest {
+        if (!List.of("charge", "dfa").contains(attack)) {
+            throw new BadRequest("bad-request", "attack must be charge or dfa");
+        }
+        if (targetId == null) {
+            throw new BadRequest("bad-request", "a " + attack + " needs a targetId");
+        }
+        Entity target = unit(targetId);
+        if (target.getPosition() == null) {
+            throw new BadRequest("bad-request", target.getShortName() + " is not on the board");
+        }
+        MoveStepType type = "charge".equals(attack) ? MoveStepType.CHARGE : MoveStepType.DFA;
+        String gear = "dfa".equals(attack) ? "jump" : gear(gearName);
+        MovePath path = new MovePath(game(), entity);
+        if ("jump".equals(gear)) {
+            path.addStep(MoveStepType.START_JUMP);
+        }
+        if (walkOn) {
+            path.addStep(MoveStepType.DEPLOY);
+        }
+        addSteps(path, stepsFirst);
+        Coords dest = target.getPosition();
+        path.findPathTo(dest, type);
+        if (dest.equals(path.getFinalCoords()) && (path.getLastStep() != null)
+              && (path.getLastStep().getType() != type)) {
+            path.removeLastStep();
+            path.addStep(type);
+        }
+        if ((path.getLastStep() != null) && (path.getLastStep().getType() == type)) {
+            path.getLastStep().setTarget(target);
+        }
+        return path;
     }
 
     /** Step types a browser may add one at a time (movement-phase steps of ground units; jumps come from the gear). */
@@ -570,6 +653,14 @@ final class CommandHandler {
      */
     private MovePath plan(Entity entity, Position to, Integer facing, String gearName, boolean walkOn,
           @Nullable List<String> stepsFirst) throws BadRequest {
+        return plan(entity, to, facing, gearName, walkOn, stepsFirst, null, null);
+    }
+
+    private MovePath plan(Entity entity, Position to, Integer facing, String gearName, boolean walkOn,
+          @Nullable List<String> stepsFirst, @Nullable String attack, @Nullable Integer targetId) throws BadRequest {
+        if (attack != null) {
+            return attackPath(entity, gearName, walkOn, stepsFirst, attack, targetId);
+        }
         String gear = gear(gearName);
         if (entity.getPosition() == null) {
             throw new BadRequest("unsupported", entity.getShortName() + " is not on the board (walk-on units need "
@@ -852,7 +943,11 @@ final class CommandHandler {
         Entity target = unit(request.targetId());
         boolean infantry = target.isConventionalInfantry();
         List<PhysicalOption> options = new ArrayList<>();
-        for (String attack : PHYSICAL_ATTACKS) {
+        List<String> attacks = new ArrayList<>(PHYSICAL_ATTACKS);
+        if (!attacker.getClubs().isEmpty()) {
+            attacks.add("club");
+        }
+        for (String attack : attacks) {
             ToHitData toHit;
             int damage;
             switch (attack) {
@@ -865,6 +960,12 @@ final class CommandHandler {
                     int leg = attack.endsWith("left") ? KickAttackAction.LEFT : KickAttackAction.RIGHT;
                     toHit = KickAttackAction.toHit(game(), attacker.getId(), target, leg);
                     damage = KickAttackAction.getDamageFor(attacker, leg, infantry);
+                }
+                case "club" -> {
+                    // As PhysicalDisplay: the unit's club, an uncalled blow, no two-handed swing.
+                    MiscMounted club = attacker.getClubs().getFirst();
+                    toHit = ClubAttackAction.toHit(game(), attacker.getId(), target, club, ToHitData.HIT_NORMAL, false);
+                    damage = ClubAttackAction.getDamageFor(attacker, club, infantry, false);
                 }
                 default -> {
                     toHit = PushAttackAction.toHit(game(), attacker.getId(), target);

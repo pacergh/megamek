@@ -185,6 +185,8 @@ changes to-hit numbers for and against you, and the heat you build.
 - `Enter`, **Done** or **Move** sends the move; **Stand still** ends the unit's movement without moving; `Esc` /
   **Undo** / **Clear** drops the plan.
 - With a jammed autocannon, **Unjam** spends the turn clearing it (the attempt is rolled after firing).
+- **Charge** (or **DFA** — death from above — for a unit with jump jets), then click an enemy that has already moved:
+  the engine plans the path, shows the odds and the damage dealt and taken; `Enter` moves and declares the attack.
 
 ### Firing
 Each unit declares its weapon attacks. All fire is resolved together at the end of the phase, so the order doesn't
@@ -203,7 +205,8 @@ matter.
 
 ### Physical attacks
 Units next to an enemy can punch, kick or push it. Resolved together at the end of the phase.
-- Click an adjacent enemy for punch, kick and push with to-hit and damage; the likeliest hit is pre-selected.
+- Click an adjacent enemy for punch, kick and push with to-hit and damage; the likeliest hit is pre-selected. A unit
+  with a club or hatchet gets a **club** option too.
 - `Enter`, **Done** or **Attack** makes it; **No attack** skips; `Esc` / **Undo** picks another target.
 
 ### Reports & end of round

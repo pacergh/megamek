@@ -82,11 +82,13 @@ public final class Commands {
      * steps taken one at a time first, as the Java client's step keys add them — the engine's step types in lower case
      * ({@code forwards}, {@code backwards}, {@code turn_left}, {@code turn_right}, {@code lateral_left}, ...,
      * {@code go_prone}, {@code get_up}, {@code careful_stand}, {@code hull_down}, {@code unjam_rac}); {@code to} then
-     * extends the path from where the steps end.
+     * extends the path from where the steps end. {@code attack} (0.8): {@code charge} or {@code dfa} (death from
+     * above; jump gear) at unit {@code targetId} — the path then runs to the target's hex and ends with that step, as
+     * the Java client's Charge / DFA buttons build it ({@code to} and {@code facing} are ignored).
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record PlanMove(String type, String requestId, int unitId, Position to, Integer facing, String gear,
-          Position deployAt, Integer deployFacing, List<String> steps) {}
+          Position deployAt, Integer deployFacing, List<String> steps, String attack, Integer targetId) {}
 
     /**
      * Moves the unit along the path {@code planMove} would plan with the same arguments; {@code to} null = stand still.
@@ -96,7 +98,7 @@ public final class Commands {
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Move(String type, String requestId, int unitId, Position to, Integer facing, String gear,
-          Position deployAt, Integer deployFacing, List<String> steps) {}
+          Position deployAt, Integer deployFacing, List<String> steps, String attack, Integer targetId) {}
 
     /**
      * To-hit numbers for every weapon of the unit against a target unit. {@code twist} / {@code flipArms} (0.8): as if
@@ -123,7 +125,8 @@ public final class Commands {
 
     /**
      * Declares one physical attack: {@code attack} is one of the options {@code planPhysical} lists
-     * ({@code punch-left}, {@code punch-right}, {@code punch-both}, {@code kick-left}, {@code kick-right}, {@code push}).
+     * ({@code punch-left}, {@code punch-right}, {@code punch-both}, {@code kick-left}, {@code kick-right}, {@code push},
+     * and (0.8) {@code club} with the unit's first club).
      * To declare none, send {@code fire} with no weapons.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -177,11 +180,22 @@ public final class Commands {
 
     /**
      * {@code maxMp} (0.8): the most MP the path may use in its gear (MP left = maxMp - mpUsed); {@code rolls} (0.8):
-     * the piloting rolls the path would call for, as the Java client lists them ("5: running into rubble").
+     * the piloting rolls the path would call for, as the Java client lists them ("5: running into rubble");
+     * {@code attack} (0.8): the charge / death from above the path ends with, or null.
      */
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record MovePlan(String type, String requestId, int unitId, String gear, boolean legal, int mpUsed,
-          String moveType, Position end, int facing, List<PlannedStep> steps, int maxMp, List<String> rolls) {}
+          String moveType, Position end, int facing, List<PlannedStep> steps, int maxMp, List<String> rolls,
+          MoveAttack attack) {}
+
+    /**
+     * A charge or death from above (0.8), as the Java client previews it before asking to confirm: the engine's
+     * to-hit (null when impossible, see {@code toHitText}) and reason, the damage it would deal and the damage the
+     * attacker would take.
+     */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record MoveAttack(String kind, int targetId, Integer toHit, String toHitText, String reason, int damage,
+          int damageTaken) {}
 
     /** One step of a planned path as the engine compiled it ({@code step}: "forwards", "turn_left", ...). */
     public record PlannedStep(int x, int y, int facing, String step, int mpUsed, String moveType, boolean legal) {}

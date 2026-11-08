@@ -374,6 +374,9 @@ export interface PlanMoveRequest {
   deployFacing?: number;
   /** 0.8: steps taken one at a time first (the engine's step types, lower case); `to` then extends from their end. */
   steps?: string[];
+  /** 0.8: "charge" or "dfa" (death from above, jump gear) at `targetId`: the path runs to it and ends with that step. */
+  attack?: string;
+  targetId?: number;
 }
 export interface MoveRequest {
   type: "move";
@@ -388,6 +391,9 @@ export interface MoveRequest {
   deployFacing?: number;
   /** 0.8: steps taken one at a time first (the engine's step types, lower case); `to` then extends from their end. */
   steps?: string[];
+  /** 0.8: "charge" or "dfa" (death from above, jump gear) at `targetId`: the path runs to it and ends with that step. */
+  attack?: string;
+  targetId?: number;
 }
 export interface PlanAttackRequest {
   type: "planAttack";
@@ -532,6 +538,8 @@ export interface MovePlanFrame {
   maxMp: number;
   /** 0.8: the piloting rolls the path would call for, as the Java client lists them. */
   rolls: string[];
+  /** 0.8: the charge / death from above the path ends with (the engine's preview), or null. */
+  attack: MoveAttack | null;
 }
 
 export interface PlannedStep {
@@ -617,6 +625,18 @@ export interface WeaponOption {
   ammoId: number | null;
   /** 0.8 */
   jammed: boolean;
+}
+
+/** Commands.MoveAttack (0.8): a charge / death from above as the engine previews it. */
+export interface MoveAttack {
+  kind: string;
+  targetId: number;
+  /** null when impossible (see toHitText / reason). */
+  toHit: number | null;
+  toHitText: string;
+  reason: string;
+  damage: number;
+  damageTaken: number;
 }
 
 /** Commands.AmmoChoice (0.8): an ammunition bin a weapon can be loaded from. */
@@ -841,6 +861,8 @@ export const COMMAND_RECORDS = {
     deployAt: "Position?",
     deployFacing: "number?",
     steps: "string[]?",
+    attack: "string?",
+    targetId: "number?",
   } satisfies Descriptor<PlanMoveRequest>,
   Move: {
     type: "string",
@@ -852,6 +874,8 @@ export const COMMAND_RECORDS = {
     deployAt: "Position?",
     deployFacing: "number?",
     steps: "string[]?",
+    attack: "string?",
+    targetId: "number?",
   } satisfies Descriptor<MoveRequest>,
   PlanAttack: {
     type: "string",
@@ -888,6 +912,15 @@ export const COMMAND_RECORDS = {
   SetMode: { type: "string", requestId: "string?", unitId: "number", weaponId: "number", mode: "string" } satisfies Descriptor<SetModeRequest>,
   SetAmmo: { type: "string", requestId: "string?", unitId: "number", weaponId: "number", ammoId: "number" } satisfies Descriptor<SetAmmoRequest>,
   AmmoChoice: { ammoId: "number", name: "string", shots: "number" } satisfies Descriptor<AmmoChoice>,
+  MoveAttack: {
+    kind: "string",
+    targetId: "number",
+    toHit: "number|null",
+    toHitText: "string",
+    reason: "string",
+    damage: "number",
+    damageTaken: "number",
+  } satisfies Descriptor<MoveAttack>,
   Ack: {
     type: "string",
     requestId: "string|null",
@@ -919,6 +952,7 @@ export const COMMAND_RECORDS = {
     steps: "PlannedStep[]",
     maxMp: "number",
     rolls: "string[]",
+    attack: "MoveAttack|null",
   } satisfies Descriptor<MovePlanFrame>,
   PlannedStep: {
     x: "number",

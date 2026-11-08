@@ -72,6 +72,9 @@ function done(i: ActionInput): ActionState {
       if (i.step === "planning") return off("Working out the path…");
       if (i.step === "planned-illegal") return off("The engine can't make that move — pick another hex or gear.");
       if (i.step === "stepped") return on("move", `Move ${unit} along these steps (Enter).`);
+      if (i.step === "melee-planned") return on("attack", `Move ${unit} and declare the attack (Enter).`);
+      if (i.step === "melee-target") return off("Click the enemy to attack (one that has finished moving).");
+      if (i.step === "melee-illegal") return off("The engine says that attack can't be made — see Orders.");
       if (i.step === "stepped-illegal") return off("The engine can't take that step — Backspace takes it back.");
       break;
     case "firing":

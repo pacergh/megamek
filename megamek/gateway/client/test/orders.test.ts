@@ -141,6 +141,7 @@ describe("pathPoints", () => {
       requestId: null,
       maxMp: 6,
       rolls: [],
+      attack: null,
       unitId: 1,
       gear: "walk",
       legal: false,

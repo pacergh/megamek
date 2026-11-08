@@ -646,3 +646,29 @@ Java client would send, validated by the server.
   an unknown mode is `bad-request`), the LB 10-X reloaded from its other bin (the server's weapon follows), and a
   jammed rotary AC offered and sent for unjamming (the server marks the unit as unjamming). By hand vs Princess: the
   left RAC to 6-shot → its heat 1 → 6.
+
+## A5 — charge, death from above, club, push
+- **Charge and death from above are movement-phase declarations** in MegaMek: `planMove` / `move` take `attack`
+  (`charge` | `dfa`) and `targetId`. The gateway builds the path as `MovementDisplay` does — the path finder extends
+  to the target's hex with the CHARGE / DFA step type (a DFA jumps: START_JUMP first), the last step is swapped for
+  that step if the finder ended with another, and the target is put on the step (`MoveStep.setTarget`); the server
+  builds the attack from it. `movePlan.attack` (`MoveAttack`: kind, target, to-hit / text / reason, damage dealt,
+  damage taken) is the engine's preview — `ChargeAttackAction.toHit(game, path)` / `DfaAttackAction.toHit`, on a copy
+  of the path because they compile and clip it — with `getDamageFor` / `getDamageTakenBy` (TacOps charge damage
+  option honoured).
+- **Club**: `planPhysical` offers `club` when the unit carries one (`getClubs()`, first club; uncalled blow, no
+  two-handed swing — the Java client's choices beyond that are backlog), to-hit and damage from `ClubAttackAction`;
+  `physical` sends a `ClubAttackAction`. **Push** was already there.
+- **Fidelity fix:** `punch-both` now sends one `PunchAttackAction.BOTH`, as the Java client's Punch button does (the
+  server splits it); it sent a LEFT and a RIGHT action.
+- Client: **Charge** and (with jump jets) **DFA** buttons in Orders; then click an enemy; the plan line shows "Charge
+  Shadow Hawk SHD-2H: 7+ · deals 22 · takes 6" or the engine's reason ("Target must be done with movement"); Charge! /
+  Jump! / Enter / Done moves and declares it. New plan steps `melee-target` / `melee-planned` / `melee-illegal` with
+  their sentences and Done meaning ("Done · attack").
+- Found live: the engine only allows a charge at a unit that has finished moving, and DFA range is jump MP — the live
+  tests let the first unit stand still and have the second (3 hexes away) make the attack. New test scenarios
+  `GatewayTestJumpers.mms` (Wolverine vs Shadow Hawk) and `GatewayTestClub.mms` (Hatchetman vs Marauder).
+- Live tests: charge and DFA previews from the engine (to-hit, damage dealt and taken, the path ending with the
+  attack step) and the server marking the unit charging / making a DFA; the Hatchetman offered club (9 damage, a
+  fifth of 45 tons) and push, and the engine's physical report naming the hatchet attack. Not played by hand (it needs
+  the opponent to move first).

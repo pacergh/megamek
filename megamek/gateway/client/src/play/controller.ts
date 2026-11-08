@@ -68,6 +68,9 @@ export class PlayController {
   private destination: Position | null = null;
   /** Steps taken one at a time (0.8): the engine's step types; a clicked hex extends the path from their end. */
   private steps: string[] = [];
+  /** A charge or death from above being planned (0.8), and its target. */
+  private melee: "charge" | "dfa" | null = null;
+  private meleeTarget: UnitView | null = null;
   private facing: number | null = null;
   private plan: MovePlanFrame | null = null;
   private attackPlan: AttackPlanFrame | null = null;
@@ -104,6 +107,11 @@ export class PlayController {
     if (mode === "deployment") return this.deployAt ? "placed" : "pick-hex";
     if (mode === "movement") {
       if (!unit.deployed && !this.deployAt) return "pick-entry";
+      if (this.melee) {
+        if (!this.meleeTarget) return "melee-target";
+        if (!this.plan) return "planning";
+        return this.plan.legal && this.plan.attack?.toHit != null ? "melee-planned" : "melee-illegal";
+      }
       if (!this.destination && this.steps.length) return !this.plan ? "planning" : this.plan.legal ? "stepped" : "stepped-illegal";
       if (!this.destination) return unit.deployed ? "pick-destination" : "entry-placed";
       return !this.plan ? "planning" : this.plan.legal ? "planned" : "planned-illegal";
@@ -124,7 +132,7 @@ export class PlayController {
 
   /** Esc / Undo has a plan to drop (nothing has been sent for it yet). */
   get canUndo(): boolean {
-    return Boolean(this.destination || this.steps.length || this.attackPlan || this.physicalPlan || this.deployAt);
+    return Boolean(this.destination || this.steps.length || this.melee || this.attackPlan || this.physicalPlan || this.deployAt);
   }
 
   /** The seat changed (joined, left, resumed). */
@@ -160,6 +168,8 @@ export class PlayController {
     this.deployAt = null;
     this.destination = null;
     this.steps = [];
+    this.melee = null;
+    this.meleeTarget = null;
     this.facing = null;
     this.plan = null;
     this.attackPlan = null;
@@ -201,6 +211,11 @@ export class PlayController {
       return true;
     }
     if (this.actor === null) return false;
+    if (mode === "movement" && this.melee) {
+      if (enemyThere) void this.planMelee(enemyThere);
+      else this.host.toast("Click an enemy unit to charge or jump onto.");
+      return true;
+    }
     if (mode === "movement") return this.movementClick(hex, mineThere);
     if (mode === "deployment") return this.deploymentClick(hex);
     if ((mode === "firing" || mode === "physical") && enemyThere) {
@@ -212,8 +227,8 @@ export class PlayController {
 
   hover(hex: Position | null): void {
     if (this.orders.mode !== "movement" || this.actor === null || this.destination !== null || !hex) return;
-    // Stepping: the plan on show is the steps; a click (not a hover) adds a leg from their end.
-    if (this.steps.length) return;
+    // Stepping: the plan on show is the steps; a click (not a hover) adds a leg from their end. Charging: a target.
+    if (this.steps.length || this.melee) return;
     if (this.unit(this.actor)?.pos === null && !this.deployAt) return;
     const reachable = this.host.overlay.envelopeAt(hex.x, hex.y);
     if (!reachable) {
@@ -246,7 +261,9 @@ export class PlayController {
   /** Enter: carry out the planned order (a walk-on unit with only an entry hex enters there and stops). */
   confirm(): void {
     // A hover preview is not a plan: only a clicked destination moves (else Enter would send "stand still").
-    if (this.orders.mode === "movement" && this.destination && this.plan?.legal) void this.move();
+    if (this.orders.mode === "movement" && this.melee) {
+      if (this.plan?.legal && this.plan.attack?.toHit != null) void this.move();
+    } else if (this.orders.mode === "movement" && this.destination && this.plan?.legal) void this.move();
     else if (this.orders.mode === "movement" && !this.destination && this.steps.length && this.plan?.legal) void this.move();
     else if (this.orders.mode === "movement" && this.deployAt && !this.destination && !this.steps.length) void this.move();
     else if (this.orders.mode === "firing" && this.attackPlan && this.chosenWeapons.size) void this.fire();
@@ -254,6 +271,41 @@ export class PlayController {
     else if (this.orders.mode === "deployment" && this.deployAt) void this.deploy();
     else if (this.orders.mode === "pass") void this.pass();
     else if (this.orders.mode === "acknowledge") void this.done();
+  }
+
+  /** Charge / DFA (0.8 gateways): the next enemy clicked is the target; the engine plans the path and the odds. */
+  startMelee(kind: "charge" | "dfa" | null): void {
+    if (this.orders.mode !== "movement" || this.actor === null) return;
+    this.melee = this.melee === kind ? null : kind;
+    this.meleeTarget = null;
+    this.destination = null;
+    this.facing = null;
+    this.plan = null;
+    this.host.overlay.setPlan(null);
+    this.render();
+  }
+
+  private async planMelee(enemy: UnitView): Promise<void> {
+    const id = this.actor;
+    const kind = this.melee;
+    if (id === null || !kind || !enemy.pos) return;
+    this.meleeTarget = enemy;
+    this.plan = null;
+    this.host.overlay.setTarget(enemy.pos);
+    this.render();
+    const plan = await this.request<MovePlanFrame>({
+      type: "planMove",
+      unitId: id,
+      gear: kind === "dfa" ? "jump" : this.gear,
+      attack: kind,
+      targetId: enemy.id,
+      ...(this.steps.length ? { steps: this.steps } : {}),
+      ...(this.deployAt ? { deployAt: this.deployAt, deployFacing: this.deployFacing } : {}),
+    });
+    if (!plan || plan.type !== "movePlan" || this.actor !== id || this.melee !== kind) return;
+    this.plan = plan;
+    this.host.overlay.setPlan(plan);
+    this.render();
   }
 
   /** W / S (and the step buttons; R / Shift+R with no hex planned): one more step on the path (0.8 gateways). */
@@ -504,6 +556,9 @@ export class PlayController {
           ...(this.facing !== null ? { facing: this.facing } : {}),
           ...(this.deployAt ? { deployAt: this.deployAt, deployFacing: this.deployFacing } : {}),
           ...(this.steps.length ? { steps: this.steps } : {}),
+          ...(this.melee && this.meleeTarget
+            ? { attack: this.melee, targetId: this.meleeTarget.id, gear: this.melee === "dfa" ? "jump" : this.gear }
+            : {}),
         };
     return this.send(request, id);
   }
@@ -770,6 +825,47 @@ export class PlayController {
     }
     const plan = this.plan;
     const planned = Boolean(this.destination || this.steps.length);
+    // Charge / death from above (0.8 gateways): pick the attack, then the target; the engine previews the odds.
+    const meleeButton = (kind: "charge" | "dfa", label: string, title: string) => {
+      const b = this.button(label, title, () => this.startMelee(kind));
+      b.classList.toggle("on", this.melee === kind);
+      b.setAttribute("aria-pressed", String(this.melee === kind));
+      return b;
+    };
+    lines.push(
+      h(
+        "div",
+        { class: "steps" },
+        meleeButton("charge", "Charge", "Charge an enemy that has finished moving: click it, the engine shows the odds and damage"),
+        unit.move.jump > 0
+          ? meleeButton("dfa", "DFA", "Death from above: jump onto an enemy that has finished moving; the engine shows the odds")
+          : null,
+      ),
+    );
+    if (this.melee) {
+      const attack = plan?.attack;
+      const name = this.melee === "charge" ? "Charge" : "Death from above";
+      lines.push(
+        attack
+          ? h(
+              "div",
+              { class: `plan ${plan!.legal && attack.toHit !== null ? "" : "illegal"}`, title: attack.reason },
+              `${name} ${this.meleeTarget?.name ?? `#${attack.targetId}`}: ${attack.toHit !== null ? `${attack.toHit}+` : attack.toHitText}` +
+                ` · deals ${attack.damage} · takes ${attack.damageTaken}${attack.toHit === null ? ` — ${attack.reason}` : ""}`,
+            )
+          : h("p", { class: "hint" }, `${name}: click an enemy that has finished moving.`),
+      );
+      for (const roll of plan?.rolls ?? []) lines.push(h("div", { class: "psr" }, `Piloting roll ${roll}`));
+      lines.push(
+        h(
+          "div",
+          { class: "actions" },
+          this.button(name === "Charge" ? "Charge!" : "Jump!", "Move and declare this attack (Enter)", () => void this.move(), true, !(plan?.legal && attack?.toHit != null)),
+          this.button("Cancel", "Back to moving (Esc)", () => void this.cancel()),
+        ),
+      );
+      return lines;
+    }
     // Step by step (0.8 gateways): one hex or turn at a time; the plan line shows MP used and left after each.
     lines.push(
       h(
