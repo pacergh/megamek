@@ -115,6 +115,11 @@ export class SeatPanel {
     return this.seat;
   }
 
+  /** The seated player conceded this game. */
+  get isConceded(): boolean {
+    return this.conceded;
+  }
+
   onHello(hello: HelloFrame): ClientRequest | null {
     this.hello = hello;
     const params = new URLSearchParams(location.search);

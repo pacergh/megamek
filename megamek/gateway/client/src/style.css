@@ -184,7 +184,6 @@ ul.attacks li.hit .res { color: #ff9a76; }
 .seat { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
 .seat select, .seat input { background: #1b2026; color: var(--fg, #e6e9ec); border: 1px solid #39424c; border-radius: 4px; padding: 2px 4px; font-size: 12px; }
 .seat .k { color: var(--muted); }
-.turn-badge { background: #ffd75e; color: #15181c; font-weight: 700; font-size: 12px; padding: 2px 8px; border-radius: 10px; animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .65; } }
 
 /* C4: orders */
@@ -215,3 +214,33 @@ ul.attacks li.hit .res { color: #ff9a76; }
 .scrubber { width: 120px; accent-color: #8fb4ff; vertical-align: middle; }
 .scrubber.replaying { accent-color: #ffd75e; }
 .banner.replay { top: auto; bottom: 46px; border-color: #ffd75e; color: #ffd75e; }
+
+/* UX U1: the guidance strip ("what to do now"), under the header */
+#app { grid-template-rows: auto auto minmax(0, 1fr); }
+.guide { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; padding: 7px 14px; min-height: 42px;
+  background: var(--panel-2); border-bottom: 1px solid var(--line); border-left: 4px solid var(--muted); }
+.guide-line { margin: 0; flex: 1 1 320px; display: flex; gap: 10px; align-items: baseline; font-size: 14px; line-height: 1.5; }
+.guide-chip { flex: none; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
+  padding: 1px 8px; border-radius: 10px; background: var(--line); color: var(--text); white-space: nowrap; }
+.guide kbd, .help kbd, .coach kbd { font: 600 11.5px/1.3 var(--mono); padding: 0 5px; border: 1px solid #56606b;
+  border-bottom-width: 2px; border-radius: 4px; background: #2a3038; color: #f1f4f7; white-space: nowrap; }
+.guide strong { color: #fff; }
+.guide.tone-act { border-left-color: #ffd75e; background: #2e2a1a; }
+.guide.tone-act .guide-chip { background: #ffd75e; color: #15181c; animation: pulse 1.6s ease-in-out infinite; }
+.guide.tone-wait .guide-chip { background: #343c45; color: #dce2e8; }
+.guide.tone-watch { border-left-color: #8fb4ff; }
+.guide.tone-watch .guide-chip { background: #22324a; color: #cfe0ff; }
+.guide.tone-replay { border-left-color: #8fb4ff; background: #1d2633; }
+.guide.tone-replay .guide-chip { background: transparent; color: #ffd75e; box-shadow: 0 0 0 1px #ffd75e inset; }
+.guide.tone-over { border-left-color: #ffd75e; }
+.guide.tone-over .guide-chip { background: #4a3d12; color: #ffd75e; }
+.guide.tone-alert { border-left-color: var(--bad); background: #2d1d1c; }
+.guide.tone-alert .guide-chip { background: var(--bad); color: #15181c; }
+.guide.flash { animation: turn-flash 1.4s ease-out; }
+@keyframes turn-flash { from { background: #6b5a1c; } to { background: #2e2a1a; } }
+/* Your turn: the board gets a yellow frame too. */
+.board-wrap.my-turn::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  box-shadow: inset 0 0 0 3px rgba(255, 215, 94, .8); }
+@media (prefers-reduced-motion: reduce) {
+  .guide.flash, .guide.tone-act .guide-chip, .log .new { animation: none; }
+}

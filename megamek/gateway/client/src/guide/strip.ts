@@ -1,0 +1,51 @@
+// MegaMek web client - the guidance strip: a persistent "what to do now" line under the header. GPLv3, part of
+// MegaMek.
+//
+// It only shows what guidanceFor() says; main.ts calls show() on every frame and every orders change, and the DOM is
+// touched only when the guidance actually changes (the sentence is a polite live region, so a screen reader hears
+// each new instruction once).
+import { h, replace } from "../dom";
+import type { Guidance, Tone } from "./guidance";
+import { toNodes } from "./markup";
+
+export class GuideStrip {
+  readonly el: HTMLElement;
+  /** Buttons that act on the guidance (Undo, Done, Leave game, help); filled by the owner. */
+  readonly actions = h("div", { class: "guide-actions", role: "toolbar", "aria-label": "Turn actions" });
+  private readonly chip = h("span", { class: "guide-chip" });
+  private readonly text = h("span", { class: "guide-text" });
+  private shown = "";
+  private tone: Tone | null = null;
+
+  constructor() {
+    this.el = h(
+      "section",
+      { class: "guide", "aria-label": "What to do now" },
+      // Chip and sentence form one live region, so the change is read as "Your turn: Place your 'Mech …".
+      h("p", { class: "guide-line", role: "status", "aria-live": "polite", "aria-atomic": "true" }, this.chip, " ", this.text),
+      this.actions,
+    );
+  }
+
+  get current(): { tone: Tone | null; text: string } {
+    return { tone: this.tone, text: this.text.textContent ?? "" };
+  }
+
+  show(g: Guidance): void {
+    const key = `${g.tone}|${g.label}|${g.segments.map((s) => `${s.kind}:${s.text}`).join("|")}`;
+    if (key === this.shown) return;
+    this.shown = key;
+    const turnStarts = g.tone === "act" && this.tone !== "act";
+    if (this.tone) this.el.classList.remove(`tone-${this.tone}`);
+    this.el.classList.add(`tone-${g.tone}`);
+    this.tone = g.tone;
+    this.chip.textContent = g.label;
+    replace(this.text, ...toNodes(g.segments));
+    if (turnStarts) {
+      // Restart the "your turn" flash (a reflow between remove and add replays the animation).
+      this.el.classList.remove("flash");
+      void this.el.offsetWidth;
+      this.el.classList.add("flash");
+    }
+  }
+}

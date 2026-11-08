@@ -27,7 +27,7 @@ import type {
   UnitView,
 } from "../protocol";
 import { FACING_NAMES } from "../units";
-import { facingTowards, ordersFor, rotate, type OrderMode, type Orders } from "./orders";
+import { ACTING_MODES, facingTowards, ordersFor, rotate, type OrderMode, type Orders, type PlanStep } from "./orders";
 import type { OverlayLayer } from "./overlayLayer";
 import { Latest, RequestError, type ReplyFrame, type Requests } from "./requests";
 
@@ -39,6 +39,8 @@ export interface ControllerHost {
   /** Selects a unit in the rest of the UI (detail panel, token ring). */
   select(id: number | null): void;
   toast(text: string): void;
+  /** The orders or the plan changed (the guidance strip and the Done button follow). */
+  changed?(): void;
 }
 
 interface Pending {
@@ -78,6 +80,39 @@ export class PlayController {
 
   get mode(): OrderMode {
     return this.orders.mode;
+  }
+
+  /** How far the current order has got (which unit, hex, target): read by the guidance strip and the Done button. */
+  get step(): PlanStep {
+    const mode = this.orders.mode;
+    if (!ACTING_MODES.has(mode)) return "none";
+    if (this.busy) return "sending";
+    if (mode === "pass") return this.orders.actors.length ? "pass" : "no-actors";
+    const unit = this.unit(this.actor);
+    if (!unit) return this.orders.actors.length ? "pick-unit" : "no-actors";
+    if (mode === "deployment") return this.deployAt ? "placed" : "pick-hex";
+    if (mode === "movement") {
+      if (!unit.deployed && !this.deployAt) return "pick-entry";
+      if (!this.destination) return unit.deployed ? "pick-destination" : "entry-placed";
+      return !this.plan ? "planning" : this.plan.legal ? "planned" : "planned-illegal";
+    }
+    if (!(mode === "firing" ? this.attackPlan : this.physicalPlan)) return "pick-target";
+    return (mode === "firing" ? this.chosenWeapons.size > 0 : this.chosenPhysical !== null) ? "aim" : "aim-none";
+  }
+
+  /** The unit being given orders, if any. */
+  get actorUnit(): UnitView | null {
+    return this.unit(this.actor) ?? null;
+  }
+
+  /** Weapons ticked in the firing table (for the Done button's label). */
+  get chosenCount(): number {
+    return this.orders.mode === "firing" ? this.chosenWeapons.size : this.chosenPhysical ? 1 : 0;
+  }
+
+  /** Esc / Undo has a plan to drop (nothing has been sent for it yet). */
+  get canUndo(): boolean {
+    return Boolean(this.destination || this.attackPlan || this.physicalPlan || this.deployAt);
   }
 
   /** The seat changed (joined, left, resumed). */
@@ -140,7 +175,7 @@ export class PlayController {
   /** A click on the board; returns true when the orders UI used it. */
   click(hex: Position | null, unitsThere: readonly UnitView[]): boolean {
     const mode = this.orders.mode;
-    if (!["movement", "firing", "physical", "deployment", "pass"].includes(mode) || !hex) return false;
+    if (!ACTING_MODES.has(mode) || !hex) return false;
     const mineThere = unitsThere.find((u) => this.orders.actors.includes(u.id));
     const enemyThere = unitsThere.find((u) => u.ownerId !== this.playerId && !u.destroyed && !u.removed);
     if (mineThere && mineThere.id !== this.actor && !(mode === "movement" && this.actor !== null && this.envelope)) {
@@ -185,18 +220,21 @@ export class PlayController {
     }
   }
 
-  /** Enter: carry out the planned order. */
+  /** Enter: carry out the planned order (a walk-on unit with only an entry hex enters there and stops). */
   confirm(): void {
-    if (this.orders.mode === "movement" && this.plan?.legal) void this.move();
+    // A hover preview is not a plan: only a clicked destination moves (else Enter would send "stand still").
+    if (this.orders.mode === "movement" && this.destination && this.plan?.legal) void this.move();
+    else if (this.orders.mode === "movement" && this.deployAt && !this.destination) void this.move();
     else if (this.orders.mode === "firing" && this.attackPlan && this.chosenWeapons.size) void this.fire();
     else if (this.orders.mode === "physical" && this.physicalPlan && this.chosenPhysical) void this.physical();
     else if (this.orders.mode === "deployment" && this.deployAt) void this.deploy();
+    else if (this.orders.mode === "pass") void this.pass();
     else if (this.orders.mode === "acknowledge") void this.done();
   }
 
   /** Esc: drop the current plan (keep the unit selected). */
   cancel(): boolean {
-    if (this.destination || this.attackPlan || this.physicalPlan || this.deployAt) {
+    if (this.canUndo) {
       const actor = this.actor;
       this.reset();
       if (actor !== null) void this.selectActor(actor);
@@ -446,13 +484,14 @@ export class PlayController {
     const state = this.state;
     if (this.playerId === null || !state) {
       replace(this.body);
+      this.host.changed?.();
       return;
     }
     const mode = this.orders.mode;
     this.headline.textContent = this.orders.headline;
-    this.section.classList.toggle("my-turn", ["movement", "firing", "physical", "deployment", "pass", "acknowledge"].includes(mode));
+    this.section.classList.toggle("my-turn", ACTING_MODES.has(mode) || mode === "acknowledge");
     const parts: (Node | null)[] = [];
-    if (["movement", "firing", "physical", "deployment", "pass"].includes(mode)) parts.push(this.actorPicker());
+    if (ACTING_MODES.has(mode)) parts.push(this.actorPicker());
     if (mode === "acknowledge") {
       parts.push(this.button("Done", "Tell the server you are done with this phase (Enter)", () => void this.done(), true));
     } else if (mode === "waiting") {
@@ -468,10 +507,11 @@ export class PlayController {
     } else if (mode === "pass") {
       parts.push(
         h("p", { class: "hint" }, `The web client has no orders for the ${state.phase.replace(/_/g, " ")} phase yet; pass to continue.`),
-        this.button("Pass", "End this unit's turn without orders", () => void this.pass(), true),
+        this.button("Pass", "End this unit's turn without orders (Enter)", () => void this.pass(), true),
       );
     }
     replace(this.body, ...parts);
+    this.host.changed?.();
   }
 
   private actorPicker(): HTMLElement {
@@ -575,7 +615,7 @@ export class PlayController {
         { class: "actions" },
         this.button("Move", "Send this move to the server (Enter)", () => void this.move(), true, !(plan?.legal && this.destination)),
         walkOn
-          ? this.button("Enter only", "Enter the map at the chosen hex and stop", () => void this.move(), false, !this.deployAt)
+          ? this.button("Enter only", "Enter the map at the chosen hex and stop (Enter)", () => void this.move(), false, !this.deployAt)
           : this.button("Stand still", "End this unit's movement without moving", () => void this.move(true)),
         this.button("Clear", "Drop the plan (Esc)", () => void this.cancel()),
       ),

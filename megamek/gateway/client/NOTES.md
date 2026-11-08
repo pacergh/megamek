@@ -361,3 +361,35 @@ after 20 rounds with the engine's own `/victory` command, as the looping bot ser
   token, upright (facing stays the wedge). Glyph until the image has loaded, and forever if it fails.
 - Attribution: shown on the board (top right) whenever `hello.unitArt` is true, linking the license and the
   gateway's `/art/credits` page.
+
+---
+
+# UX clarity pass (branch `feature/web-client-ux`)
+
+Roadmap U1–U5: phase guidance strip → help & controls panel → action affordances → first-visit coach marks →
+accessibility and docs. Presentation only: no engine, gateway or wire change (`protocol.ts`, `Commands.java`,
+`ViewModel.java`, `Frames.java` untouched); every message is driven by state the client already had.
+
+## U1 — guidance strip
+- `src/guide/guidance.ts` is the one place the strip's wording lives (`GUIDE_TEXT`, plus `PHASE_ACTION` for
+  "Waiting for X to <action>…"). `guidanceFor(input)` is pure: connection status, the live state frame (phase, acting
+  player, done flags, victory), the seat, the order mode from `orders.ts` and the controller's planning step →
+  `{tone, label, segments}`.
+- **Copy markup** (`src/guide/markup.ts`): `[Key]` key cap, `**bold**`, `{var}`; vars are filled after tokenising, so
+  a player called `**x**` is shown verbatim, never as markup.
+- **Plan step** (`PlanStep` in `orders.ts`, `PlayController.step`): the controller's own planning state — which
+  unit, hex or target has been chosen. Not a rule; the server still validates everything. The controller now calls
+  `host.changed()` after each render so the strip follows async plan replies.
+- **Deployment, found live:** the Solaris bouts (MMS `deploy: N/S`, no positions) have no deployment phase — under the
+  core rules units walk on during the first movement phase. That walk-on step (`pick-entry`) now gets the same
+  instruction as a deployment phase ("Place your 'Mech — click a highlighted hex in your deployment zone, press R to
+  turn it, Enter to confirm."), and **Enter now confirms it**: with an entry hex and no destination, Enter enters and
+  stops there (what the Orders panel's existing **Enter only** button sends). Deployment hexes are drawn brighter and
+  outlined, since they are what the player is told to click.
+- **Bug fixed on the way:** Enter in movement with only a *hover* preview (nothing clicked) sent the move without a
+  destination — i.e. "stand still". Enter now needs a clicked destination, as the Move button always did.
+- Enter / Done in a phase the web client has no orders for (`pass` mode) now passes (it did nothing).
+- The header's "Your turn" badge is replaced by the strip's chip; the board gets a yellow frame on your turn and the
+  strip flashes once when the turn starts (no audio). `prefers-reduced-motion` turns the animations off.
+- Tests (`test/guidance.test.ts`): the markup, every phase/step message, waiting/spectator/replay/connection/victory
+  lines, and a sweep over every phase × mode × step × role that no message is empty or has an unfilled `{var}`.

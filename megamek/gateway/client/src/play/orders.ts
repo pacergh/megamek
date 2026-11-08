@@ -16,6 +16,31 @@ export type OrderMode =
   | "physical"
   | "pass";
 
+/** Modes in which it is this seat's turn to give one of its units an order. */
+export const ACTING_MODES: ReadonlySet<OrderMode> = new Set<OrderMode>(["movement", "firing", "physical", "deployment", "pass"]);
+
+/**
+ * How far the seat has got with the order it is giving: the controller's own planning state (which unit, which hex,
+ * which target), never a rule. The guidance strip and the Done button read it.
+ */
+export type PlanStep =
+  | "none"
+  | "sending"
+  | "no-actors"
+  | "pick-unit"
+  | "pick-hex"
+  | "placed"
+  | "pick-entry"
+  | "entry-placed"
+  | "pick-destination"
+  | "planning"
+  | "planned"
+  | "planned-illegal"
+  | "pick-target"
+  | "aim"
+  | "aim-none"
+  | "pass";
+
 /** Phases played in turns, one player (or unit) at a time; the rest end when every player is done. */
 export const TURN_PHASES = new Set([
   "deployment",

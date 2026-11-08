@@ -16,10 +16,10 @@ import { Connection, resolveSocketUrl, type ConnectionStatus } from "./net";
 import { Playback, stepFromQuery } from "./playback";
 import { PlayersPanel } from "./playersPanel";
 import { PlayController } from "./play/controller";
-import { TURN_PHASES } from "./play/orders";
+import { ACTING_MODES, TURN_PHASES } from "./play/orders";
 import { OverlayLayer } from "./play/overlayLayer";
 import { Requests } from "./play/requests";
-import { SeatPanel, type Seat } from "./seatPanel";
+import { SeatPanel, openSeats, type Seat } from "./seatPanel";
 import type { BoardFrame, BoardView, StateFrame } from "./protocol";
 import { describeTerrain } from "./terrain";
 import { ART_CREDITS_PATH, ART_LICENSE, ART_LICENSE_URL, IconCache, gatewayHttpBase } from "./unitArt";
@@ -28,6 +28,8 @@ import { UnitPanel } from "./unitPanel";
 import { KnownPlayers, victoryText } from "./victory";
 import { ReplayBuffer } from "./history";
 import { returnLabel, returnUrl } from "./returnLink";
+import { guidanceFor } from "./guide/guidance";
+import { GuideStrip } from "./guide/strip";
 
 const params = new URLSearchParams(location.search);
 const STEPS = [0, 200, 400, 700, 1000, 1500, 2500];
@@ -64,7 +66,6 @@ const scrubber = h("input", {
   "aria-label": "Replay position",
 }) as HTMLInputElement;
 const resyncBtn = h("button", { class: "small", title: "Ask the gateway to re-send its latest snapshot" }, "Resync");
-const turnBadge = h("span", { class: "turn-badge", hidden: true }, "Your turn");
 
 const brand = h("span", { class: "brand" }, "MegaMek Spectator");
 // The page that opened this game (?return=…), e.g. the campaign manager's bout page.
@@ -79,7 +80,6 @@ const header = h(
   phase.el,
   round.el,
   active.el,
-  turnBadge,
   h("span", { class: "spacer" }),
   backLink(),
   h("span", { class: "seat-slot" }),
@@ -122,7 +122,9 @@ const artCredit = h(
 boardWrap.append(artCredit);
 const side = h("aside", { class: "side" });
 const toast = h("div", { class: "toast", role: "status" });
-document.getElementById("app")!.append(header, h("main", {}, boardWrap, side), toast);
+// What to do now: always under the header, driven by the live phase, whose turn it is and this connection's role.
+const strip = new GuideStrip();
+document.getElementById("app")!.append(header, strip.el, h("main", {}, boardWrap, side), toast);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Board, units, panels
@@ -161,6 +163,7 @@ const play = new PlayController({
   overlay,
   select,
   toast: (text) => showToast(text),
+  changed: () => refreshGuide(),
 });
 const unitPanel = new UnitPanel(select);
 const playersPanel = new PlayersPanel();
@@ -199,10 +202,7 @@ function render(state: StateFrame, replay = false): void {
   );
   const mySeat = seatPanel.current;
   if (!replay) play.update(state);
-  const myTurn = mySeat !== null && ["movement", "firing", "physical", "deployment", "pass"].includes(play.mode);
-  const needsDone = mySeat !== null && play.mode === "acknowledge";
-  turnBadge.hidden = !(myTurn || needsDone);
-  turnBadge.textContent = myTurn ? "Your turn" : "Press Done";
+  const myTurn = mySeat !== null && ACTING_MODES.has(play.mode);
   document.title = `${myTurn ? "▶ " : ""}${state.phase.replace(/_/g, " ")} · R${state.round} — MegaMek ${mySeat ? mySeat.playerName : "Spectator"}`;
   if (!replay) seatPanel.update(state);
   brand.textContent = mySeat ? `MegaMek · ${mySeat.playerName}` : "MegaMek Spectator";
@@ -233,6 +233,36 @@ function render(state: StateFrame, replay = false): void {
   board.setHighlight(selected?.pos ?? null);
   framesShown++;
   updateQueue();
+  refreshGuide();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Guidance: the strip follows the live game (a replayed frame only adds a "replay" note) and this connection's role.
+// ---------------------------------------------------------------------------------------------------------------
+
+let connectionState: ConnectionStatus = "connecting";
+let helloSpectators = true;
+let helloSeats = false;
+
+function refreshGuide(): void {
+  const seat = seatPanel.current;
+  const live = liveFrame;
+  const guidance = guidanceFor({
+    connection: connectionState,
+    state: live,
+    playerId: seat?.playerId ?? null,
+    mode: play.mode,
+    step: play.step,
+    unit: play.actorUnit,
+    replay: replayIndex !== null && latest ? ReplayBuffer.label(latest) : null,
+    spectators: helloSpectators,
+    openSeats: helloSeats && !!live && openSeats(live.players).length > 0,
+    conceded: seatPanel.isConceded,
+    victory: live ? victoryText(live, players.all) : "",
+    back: back ? backText : null,
+  });
+  strip.show(guidance);
+  boardWrap.classList.toggle("my-turn", guidance.tone === "act");
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -420,6 +450,9 @@ function showToast(text: string): void {
 }
 
 function setConnection(status: ConnectionStatus, label: string, title = ""): void {
+  const changed = status !== connectionState;
+  connectionState = status;
+  if (changed) refreshGuide();
   connEl.className = `conn ${status}`;
   connEl.querySelector(".label")!.textContent = label;
   if (title) connEl.title = title;
@@ -445,6 +478,7 @@ function onSeatChanged(seat: Seat | null): void {
   liveFrame = null;
   latest = null;
   brand.textContent = seat ? `MegaMek · ${seat.playerName}` : "MegaMek Spectator";
+  refreshGuide();
 }
 
 if (params.has("demo")) {
@@ -476,6 +510,8 @@ if (params.has("demo")) {
         serverInfo = `${f.server} · ${f.protocol} · connection #${f.connectionId}${f.gameAttached ? "" : " · no game attached yet"}`;
         connEl.title = `${url}\n${serverInfo}`;
         artCredit.hidden = !f.unitArt;
+        helloSpectators = f.spectators;
+        helloSeats = f.seats;
         if (!f.spectators) {
           empty.hidden = false;
           empty.textContent = "Spectating is off on this server — take a player's seat to see the game.";
@@ -493,6 +529,7 @@ if (params.has("demo")) {
       },
       conceded() {
         seatPanel.onConceded();
+        refreshGuide();
         showToast(
           back
             ? `You conceded; the game ends in a moment. Use “${backText}” when you're ready.`

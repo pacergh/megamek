@@ -78,7 +78,9 @@ export class OverlayLayer implements Layer {
   draw(ctx: CanvasRenderingContext2D, scale: number): void {
     const px = 1 / Math.max(0.35, scale);
     for (const h of this.envelope) fillHex(ctx, h.x, h.y, envelopeColour(h.moveType));
-    for (const h of this.deployHexes) fillHex(ctx, h.x, h.y, "rgba(120, 190, 255, 0.28)");
+    // Deployment hexes are what a new player is told to click: tinted and outlined so they stand out on any terrain.
+    for (const h of this.deployHexes) fillHex(ctx, h.x, h.y, "rgba(120, 190, 255, 0.38)");
+    for (const h of this.deployHexes) strokeHex(ctx, h.x, h.y, "rgba(159, 208, 255, 0.9)", 1.5 * px);
     if (scale >= 0.45) {
       ctx.font = "600 11px system-ui, sans-serif";
       ctx.textAlign = "center";
