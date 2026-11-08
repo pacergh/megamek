@@ -1,0 +1,194 @@
+/*
+ * Copyright (C) 2026 The MegaMek Team. All Rights Reserved.
+ *
+ * This file is part of MegaMek.
+ *
+ * MegaMek is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License (GPL),
+ * version 3 or (at your option) any later version,
+ * as published by the Free Software Foundation.
+ *
+ * MegaMek is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty
+ * of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details.
+ *
+ * A copy of the GPL should have been included with this project;
+ * if not, see <https://www.gnu.org/licenses/>.
+ *
+ * NOTICE: The MegaMek organization is a non-profit group of volunteers
+ * creating free software for the BattleTech community.
+ *
+ * MechWarrior, BattleMech, `Mech and AeroTech are registered trademarks
+ * of The Topps Company, Inc. All Rights Reserved.
+ *
+ * Catalyst Game Labs and the Catalyst Game Labs logo are trademarks of
+ * InMediaRes Productions, LLC.
+ *
+ * MechWarrior Copyright Microsoft Corporation. MegaMek was created under
+ * Microsoft's "Game Content Usage Rules"
+ * <https://www.xbox.com/en-US/developers/rules> and it is not endorsed by or
+ * affiliated with Microsoft.
+ */
+
+package megamek.gateway;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.File;
+import java.io.ObjectInputFilter;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.WebSocket;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import megamek.MMConstants;
+import megamek.common.net.marshalling.SanityInputFilter;
+import megamek.server.Server;
+import megamek.server.totalWarfare.TWGameManager;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+/**
+ * The whole spike in one test: a real dedicated {@link Server}, the sample scenario loaded into it, Princess bots
+ * playing it, and a WebSocket spectator receiving the frames. Needs the staged data/ directory (units, boards), like
+ * the engine's own data-reading tests. Takes ~10-60 s depending on how long Princess thinks.
+ */
+class LiveBotGameEndToEndTest {
+
+    private static final File SCENARIO = new File("gateway/scenarios/GatewaySpikeDuel.mms");
+
+    private final ObjectMapper mapper = new ObjectMapper();
+    private Server server;
+    private GatewayServer gateway;
+    private GameBridge bridge;
+    private ScenarioSeeder seeder;
+
+    @BeforeAll
+    static void installSerialFilter() {
+        try {
+            ObjectInputFilter.Config.setSerialFilter(new SanityInputFilter());
+        } catch (IllegalStateException alreadySet) {
+            // another test in this JVM installed it
+        }
+    }
+
+    @AfterEach
+    void tearDown() {
+        if (seeder != null) {
+            seeder.disconnectClients();
+        }
+        if (bridge != null) {
+            bridge.close();
+        }
+        if (gateway != null) {
+            gateway.close();
+        }
+        if (server != null) {
+            server.die();
+        }
+    }
+
+    @Test
+    @Timeout(value = 4, unit = TimeUnit.MINUTES)
+    void spectatorSeesABotGameAdvance() throws Exception {
+        int port = new Random().nextInt(MMConstants.MIN_PORT_FOR_QUICK_GAME, MMConstants.MAX_PORT);
+        server = new Server(null, port, new TWGameManager(), false, "", null, true);
+        gateway = new GatewayServer("127.0.0.1", 0).start();
+        bridge = new GameBridge(server, gateway).start();
+
+        BlockingQueue<String> frames = new LinkedBlockingQueue<>();
+        HttpClient.newHttpClient().newWebSocketBuilder()
+              .buildAsync(URI.create("ws://127.0.0.1:" + gateway.port() + GatewayServer.WS_PATH), collector(frames))
+              .get(10, TimeUnit.SECONDS);
+
+        seeder = new ScenarioSeeder(server);
+        seeder.load(SCENARIO);
+        bridge.syncNow();
+        seeder.connectBots(3, 0);
+
+        List<JsonNode> states = new ArrayList<>();
+        Set<String> phases = new TreeSet<>();
+        long deadline = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(3);
+        while (System.currentTimeMillis() < deadline) {
+            String frame = frames.poll(5, TimeUnit.SECONDS);
+            if (frame == null) {
+                continue;
+            }
+            JsonNode node = mapper.readTree(frame);
+            if (!"state".equals(node.get("type").asText())) {
+                continue;
+            }
+            states.add(node);
+            phases.add(node.get("phase").asText());
+            if (phases.contains("firing") && node.get("round").asInt() >= 2) {
+                break;
+            }
+        }
+
+        assertTrue(phases.contains("movement") && phases.contains("firing"),
+              "expected movement and firing phases, saw " + phases);
+        for (int i = 1; i < states.size(); i++) {
+            assertTrue(states.get(i).get("seq").asLong() > states.get(i - 1).get("seq").asLong(), "seq must increase");
+        }
+
+        JsonNode last = states.getLast();
+        assertEquals(16, last.get("board").get("width").asInt());
+        assertEquals(17, last.get("board").get("height").asInt());
+        assertEquals(16 * 17, last.get("board").get("hexes").size());
+        Set<String> names = new TreeSet<>();
+        for (JsonNode unit : last.get("units")) {
+            names.add(unit.get("name").asText());
+            assertNotNull(unit.get("pilot"));
+        }
+        assertTrue(names.containsAll(Set.of("Rifleman RFL-3N", "Marauder MAD-3R")), names.toString());
+        assertTrue(states.stream().anyMatch(s -> !s.get("log").isEmpty()), "game log lines expected");
+
+        // The units' state actually changes over the game (movement, facing, damage or heat - whatever Princess did).
+        Set<String> unitStates = new TreeSet<>();
+        for (JsonNode state : states) {
+            StringBuilder signature = new StringBuilder();
+            for (JsonNode unit : state.get("units")) {
+                if (!unit.get("pos").isNull()) {
+                    signature.append(unit.get("id")).append(unit.get("pos")).append(unit.get("facing"))
+                          .append(unit.get("armorRemaining")).append(unit.get("heat")).append(';');
+                }
+            }
+            if (!signature.isEmpty()) {
+                unitStates.add(signature.toString());
+            }
+        }
+        assertTrue(unitStates.size() > 1, "expected unit state to change over the game, saw " + unitStates);
+    }
+
+    private static WebSocket.Listener collector(BlockingQueue<String> frames) {
+        return new WebSocket.Listener() {
+            private final StringBuilder partial = new StringBuilder();
+
+            @Override
+            public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
+                partial.append(data);
+                if (last) {
+                    frames.add(partial.toString());
+                    partial.setLength(0);
+                }
+                webSocket.request(1);
+                return null;
+            }
+        };
+    }
+}

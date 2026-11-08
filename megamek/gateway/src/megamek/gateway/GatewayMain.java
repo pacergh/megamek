@@ -129,7 +129,7 @@ public final class GatewayMain {
                 gameNumber++;
                 LOGGER.info("Starting scenario game #{}", gameNumber);
                 seeder.load(scenario);
-                bridge.requestSnapshot();
+                bridge.syncNow();
                 if (!bots) {
                     break;
                 }

@@ -147,3 +147,17 @@ Branch: `spike/web-gateway` (local only, never pushed). Base: `main` @ `995e0ad5
   slice, same Gradle command) in a scratch `/src/{megamek,mm-data}` layout: it builds the identical 49 MB dist. The
   runtime stage is plain `COPY` + `java -jar`, validated by the jlink run above. Untested parts: the `COPY --from=mmdata`
   globs/JSON-form paths with spaces, `useradd` in the JRE image, and the BuildKit cache mount.
+
+## Milestone 6 — Polish: automated end-to-end test, and two bridge fixes it found
+
+- `LiveBotGameEndToEndTest`: real `Server` (random port) + `GameBridge` + `GatewayServer` + `ScenarioSeeder` with
+  Princess bots + a `java.net.http.WebSocket` spectator. Asserts movement and firing phases are both seen, `seq`
+  strictly increases, the 16×17 board has 272 hexes, both 'Meks + pilots are present, the log is non-empty, and unit
+  state changes over the game. ~3 s. 5/5 consecutive green runs after the fixes below; whole suite 10/10.
+- Fix 1 — **phases were being skipped:** Princess can finish a whole phase in < 100 ms, so the debounce coalesced
+  entire movement phases (the spectator went `lounge → firing`). Phase and turn changes are now snapshotted
+  immediately on the thread firing them (the thread mutating the game) and published in FIFO order on the gateway
+  executor; only entity-update bursts remain debounced.
+- Fix 2 — **attach gap:** after `server.setGame(...)` the bridge re-attached only on its 2 s watch tick, missing the
+  first round. `GameBridge.syncNow()` is now called right after a scenario load. SPIKE-TODO: a savegame loaded by a
+  Java client still has up to 2 s of gap (fix: a game-replaced hook in `TWGameManager.setGame`).

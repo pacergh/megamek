@@ -27,6 +27,10 @@ import megamek.server.Server;
  * shortly afterwards (debounced, so the burst of entity updates that a single packet causes yields one frame), reading
  * the game under {@link Server#runUnderServerLock(Runnable)}. Identical consecutive snapshots are not re-sent.
  *
+ * <p>Phase and turn changes are the exception: they are snapshotted immediately, on the thread that fires them (the
+ * thread that is changing the game, so the read is consistent with its own writes). Bots can finish a whole phase in
+ * well under the debounce window, and spectators should still see every phase and every turn.</p>
+ *
  * <p>The server replaces its game object wholesale when a save is loaded ({@code TWGameManager.setGame}); a periodic
  * check re-attaches the listener to the new game.</p>
  */
@@ -68,6 +72,16 @@ public final class GameBridge implements AutoCloseable {
         if (pending.compareAndSet(false, true)) {
             executor.schedule(this::snapshot, DEBOUNCE_MILLIS, TimeUnit.MILLISECONDS);
         }
+    }
+
+    /**
+     * Re-attaches to the server's current game right away instead of on the next watch tick. Call this after replacing
+     * the server's game (e.g. loading a scenario) and before anything starts playing it, or the first moves can be
+     * missed. SPIKE-TODO: games replaced by a Java client (load savegame) still rely on the 2 s watch tick; a hook in
+     * TWGameManager.setGame would remove that gap.
+     */
+    public void syncNow() throws Exception {
+        executor.submit(this::watch).get(10, TimeUnit.SECONDS);
     }
 
     public long eventCount() {
@@ -115,11 +129,29 @@ public final class GameBridge implements AutoCloseable {
             gateway.broadcast(Frames.error("snapshot-failed", String.valueOf(e)));
             return;
         }
-        if (built[0].equals(lastPublished)) {
+        publishIfChanged(built[0]);
+    }
+
+    /** Runs on the game thread: build now, publish on the executor (FIFO, so frames stay in order). */
+    private void snapshotNow(Game game) {
+        ViewModel.State state;
+        try {
+            state = ViewModelBuilder.build(game, 0);
+        } catch (RuntimeException e) {
+            LOGGER.error(e, "Gateway immediate snapshot failed; falling back to a debounced one");
+            requestSnapshot();
             return;
         }
-        lastPublished = built[0];
-        ViewModel.State state = withSeq(built[0], seq.incrementAndGet());
+        executor.execute(() -> publishIfChanged(state));
+    }
+
+    /** Only on the executor thread. */
+    private void publishIfChanged(ViewModel.State built) {
+        if (built.equals(lastPublished)) {
+            return;
+        }
+        lastPublished = built;
+        ViewModel.State state = withSeq(built, seq.incrementAndGet());
         gateway.publishSnapshot(Frames.toJson(state));
         LOGGER.debug("Published snapshot {} ({} / {})", state.seq(), state.phase(), state.round());
     }
@@ -138,21 +170,30 @@ public final class GameBridge implements AutoCloseable {
         }
     }
 
-    /** Runs on the server's packet thread: it must only flag work, never build or send. */
+    /** Runs on the thread changing the game (usually the packet pump): it never sends, and builds only on steps. */
     private final class Listener extends GameListenerAdapter {
         private void changed(GameEvent event) {
             eventCount.incrementAndGet();
             requestSnapshot();
         }
 
+        private void stepped(GameEvent event) {
+            eventCount.incrementAndGet();
+            if (event.getSource() instanceof Game game) {
+                snapshotNow(game);
+            } else {
+                requestSnapshot();
+            }
+        }
+
         @Override
         public void gamePhaseChange(GamePhaseChangeEvent e) {
-            changed(e);
+            stepped(e);
         }
 
         @Override
         public void gameTurnChange(GameTurnChangeEvent e) {
-            changed(e);
+            stepped(e);
         }
 
         @Override
