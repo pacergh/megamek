@@ -34,12 +34,19 @@
 package megamek.gateway;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.ObjectInputFilter;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
+import megamek.MMConstants;
+import megamek.common.game.Game;
 import megamek.common.net.marshalling.SanityInputFilter;
 import megamek.logging.MMLogger;
 import megamek.server.DedicatedServer;
@@ -59,12 +66,22 @@ import megamek.server.Server;
  *   --pace MS          with --bots: the watcher waits MS milliseconds in every report phase (default 0)
  *   --loop             with --bots: when a game ends, reload the scenario and play again (demo kiosk mode);
  *                      implies --rounds 20 unless --rounds is given
+ *   --scenario-input F a Solaris VII campaign bout: the manager's s7.scenario-input/1 document. Its pilot line
+ *                      (edge, toughness, initiative, wound penalty) is applied to the loaded scenario, and the bout's
+ *                      s7.bout-result/1 is reported at game end. Defaults to the scenario-input.json beside the
+ *                      --scenario file, when there is one; without --scenario, the document's own MMS is loaded
+ *   --results-url URL  where to POST the bout result (default: env MEGAMEK_RESULTS_URL); signed with the env
+ *                      MEGAMEK_GATEWAY_SECRET. Without both, the result is only written beside the document
+ *   --ws-port-offset N gateway port = the dedicated server's -port + N (one gateway per game server)
  *   --seat-key KEY     browsers must present KEY to take a player seat (MegaMek has no connection password)
  *   --seat-grace S     keep a seat whose browser went away for S seconds so it can resume (default 120)
  *   --no-seats         browsers cannot take seats (spectating only)
  *   --no-spectators    no omniscient spectator feed (use for double-blind / hidden-unit games); seats only
  *   --demo             gateway only, no engine: publish a hardcoded fake state (transport test)
  * </pre>
+ *
+ * <p>{@code --rounds} without a watcher (a scenario whose first faction has units, or no {@code --bots}) is the engine's
+ * own game turn limit: a game still undecided after N rounds ends in a draw.</p>
  */
 public final class GatewayMain {
     private static final MMLogger LOGGER = MMLogger.create(GatewayMain.class);
@@ -88,6 +105,8 @@ public final class GatewayMain {
         long seatGraceMillis = SeatManager.DEFAULT_GRACE_MILLIS;
         boolean seatsEnabled = true;
         boolean spectators = true;
+        File scenarioInputFile = null;
+        Integer wsPortOffset = null;
         List<String> serverArgs = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
@@ -103,8 +122,38 @@ public final class GatewayMain {
                 case "--seat-grace" -> seatGraceMillis = Long.parseLong(args[++i]) * 1000;
                 case "--no-seats" -> seatsEnabled = false;
                 case "--no-spectators" -> spectators = false;
+                case "--scenario-input" -> scenarioInputFile = new File(args[++i]);
+                case "--ws-port-offset" -> wsPortOffset = Integer.parseInt(args[++i]);
                 default -> serverArgs.add(args[i]);
             }
+        }
+
+        // A campaign bout: read and check the manager's document before anything starts, so a bad one fails the
+        // launch instead of a running server.
+        S7ScenarioInput bout = null;
+        File boutFile = S7ScenarioInput.locate(scenario, scenarioInputFile);
+        if (boutFile != null) {
+            try {
+                bout = S7ScenarioInput.read(boutFile);
+                if (scenario == null) {
+                    scenario = writeEmbeddedScenario(bout);
+                } else {
+                    bout.checkScenario(scenario);
+                }
+            } catch (Exception e) {
+                LOGGER.fatal("Cannot use {} as an {} document: {}", boutFile, S7ScenarioInput.CONTRACT, e.getMessage());
+                System.exit(2);
+                return;
+            }
+            if (loop) {
+                LOGGER.fatal("--loop cannot replay a campaign bout ({})", bout.boutId());
+                System.exit(2);
+                return;
+            }
+            LOGGER.info("Campaign bout {} ({}) from {}", bout.boutId(), bout.title(), boutFile);
+        }
+        if (wsPortOffset != null) {
+            wsPort = serverPort(serverArgs) + wsPortOffset;
         }
 
         if (loop && (rounds == 0)) {
@@ -143,11 +192,13 @@ public final class GatewayMain {
 
         if (scenario != null) {
             ScenarioSeeder seeder = new ScenarioSeeder(server);
+            seeder.setNoRetreat(bout != null);
+            Consumer<Game> prepare = prepareGame(bout, bots, rounds);
             int gameNumber = 0;
             do {
                 gameNumber++;
                 LOGGER.info("Starting scenario game #{}", gameNumber);
-                seeder.load(scenario);
+                seeder.load(scenario, prepare);
                 bridge.syncNow();
                 if (!bots) {
                     break;
@@ -161,6 +212,42 @@ public final class GatewayMain {
             } while (loop);
         }
         Thread.currentThread().join();
+    }
+
+    /**
+     * What the gateway sets on a freshly loaded game: a campaign bout's pilot line, and the round limit as the
+     * engine's game turn limit when no watcher will ask for victory.
+     */
+    static Consumer<Game> prepareGame(S7ScenarioInput bout, boolean bots, int rounds) {
+        return game -> {
+            if (bout != null) {
+                S7PilotLine.apply(game, bout).forEach(line -> LOGGER.info("Pilot line: {}", line));
+            }
+            if ((rounds > 0) && !(bots && ScenarioSeeder.hasWatcherSlot(game))) {
+                ScenarioSeeder.limitRounds(game, rounds);
+                LOGGER.info("Game turn limit: {} rounds", rounds);
+            }
+        };
+    }
+
+    /** The document's own MMS, for a launch with only --scenario-input; written to a temporary file. */
+    private static File writeEmbeddedScenario(S7ScenarioInput bout) throws IOException {
+        if ((bout.mms() == null) || bout.mms().isBlank()) {
+            throw new IllegalArgumentException("The document has no MMS and no --scenario was given");
+        }
+        Path file = Files.createTempFile("s7-bout-", ".mms");
+        file.toFile().deleteOnExit();
+        Files.writeString(file, bout.mms(), StandardCharsets.UTF_8);
+        return file.toFile();
+    }
+
+    /** The dedicated server's -port argument, or MegaMek's default port. */
+    static int serverPort(List<String> serverArgs) {
+        int index = serverArgs.indexOf("-port");
+        if ((index >= 0) && (index + 1 < serverArgs.size())) {
+            return Integer.parseInt(serverArgs.get(index + 1));
+        }
+        return MMConstants.DEFAULT_PORT;
     }
 
     private static final long LOOP_PAUSE_MILLIS = 8000;

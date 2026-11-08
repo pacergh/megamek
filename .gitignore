@@ -96,3 +96,6 @@ units.cache
 # Local design / issue notes (working docs, not part of the repo)
 /docs/issues/
 /docs/Princess/
+
+# Solaris VII bout results the gateway writes beside a scenario-input.json (e.g. the sample bout)
+megamek/gateway/scenarios/**/bout-result.json

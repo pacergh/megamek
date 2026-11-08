@@ -10,7 +10,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
+import jakarta.annotation.Nullable;
 import megamek.client.AbstractClient;
 import megamek.client.HeadlessClient;
 import megamek.client.bot.AIType;
@@ -18,6 +20,7 @@ import megamek.client.bot.BotClient;
 import megamek.client.bot.BotFactory;
 import megamek.client.bot.princess.BehaviorSettings;
 import megamek.client.bot.princess.BehaviorSettingsFactory;
+import megamek.client.bot.princess.PrincessException;
 import megamek.common.Player;
 import megamek.common.enums.GamePhase;
 import megamek.common.event.GameListenerAdapter;
@@ -26,6 +29,7 @@ import megamek.common.game.Game;
 import megamek.common.game.IGame;
 import megamek.common.jacksonAdapters.BotParser;
 import megamek.common.loaders.MekSummaryCache;
+import megamek.common.options.OptionsConstants;
 import megamek.common.scenario.Scenario;
 import megamek.common.scenario.ScenarioLoader;
 import megamek.logging.MMLogger;
@@ -38,7 +42,9 @@ import megamek.server.totalWarfare.TWGameManager;
  *
  * <p>With bots enabled, the first faction is taken by a unit-less {@link HeadlessClient} "watcher" (it acknowledges
  * the report phases so the game never waits on it) and every other faction by a Princess bot, so the game plays itself
- * and spectators see it move. Without bots the factions stay open seats for Java clients to join by player name.</p>
+ * and spectators see it move. A scenario whose first faction has units (e.g. a campaign bout) has no watcher slot:
+ * Princess then plays every faction. Without bots the factions stay open seats for Java clients to join by player
+ * name.</p>
  */
 public final class ScenarioSeeder {
     private static final MMLogger LOGGER = MMLogger.create(ScenarioSeeder.class);
@@ -55,12 +61,21 @@ public final class ScenarioSeeder {
     });
     private Scenario scenario;
     private Game game;
+    private boolean noRetreat;
 
     public ScenarioSeeder(Server server) {
         this.server = server;
     }
 
     public Game load(File scenarioFile) throws Exception {
+        return load(scenarioFile, null);
+    }
+
+    /**
+     * @param prepare runs on the freshly created game before the server gets it (nobody can see or play it yet):
+     *                crew values and game options a lobby would otherwise set
+     */
+    public Game load(File scenarioFile, @Nullable Consumer<Game> prepare) throws Exception {
         MekSummaryCache.getInstance();
         scenario = new ScenarioLoader(scenarioFile).load();
         IGame loaded = scenario.createGame();
@@ -68,6 +83,9 @@ public final class ScenarioSeeder {
             throw new IllegalArgumentException("Only Total Warfare scenarios are supported: " + scenarioFile);
         }
         game = totalWarfareGame;
+        if (prepare != null) {
+            prepare.accept(game);
+        }
         TWGameManager gameManager = (TWGameManager) server.getGameManager();
         Exception[] failure = new Exception[1];
         server.runUnderServerLock(() -> {
@@ -98,6 +116,16 @@ public final class ScenarioSeeder {
     public void connectBots(int roundsLimit, long paceMillis) throws Exception {
         List<Player> players = new ArrayList<>(game.getPlayersList());
         players.sort(Comparator.comparingInt(Player::getId));
+        if (!hasWatcherSlot(game)) {
+            // Nobody to pace the report phases or ask for victory: the round limit is the engine's game turn limit,
+            // set on the game when it was loaded (see limitRounds).
+            if (paceMillis > 0) {
+                LOGGER.warn("--pace needs a unit-less first faction for the watcher; playing at full speed");
+            }
+            LOGGER.info("The first faction has units: Princess plays every faction");
+            connectPrincess(players);
+            return;
+        }
         Player watcherSlot = players.getFirst();
 
         HeadlessClient watcher = new HeadlessClient(watcherSlot.getName(), LOCALHOST_IP, server.getPort());
@@ -132,7 +160,11 @@ public final class ScenarioSeeder {
         }
         waitFor(watcher.getName(), () -> watcher.getLocalPlayer() != null);
 
-        for (Player slot : players.subList(1, players.size())) {
+        connectPrincess(players.subList(1, players.size()));
+    }
+
+    private void connectPrincess(List<Player> slots) throws Exception {
+        for (Player slot : slots) {
             BotClient bot = BotFactory.createBot(aiTypeFor(slot.getName()), slot.getName(), LOCALHOST_IP,
                   server.getPort(), behaviorFor(slot.getName()));
             clients.add(bot);
@@ -145,12 +177,45 @@ public final class ScenarioSeeder {
         }
     }
 
-    private BehaviorSettings behaviorFor(String playerName) {
+    /**
+     * Arena play: the scenario's bots (those it gives no behavior of their own) never withdraw from the map. Princess'
+     * default behavior retreats a crippled unit off the nearest edge, which in a Solaris arena is not an exit.
+     */
+    public void setNoRetreat(boolean noRetreat) {
+        this.noRetreat = noRetreat;
+    }
+
+    private BehaviorSettings behaviorFor(String playerName) throws PrincessException {
         if (scenario.hasBotInfo(playerName)
               && scenario.getBotInfo(playerName) instanceof BotParser.PrincessRecord record) {
             return record.behaviorSettings();
         }
-        return BehaviorSettingsFactory.getInstance().DEFAULT_BEHAVIOR;
+        BehaviorSettings behavior = BehaviorSettingsFactory.getInstance().DEFAULT_BEHAVIOR;
+        if (noRetreat) {
+            behavior = behavior.getCopy();
+            behavior.setForcedWithdrawal(false);
+            behavior.setAutoFlee(false);
+        }
+        return behavior;
+    }
+
+    /** True when the first faction (lowest player id) has no units: the watcher's slot in a bot game. */
+    public static boolean hasWatcherSlot(Game game) {
+        return game.getPlayersList().stream()
+              .min(Comparator.comparingInt(Player::getId))
+              .map(first -> game.getPlayerEntities(first, false).isEmpty())
+              .orElse(false);
+    }
+
+    /**
+     * Ends the game after this many rounds through the engine's own game turn limit: unless a side has won by then,
+     * the victory check calls it a draw. For games without a watcher to ask for victory (see {@link #connectBots}).
+     * Call on a game nobody plays yet (a {@link #load} preparation step).
+     */
+    public static void limitRounds(Game game, int rounds) {
+        game.getOptions().getOption(OptionsConstants.VICTORY_USE_GAME_TURN_LIMIT).setValue(true);
+        game.getOptions().getOption(OptionsConstants.VICTORY_GAME_TURN_LIMIT).setValue(rounds);
+        game.getOptions().getOption(OptionsConstants.VICTORY_CHECK_VICTORY).setValue(true);
     }
 
     private AIType aiTypeFor(String playerName) {
