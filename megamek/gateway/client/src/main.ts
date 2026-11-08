@@ -28,6 +28,7 @@ import { UnitPanel } from "./unitPanel";
 import { KnownPlayers, victoryText } from "./victory";
 import { ReplayBuffer } from "./history";
 import { returnLabel, returnUrl } from "./returnLink";
+import { actionStates, type ActionState } from "./guide/actions";
 import { keyAction, type KeyAction } from "./guide/controls";
 import { guidanceFor } from "./guide/guidance";
 import { HelpPanel } from "./guide/helpPanel";
@@ -128,7 +129,11 @@ const toast = h("div", { class: "toast", role: "status" });
 const strip = new GuideStrip();
 // Every control, by phase, rendered from the controls registry (guide/controls.ts); ? / H or the strip's button.
 const help = new HelpPanel();
-strip.actions.append(help.button);
+// The strip's actions: the same as Esc / Enter (and the existing seat-leave / launcher link), labelled and explained.
+const undoBtn = h("button", { class: "small", "aria-keyshortcuts": "Escape" }, "Undo");
+const doneBtn = h("button", { class: "small primary", "aria-keyshortcuts": "Enter" }, "Done");
+const leaveBtn = back ? h("a", { class: "small button", href: back }, "Leave game") : h("button", { class: "small" }, "Leave game");
+strip.actions.append(undoBtn, doneBtn, leaveBtn, help.button);
 document.getElementById("app")!.append(header, strip.el, h("main", {}, boardWrap, side, help.el), toast);
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -274,7 +279,45 @@ function refreshGuide(): void {
   strip.show(guidance);
   boardWrap.classList.toggle("my-turn", guidance.tone === "act");
   help.setPhase(live?.phase ?? null);
+  const acting = live && TURN_PHASES.has(live.phase) ? live.players.find((p) => p.id === live.activePlayerId) : undefined;
+  const actions = actionStates({
+    seated: seat !== null,
+    connected: connectionState === "open",
+    mode: play.mode,
+    step: play.step,
+    phase: live?.phase ?? null,
+    canUndo: play.canUndo,
+    unit: play.actorUnit?.name ?? null,
+    chosen: play.chosenCount,
+    acting: acting?.name ?? null,
+    conceded: seatPanel.isConceded,
+    back: back ? backText : null,
+  });
+  showAction(doneBtn, "Done", actions.done);
+  showAction(undoBtn, "Undo", actions.undo);
+  showAction(leaveBtn, "Leave game", actions.leave);
 }
+
+/** A disabled action stays focusable and keeps its tooltip (aria-disabled, not disabled), so it can say why. */
+function showAction(el: HTMLElement, label: string, state: ActionState): void {
+  el.hidden = !state.shown;
+  el.setAttribute("aria-disabled", String(!state.enabled));
+  el.title = state.title;
+  const text = state.hint ? `${label} · ${state.hint}` : label;
+  if (el.textContent !== text) el.textContent = text;
+}
+
+function actionAllowed(el: HTMLElement, e: Event): boolean {
+  if (el.getAttribute("aria-disabled") !== "true") return true;
+  e.preventDefault();
+  return false;
+}
+undoBtn.addEventListener("click", (e) => actionAllowed(undoBtn, e) && play.cancel());
+doneBtn.addEventListener("click", (e) => actionAllowed(doneBtn, e) && play.confirm());
+leaveBtn.addEventListener("click", (e) => {
+  // The launcher link navigates by itself; without one, Leave game is the seat's own Leave.
+  if (actionAllowed(leaveBtn, e) && !back) seatPanel.leave();
+});
 
 // ---------------------------------------------------------------------------------------------------------------
 // Boards: board frames arrive outside the playback queue and are kept by revision, so a queued state is always drawn

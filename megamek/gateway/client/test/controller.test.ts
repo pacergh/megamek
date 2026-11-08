@@ -1,0 +1,237 @@
+// @vitest-environment happy-dom
+// MegaMek web client - the real PlayController driven through deployment, movement and firing: its planning step,
+// and Done enabled exactly when Enter sends an order (UX U1/U3). GPLv3, part of MegaMek.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { actionStates } from "../src/guide/actions";
+import { PlayController } from "../src/play/controller";
+import { OverlayLayer } from "../src/play/overlayLayer";
+import { Requests, type ReplyFrame } from "../src/play/requests";
+import type { CommandRequest, PlayerView, StateFrame, UnitView } from "../src/protocol";
+
+const players: PlayerView[] = [
+  { id: 1, name: "Red", team: 1, colour: "red", bot: false, observer: false, ghost: false, done: false },
+  { id: 2, name: "Blue", team: 2, colour: "blue", bot: false, observer: false, ghost: false, done: false },
+];
+
+const unit = (id: number, ownerId: number, extra: Partial<UnitView> = {}): UnitView => ({
+  id,
+  name: `Unit ${id}`,
+  chassis: "Unit",
+  model: String(id),
+  unitType: "Mek",
+  ownerId,
+  owner: null,
+  pos: { x: 5, y: 5 },
+  boardId: 0,
+  facing: 0,
+  secondaryFacing: 0,
+  elevation: 0,
+  tonnage: 50,
+  move: { walk: 4, run: 6, jump: 0 },
+  armorRemaining: 1,
+  armorMax: 1,
+  internalRemaining: 1,
+  internalMax: 1,
+  heat: 0,
+  shutdown: false,
+  prone: false,
+  destroyed: false,
+  doomed: false,
+  deployed: true,
+  done: false,
+  removed: false,
+  pilot: null,
+  icon: null,
+  ...extra,
+});
+
+const state = (phase: string, units: UnitView[]): StateFrame => ({
+  type: "state",
+  schemaVersion: 2,
+  seq: 1,
+  gameId: "g",
+  phase,
+  round: 1,
+  activePlayerId: 1,
+  boardRevision: 1,
+  boards: [{ id: 0, name: "b", width: 16, height: 17 }],
+  players,
+  units,
+  attacks: [],
+  log: [],
+});
+
+let sent: (CommandRequest & { requestId?: string })[];
+let requests: Requests;
+let play: PlayController;
+
+const flush = async () => {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+};
+const last = () => sent.at(-1)!;
+type WithoutId<T> = T extends unknown ? Omit<T, "requestId"> : never;
+async function reply(frame: WithoutId<ReplyFrame>): Promise<void> {
+  requests.receive({ ...frame, requestId: last().requestId! } as ReplyFrame);
+  await flush();
+}
+const done = () =>
+  actionStates({
+    seated: true,
+    connected: true,
+    mode: play.mode,
+    step: play.step,
+    phase: "x",
+    canUndo: play.canUndo,
+    unit: play.actorUnit?.name ?? null,
+    chosen: play.chosenCount,
+    acting: null,
+    conceded: false,
+    back: null,
+  }).done;
+/** Enter: returns the request it sent, if any. */
+function enter(): CommandRequest | null {
+  const before = sent.length;
+  play.confirm();
+  return sent.length > before ? last() : null;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  sent = [];
+  requests = new Requests((r) => (sent.push(r), true), 1000, "t-");
+  play = new PlayController({ requests, overlay: new OverlayLayer(() => {}), select: () => {}, toast: () => {} });
+  play.setSeat(1);
+});
+afterEach(() => {
+  requests.cancelAll("test over");
+  vi.useRealTimers();
+});
+
+describe("PlayController steps and Done", () => {
+  it("deployment: pick a hex, turn, undo, deploy", async () => {
+    play.update(state("deployment", [unit(10, 1, { pos: null, deployed: false })]));
+    expect(last().type).toBe("deployOptions"); // the only unit is selected for you
+    await reply({ type: "deployEnvelope", unitId: 10, hexes: [{ x: 3, y: 0 }, { x: 4, y: 0 }] });
+    expect(play.step).toBe("pick-hex");
+    expect(done().enabled).toBe(false);
+    expect(enter()).toBeNull();
+
+    expect(play.click({ x: 3, y: 0 }, [])).toBe(true);
+    expect(play.step).toBe("placed");
+    expect(play.canUndo).toBe(true);
+    expect(done().enabled).toBe(true);
+
+    expect(play.cancel()).toBe(true); // Undo / Esc
+    await reply({ type: "deployEnvelope", unitId: 10, hexes: [{ x: 3, y: 0 }, { x: 4, y: 0 }] });
+    expect(play.step).toBe("pick-hex");
+    expect(play.canUndo).toBe(false);
+
+    play.click({ x: 4, y: 0 }, []);
+    play.rotate(1);
+    const order = enter();
+    expect(order).toMatchObject({ type: "deploy", unitId: 10, at: { x: 4, y: 0 } });
+    expect(play.step).toBe("sending");
+    expect(done().enabled).toBe(false);
+  });
+
+  it("movement: a hover preview is not a plan; a clicked legal path is; walk-on units can just enter", async () => {
+    const envelope = [
+      { x: 5, y: 6, mp: 1, moveType: "walk", facing: 3 },
+      { x: 5, y: 7, mp: 2, moveType: "walk", facing: 3 },
+    ];
+    play.update(state("movement", [unit(10, 1)]));
+    expect(last().type).toBe("moveOptions");
+    await reply({ type: "moveEnvelope", unitId: 10, gear: "walk", maxMp: 6, hexes: envelope });
+    expect(play.step).toBe("pick-destination");
+
+    const plan = { type: "movePlan" as const, unitId: 10, gear: "walk", mpUsed: 1, moveType: "walk", end: { x: 5, y: 6 }, facing: 3, steps: [] };
+    play.hover({ x: 5, y: 6 });
+    await reply({ ...plan, legal: true });
+    expect(play.step).toBe("pick-destination");
+    expect(done().enabled).toBe(false);
+    expect(enter()).toBeNull(); // used to send a move without a destination, i.e. stand still
+
+    // Clicking another hex than the previewed one waits for that hex's plan.
+    play.click({ x: 5, y: 7 }, []);
+    expect(play.step).toBe("planning");
+    expect(done().enabled).toBe(false);
+    await reply({ ...plan, end: { x: 5, y: 7 }, legal: false });
+    expect(play.step).toBe("planned-illegal");
+    expect(done().enabled).toBe(false);
+    expect(enter()).toBeNull();
+
+    // Clicking the previewed hex uses the previewed path straight away; turning re-plans.
+    play.cancel();
+    await reply({ type: "moveEnvelope", unitId: 10, gear: "walk", maxMp: 6, hexes: envelope });
+    play.hover({ x: 5, y: 6 });
+    await reply({ ...plan, legal: true });
+    play.click({ x: 5, y: 6 }, []);
+    expect(play.step).toBe("planned");
+    play.rotate(1);
+    await reply({ ...plan, legal: true, facing: 4 });
+    expect(play.step).toBe("planned");
+    expect(done().enabled).toBe(true);
+    expect(enter()).toMatchObject({ type: "move", unitId: 10, to: { x: 5, y: 6 }, facing: 4 });
+  });
+
+  it("movement walk-on: entry hex then Enter enters and stops", async () => {
+    play.update(state("movement", [unit(10, 1, { pos: null, deployed: false })]));
+    expect(last().type).toBe("deployOptions");
+    await reply({ type: "deployEnvelope", unitId: 10, hexes: [{ x: 7, y: 0 }] });
+    expect(play.step).toBe("pick-entry");
+    expect(done().enabled).toBe(false);
+    play.click({ x: 7, y: 0 }, []);
+    expect(play.step).toBe("entry-placed");
+    expect(done()).toMatchObject({ enabled: true, hint: "enter" });
+    expect(last().type).toBe("moveOptions"); // the envelope from the entry hex
+    await reply({ type: "moveEnvelope", unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
+    expect(enter()).toMatchObject({ type: "move", unitId: 10, deployAt: { x: 7, y: 0 } });
+    expect(last()).not.toHaveProperty("to");
+  });
+
+  it("firing: pick a target, untick everything, tick again, fire", async () => {
+    const enemy = unit(20, 2, { pos: { x: 5, y: 8 } });
+    play.update(state("firing", [unit(10, 1), enemy]));
+    expect(play.step).toBe("pick-target");
+    expect(play.click({ x: 5, y: 8 }, [enemy])).toBe(true);
+    expect(last()).toMatchObject({ type: "planAttack", unitId: 10, targetId: 20 });
+    const weapon = { name: "Medium Laser", location: "RA", toHitText: "7", reason: "", shotsLeft: null };
+    await reply({
+      type: "attackPlan",
+      unitId: 10,
+      targetId: 20,
+      range: 3,
+      weapons: [
+        { ...weapon, weaponId: 1, toHit: 7, canFire: true },
+        { ...weapon, weaponId: 2, toHit: null, toHitText: "Impossible", canFire: false },
+      ],
+    });
+    expect(play.step).toBe("aim");
+    expect(done()).toMatchObject({ enabled: true, hint: "fire 1" });
+
+    const box = play.section.querySelector<HTMLInputElement>("table.weapons input:not([disabled])")!;
+    box.checked = false;
+    box.dispatchEvent(new Event("change"));
+    expect(play.step).toBe("aim-none");
+    expect(done().enabled).toBe(false);
+    expect(enter()).toBeNull();
+
+    const again = play.section.querySelector<HTMLInputElement>("table.weapons input:not([disabled])")!;
+    again.checked = true;
+    again.dispatchEvent(new Event("change"));
+    expect(enter()).toMatchObject({ type: "fire", unitId: 10, targetId: 20, weaponIds: [1] });
+  });
+
+  it("report phases: Done is Enter, and a pass phase passes", async () => {
+    play.update({ ...state("end_report", [unit(10, 1)]), activePlayerId: undefined } as StateFrame);
+    expect(play.mode).toBe("acknowledge");
+    expect(done().enabled).toBe(true);
+    expect(enter()).toMatchObject({ type: "done" });
+    await reply({ type: "ack", command: "done", sent: true, code: null, message: null });
+
+    play.update(state("targeting", [unit(10, 1)]));
+    expect(play.step).toBe("pass");
+    expect(done().enabled).toBe(true);
+    expect(enter()).toMatchObject({ type: "pass", unitId: 10 });
+  });
+});

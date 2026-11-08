@@ -417,3 +417,24 @@ accessibility and docs. Presentation only: no engine, gateway or wire change (`p
 - Tests: `test/controls.test.ts` (unique ids and keys, sections, borrowed keys, every old key, `?`/H, phase→section)
   and `test/helpPanel.test.ts` (happy-dom: every section and row with its key caps, play order, toggle + aria-expanded
   + focus, "now" marker, tour button). `happy-dom` is a dev dependency only (vitest environment for these files).
+
+## U3 — action affordances and waiting states
+- The strip carries **Undo · Done · Leave game · ? Help**. `src/guide/actions.ts` (pure) decides for each whether it
+  is shown and enabled, a short hint after the label ("Done · move", "Done · fire 3", "Done · next") and a tooltip:
+  what it does now, or why it can't be used ("Not your turn — waiting for Princess.", "Click a highlighted hex to
+  place Wolverine WVR-6R first.", "orders already sent can't be taken back").
+- **Done is Enter, Undo is Esc** — the buttons call `play.confirm()` / `play.cancel()`, and the rules for enabling
+  them mirror those methods exactly (Done ⇔ `confirm` would send; Undo ⇔ `canUndo`). `test/controller.test.ts`
+  drives the real `PlayController` (happy-dom, fake request channel) through deployment, movement (preview vs
+  clicked path, illegal path, turning), walk-on entry, firing (untick/retick) and report/pass phases, and at each step
+  checks that Done is enabled exactly when Enter sends an order.
+- **Leave game** reuses existing paths only: with a launcher (`?return=`) it is that link; seated without one it is
+  the seat's own `leave` (now `SeatPanel.leave()`, also used by the header's Leave); a spectator without a launcher
+  has nothing to leave, so it is hidden. No confirmation dialog: leaving a seat is reversible (Play as), like the
+  header's Leave.
+- Disabled actions use `aria-disabled` + a no-op click instead of `disabled`, so they stay focusable and their
+  tooltip still shows on hover (disabled buttons get no mouse events in some browsers) and is read as a description.
+- Spectators see no Undo/Done (nothing to act on); report phases show "Done · next" and Undo greyed.
+- **Controller fix:** clicking a different hex from the one being previewed briefly kept the preview's path as the
+  plan (Enter in that instant moved along it to the clicked hex with no matching plan). The plan is now dropped unless
+  it ends on the clicked hex.

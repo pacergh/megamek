@@ -348,6 +348,8 @@ export class PlayController {
     }
     this.destination = hex;
     this.facing = null;
+    // The hover preview is the plan only if it ends on the clicked hex; otherwise wait for the clicked hex's plan.
+    if (!(this.plan?.end && this.plan.end.x === hex.x && this.plan.end.y === hex.y)) this.plan = null;
     void this.planTo(hex, null, false);
     return true;
   }

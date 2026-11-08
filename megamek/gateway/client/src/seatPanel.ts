@@ -102,7 +102,7 @@ export class SeatPanel {
       this.send(key ? { type: "join", playerId: id, key } : { type: "join", playerId: id });
       this.render();
     });
-    this.leaveBtn.addEventListener("click", () => this.send({ type: "leave" }));
+    this.leaveBtn.addEventListener("click", () => this.leave());
     this.concedeBtn.addEventListener("click", () => {
       if (this.conceded || !confirm(CONCEDE_QUESTION)) return;
       this.concedeBtn.disabled = true;
@@ -113,6 +113,11 @@ export class SeatPanel {
 
   get current(): Seat | null {
     return this.seat;
+  }
+
+  /** Gives the seat back (the gateway's `leave`): this connection spectates again. */
+  leave(): void {
+    if (this.seat) this.send({ type: "leave" });
   }
 
   /** The seated player conceded this game. */

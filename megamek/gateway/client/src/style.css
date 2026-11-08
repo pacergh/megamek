@@ -273,3 +273,15 @@ main { position: relative; }
   .help { position: fixed; inset: 8px; width: auto; }
   .help ul.controls li { grid-template-columns: 1fr; gap: 0; }
 }
+
+/* UX U3: the strip's action buttons (Undo · Done · Leave game · Help) */
+.guide-actions .small { padding: 4px 10px; font-size: 12.5px; line-height: 1.3; }
+.guide-actions a.small.button { display: inline-block; text-decoration: none; background: var(--panel-2); color: var(--text);
+  border: 1px solid var(--line); border-radius: 4px; }
+.guide-actions a.small.button:hover { border-color: var(--muted); }
+.guide-actions .primary { background: #3b6f3b; border-color: #5aa05a; color: #fff; font-weight: 700; }
+.guide-actions .primary:hover { border-color: #8fd08f; }
+/* Disabled but still focusable and hoverable, so the tooltip can say why. */
+.guide-actions [aria-disabled="true"], .guide-actions [aria-disabled="true"]:hover { background: #262b31; border-color: #3a424b;
+  color: #9aa5b1; cursor: not-allowed; font-weight: 400; }
+.guide.tone-act .guide-actions .primary[aria-disabled="false"] { box-shadow: 0 0 0 2px rgba(255, 215, 94, .55); }
