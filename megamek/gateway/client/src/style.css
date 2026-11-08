@@ -379,3 +379,24 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .orders-body table.weapons tr.head th { font-size: 10px; font-weight: 600; color: #9aa5b1; text-align: left; padding: 0 4px 2px; }
 .orders-body table.weapons tr.head th.num { text-align: right; }
 .orders-body table.weapons td.heat { color: #f0b07a; }
+
+/* B4: critical alerts and lasting critical damage */
+.alerts { position: absolute; left: 10px; top: 64px; display: flex; flex-direction: column; gap: 6px; width: min(340px, calc(100% - 20px));
+  pointer-events: none; z-index: 5; }
+.alert { padding: 6px 10px; border-radius: 6px; background: rgba(20, 24, 28, .94); border: 1px solid var(--line);
+  border-left-width: 4px; box-shadow: 0 6px 16px rgba(0, 0, 0, .45); animation: alert-in .25s ease-out; }
+.alert.tone-bad { border-color: #e2604f; }
+.alert.tone-warn { border-color: #f08a3c; }
+.alert.tone-info { border-color: #8fb4ff; }
+.alert-title { font-weight: 700; font-size: 12.5px; display: flex; align-items: center; gap: 2px; }
+.alert.tone-bad .alert-title { color: #ff8a7a; }
+.alert.tone-warn .alert-title { color: #f5b27a; }
+.alert.tone-info .alert-title { color: #cfe0ff; }
+.alert-text { font-size: 11.5px; color: #c9d1d9; margin-top: 1px; }
+@keyframes alert-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.crits { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.crit { font-size: 11px; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); }
+.crit.tone-bad { border-color: #e2604f; color: #ff8a7a; }
+.crit.tone-warn { border-color: #c27a3a; color: #f5b27a; }
+.crit.tone-info { border-color: #8fb4ff; color: #cfe0ff; }
+@media (prefers-reduced-motion: reduce) { .alert { animation: none; } }

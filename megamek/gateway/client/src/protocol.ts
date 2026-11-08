@@ -49,6 +49,8 @@ export interface StateFrame {
   turnIndex?: number;
   /** 0.8: each team's initiative roll this round, highest (rank 1, the winner) first. */
   initiative?: InitiativeView[];
+  /** 0.8: the current round's critical events (crits, ammo explosions, shutdowns, pilot hits, units destroyed). */
+  events?: EventView[];
 }
 
 /** ViewModel.TurnView (0.8): a turn of the phase; `unitId` when the turn belongs to one unit. */
@@ -171,6 +173,30 @@ export interface UnitView {
   heatCapacity: number | null;
   /** 0.8: heat built up this round so far (movement, declared fire), added in the end phase. */
   heatBuildup: number;
+  /** 0.8: lasting critical damage. Absent from older gateways: read `unit.crits ?? []`. */
+  crits: CritView[];
+}
+
+/** ViewModel.CritView (0.8): lasting critical damage, from the unit's critical slots and status. */
+export interface CritView {
+  /** engine, gyro, sensors, life-support, cockpit, actuator, weapon (destroyed), jammed, motive, immobile, turret, crew */
+  kind: string;
+  /** Location abbreviation, or null for a whole-unit effect. */
+  location: string | null;
+  /** The engine's name for the system or equipment ("Standard Gyro", "Lower Arm", "Medium Laser"). */
+  name: string;
+  hits: number;
+}
+
+/** ViewModel.EventView (0.8): a critical event of the current round, from the engine's reports. */
+export interface EventView {
+  round: number;
+  index: number;
+  /** crit, limb, section, ammo, shutdown, startup, pilot-hit, unconscious, conscious, pilot-killed, destroyed, crew, turret, motive */
+  kind: string;
+  unitId: number | null;
+  /** The report line. */
+  text: string;
 }
 
 /** ViewModel.LocationView (0.8): one location's armor (front, and rear where it has one) and internal structure. */
@@ -565,7 +591,16 @@ export const RECORDS = {
     turns: "TurnView[]?",
     turnIndex: "number?",
     initiative: "InitiativeView[]?",
+    events: "EventView[]?",
   } satisfies Descriptor<StateFrame>,
+  CritView: { kind: "string", location: "string|null", name: "string", hits: "number" } satisfies Descriptor<CritView>,
+  EventView: {
+    round: "number",
+    index: "number",
+    kind: "string",
+    unitId: "number|null",
+    text: "string",
+  } satisfies Descriptor<EventView>,
   TurnView: { playerId: "number", unitId: "number|null" } satisfies Descriptor<TurnView>,
   InitiativeView: {
     teamId: "number",
@@ -638,6 +673,7 @@ export const RECORDS = {
     locations: "LocationView[]",
     heatCapacity: "number|null",
     heatBuildup: "number",
+    crits: "CritView[]",
   } satisfies Descriptor<UnitView>,
   LocationView: {
     abbr: "string",

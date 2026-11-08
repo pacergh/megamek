@@ -3,7 +3,9 @@
 // docs/sample-state-frame.json and docs/sample-board-frame.json. Run against a bot game, e.g.
 //
 //   ./gradlew :megamek:runGateway -PgatewayArgs="--scenario gateway/scenarios/GatewaySpikeDuel.mms --bots --pace 0 -port 2346"
-//   node megamek/gateway/tools/capture-sample.mjs [ws://localhost:8080/ws] [phase=firing_report] [minRound=3]
+//   node megamek/gateway/tools/capture-sample.mjs [ws://localhost:8080/ws] [phase=firing_report] [minRound=3] [events]
+//
+// With "events", only a frame that also has critical events (0.8 `events`) will do; run the server with --loop.
 //
 // GPLv3, part of MegaMek. Node 22+ (global WebSocket).
 import { writeFileSync } from "node:fs";
@@ -13,6 +15,7 @@ import { fileURLToPath } from "node:url";
 const url = process.argv[2] ?? "ws://localhost:8080/ws";
 const phase = process.argv[3] ?? "firing_report";
 const minRound = Number(process.argv[4] ?? 3);
+const needEvents = process.argv[5] === "events";
 const docs = resolve(dirname(fileURLToPath(import.meta.url)), "../docs");
 
 const boards = new Map();
@@ -28,11 +31,12 @@ socket.onmessage = (event) => {
   if (frame.type === "board") boards.set(frame.revision, frame);
   if (frame.type !== "state" || frame.phase !== phase || frame.round < minRound) return;
   if (!frame.attacks.some((a) => a.hit === true)) return;
+  if (needEvents && !frame.events?.length) return;
   const board = boards.get(frame.boardRevision);
   if (!board || board.gameId !== frame.gameId) return;
   writeFileSync(resolve(docs, "sample-state-frame.json"), JSON.stringify(frame, null, 2) + "\n");
   writeFileSync(resolve(docs, "sample-board-frame.json"), JSON.stringify(board, null, 2) + "\n");
-  console.log(`captured seq ${frame.seq}: ${frame.phase}, round ${frame.round}, ${frame.attacks.length} attacks`);
+  console.log(`captured seq ${frame.seq}: ${frame.phase}, round ${frame.round}, ${frame.attacks.length} attacks, ${frame.events?.length ?? 0} events`);
   clearTimeout(timer);
   socket.close();
 };

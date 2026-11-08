@@ -42,6 +42,7 @@ import java.util.regex.Pattern;
 import jakarta.annotation.Nullable;
 import megamek.common.Hex;
 import megamek.common.Player;
+import megamek.common.CriticalSlot;
 import megamek.common.Report;
 import megamek.common.Team;
 import megamek.common.board.Board;
@@ -54,13 +55,18 @@ import megamek.common.game.InitiativeRoll;
 import megamek.common.options.OptionsConstants;
 import megamek.common.turns.SpecificEntityTurn;
 import megamek.common.units.Crew;
+import megamek.common.equipment.WeaponMounted;
 import megamek.common.units.Entity;
+import megamek.common.units.Mek;
+import megamek.common.units.Tank;
 import megamek.common.units.Terrains;
 import megamek.common.units.Terrain;
 import megamek.common.units.UnitType;
 import megamek.gateway.ViewModel.AttackView;
 import megamek.gateway.ViewModel.BoardSummary;
 import megamek.gateway.ViewModel.BoardView;
+import megamek.gateway.ViewModel.CritView;
+import megamek.gateway.ViewModel.EventView;
 import megamek.gateway.ViewModel.Boards;
 import megamek.gateway.ViewModel.HexView;
 import megamek.gateway.ViewModel.InitiativeView;
@@ -132,7 +138,19 @@ public final class ViewModelBuilder {
               log(rounds),
               turns(game),
               (game.getTurnIndex() >= 0) ? game.getTurnIndex() : null,
-              initiative(game));
+              initiative(game),
+              events(game, rounds));
+    }
+
+    /** The current round's critical events, read from its reports. */
+    static List<EventView> events(Game game, List<RoundReports> rounds) {
+        int round = Math.max(1, game.getCurrentRound());
+        for (RoundReports reports : rounds) {
+            if (reports.round() == round) {
+                return EventExtractor.extract(round, reports.lines());
+            }
+        }
+        return List.of();
     }
 
     /** The engine's turn list of the current phase, as the server sent it to every client. */
@@ -338,7 +356,80 @@ public final class ViewModelBuilder {
               UnitArt.iconFor(entity),
               locations(entity),
               heatCapacity(entity),
-              entity.heatBuildup);
+              entity.heatBuildup,
+              crits(entity));
+    }
+
+    private static final String[] MEK_SYSTEMS = { "life-support", "sensors", "cockpit", "engine", "gyro" };
+
+    /**
+     * Lasting critical damage, from the unit's critical slots (hits taken this phase included) and status: a 'Mek's
+     * system hits and damaged actuators, destroyed and jammed weapons, a vehicle's motive, turret and crew damage.
+     * Equipment in a location that is gone is left out (the location shows as destroyed).
+     */
+    static List<CritView> crits(Entity entity) {
+        List<CritView> crits = new ArrayList<>();
+        if (entity instanceof Mek mek) {
+            for (int system = Mek.SYSTEM_LIFE_SUPPORT; system <= Mek.SYSTEM_GYRO; system++) {
+                int hits = 0;
+                for (int loc = 0; loc < mek.locations(); loc++) {
+                    hits += mek.getHitCriticalSlots(CriticalSlot.TYPE_SYSTEM, system, loc);
+                }
+                if (hits > 0) {
+                    crits.add(new CritView(MEK_SYSTEMS[system], null, mek.getSystemName(system), hits));
+                }
+            }
+            for (int loc = 0; loc < mek.locations(); loc++) {
+                for (int i = 0; i < mek.getNumberOfCriticalSlots(loc); i++) {
+                    CriticalSlot slot = mek.getCritical(loc, i);
+                    if ((slot != null) && (slot.getType() == CriticalSlot.TYPE_SYSTEM)
+                          && (slot.getIndex() >= Mek.ACTUATOR_SHOULDER) && (slot.getIndex() <= Mek.ACTUATOR_FOOT)
+                          && slot.isDamaged() && !slot.isMissing()) {
+                        crits.add(new CritView("actuator", mek.getLocationAbbr(loc),
+                              mek.getSystemName(slot.getIndex()), 1));
+                    }
+                }
+            }
+        }
+        for (WeaponMounted weapon : entity.getWeaponList()) {
+            if (weapon.isMissing()) {
+                continue;
+            }
+            String location = entity.getLocationAbbr(weapon.getLocation());
+            if (weapon.isHit() || weapon.isDestroyed() || weapon.isBreached()) {
+                crits.add(new CritView("weapon", location, weapon.getDesc(), 1));
+            } else if (weapon.isJammed()) {
+                crits.add(new CritView("jammed", location, weapon.getDesc(), 1));
+            }
+        }
+        if (entity instanceof Tank tank) {
+            if (tank.getMotiveDamage() > 0) {
+                crits.add(new CritView("motive", null, "Motive system", tank.getMotiveDamage()));
+            }
+            if (tank.isImmobile(false)) {
+                crits.add(new CritView("immobile", null, "Immobile", 1));
+            }
+            if ((tank.getLocTurret() >= 0) && (tank.getLocTurret() < tank.locations())
+                  && tank.isTurretLocked(tank.getLocTurret())) {
+                crits.add(new CritView("turret", tank.getLocationAbbr(tank.getLocTurret()), "Turret locked", 1));
+            }
+            if (tank.getSensorHits() > 0) {
+                crits.add(new CritView("sensors", null, "Sensors", tank.getSensorHits()));
+            }
+            if (tank.isEngineHit()) {
+                crits.add(new CritView("engine", null, "Engine", 1));
+            }
+            if (tank.isDriverHit()) {
+                crits.add(new CritView("crew", null, "Driver hit", 1));
+            }
+            if (tank.isCommanderHit()) {
+                crits.add(new CritView("crew", null, "Commander hit", 1));
+            }
+            if (tank.getStunnedTurns() > 0) {
+                crits.add(new CritView("crew", null, "Crew stunned", tank.getStunnedTurns()));
+            }
+        }
+        return crits;
     }
 
     /** The heat the unit sinks each turn, as the end phase dissipates it; null for units that do not track heat. */

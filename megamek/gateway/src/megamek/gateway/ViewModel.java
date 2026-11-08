@@ -53,13 +53,15 @@ public final class ViewModel {
     /**
      * 0.8: {@code turns} is the engine's turn list for the current phase, in order (turns already played stay in it),
      * and {@code turnIndex} the turn being played (absent before the first); in report phases the list is the last
-     * turn phase's. {@code initiative}: each team's roll this round, ranked.
+     * turn phase's. {@code initiative}: each team's roll this round, ranked. {@code events}: the current round's
+     * critical events.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record State(String type, int schemaVersion, long seq, String gameId, String phase, int round,
           Integer activePlayerId, String activePlayer, long boardRevision, List<BoardSummary> boards,
           List<PlayerView> players, List<UnitView> units, List<AttackView> attacks, VictoryView victory,
-          List<LogEntry> log, List<TurnView> turns, Integer turnIndex, List<InitiativeView> initiative) {}
+          List<LogEntry> log, List<TurnView> turns, Integer turnIndex, List<InitiativeView> initiative,
+          List<EventView> events) {}
 
     /**
      * One turn of the phase (0.8): whose it is and, for a turn that belongs to one unit (individual initiative, a
@@ -105,6 +107,7 @@ public final class ViewModel {
      * {@code locations} (0.8): armor and internal structure per location, in the engine's location order.
      * {@code heatCapacity} (0.8): the heat the unit sinks per turn (null when it does not track heat);
      * {@code heatBuildup} (0.8): heat built up so far this round (movement, fire), added in the end phase.
+     * {@code crits} (0.8): the unit's lasting critical damage, see {@link CritView}.
      */
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record UnitView(int id, String name, String chassis, String model, String unitType, int ownerId,
@@ -112,7 +115,27 @@ public final class ViewModel {
           Movement move, int armorRemaining, int armorMax, int internalRemaining, int internalMax, int heat,
           boolean shutdown, boolean prone, boolean destroyed, boolean doomed, boolean deployed, boolean done,
           boolean removed, Pilot pilot, String icon, List<LocationView> locations, Integer heatCapacity,
-          int heatBuildup) {}
+          int heatBuildup, List<CritView> crits) {}
+
+    /**
+     * Lasting critical damage (0.8), read from the unit's critical slots and status: {@code kind} is one of
+     * {@code engine}, {@code gyro}, {@code sensors}, {@code life-support}, {@code cockpit} (with {@code hits}),
+     * {@code actuator} (a damaged actuator, by location), {@code weapon} (destroyed), {@code jammed}, and for vehicles
+     * {@code motive}, {@code immobile}, {@code turret}, {@code crew}. {@code name} is the engine's name for the system or
+     * equipment; {@code location} its location abbreviation, or null for a whole-unit effect.
+     */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record CritView(String kind, String location, String name, int hits) {}
+
+    /**
+     * A critical event of the current round (0.8), read from the engine's reports (see {@link EventExtractor}):
+     * {@code kind} is {@code crit}, {@code limb}, {@code section}, {@code ammo}, {@code shutdown}, {@code startup},
+     * {@code pilot-hit}, {@code unconscious}, {@code conscious}, {@code pilot-killed}, {@code destroyed}, {@code crew},
+     * {@code turret} or {@code motive}; {@code text} is the report line; {@code unitId} the unit it is about (null
+     * when the report does not say).
+     */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record EventView(int round, int index, String kind, Integer unitId, String text) {}
 
     /**
      * One location's armor and internal structure, current and original, as the engine keeps them (0.8):

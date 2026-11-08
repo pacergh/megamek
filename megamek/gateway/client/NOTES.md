@@ -537,3 +537,24 @@ Java client would send, validated by the server.
   − sinks" (an estimate; water, engine hits etc. are the engine's), the effects in force now, and a warning when the
   projection reaches a shutdown or ammo roll. In the unit panel, and in the firing panel where "planned" is the sum of
   the ticked weapons' heat; the weapon table gains a Heat column (and column headers).
+
+## B4 — critical events and lasting damage
+- `UnitView.crits: CritView[]` (`kind`, `location`, `name`, `hits`): lasting critical damage read from the unit's
+  critical slots and status — a 'Mek's engine/gyro/sensors/life-support/cockpit hits
+  (`getHitCriticalSlots`, which includes this phase's hits), damaged actuators by location (system ids 7–14, named
+  with `getSystemName`), destroyed and jammed weapons, and a vehicle's motive/immobile/turret-locked/sensor/engine/crew
+  damage. Equipment in a location that is gone is left out (the doll shows the location destroyed).
+- `State.events: EventView[]` (`round`, `index`, `kind`, `unitId`, `text`): the current round's critical events, read
+  from the engine's reports by message id in the new `EventExtractor` (6225 crit, 6120/6330 limb, 6115 section, 6390
+  ammo, 5055/5056 shutdown, 5045 startup, 6025 pilot hit, 6032 unconscious, 6031 conscious, 6026/6027/5080/6190 pilot
+  killed, 6365 destroyed, vehicle crew/turret/motive; rolls 5060/5050/6030/6029 count only on the outcome the engine
+  rendered). The crit chain carries no unit markup and a seat's copy has no report subjects, so an event belongs to
+  the unit named last before it (the damage line) — tested with real `Report`s and a subject-less copy.
+- Display (`src/readout/alerts.ts`): new events of the live game become cards over the board (red: destroyed, ammo,
+  pilot killed, 10 s; orange: crits, limbs, shutdown, pilot hit; blue: restart, consciousness), at most four; the
+  first frame of a game records what is already there without alerting, and replayed frames never alert. Lasting
+  damage shows as chips in the unit panel ("RA +PPC ✕", "Engine ×2", "LA Lower Arm", "AC/5 jammed") and as a "⚠N"
+  badge on the unit's list row.
+- Verified live against looping bot games: 29 alerts in ~90 s ("Critical hit — Marauder MAD-3R: CRITICAL HIT on
+  Shoulder", "Limb blown off", "Unit destroyed … by ejection"). The contract samples were re-captured with
+  `capture-sample.mjs … events` so they carry real crits and events.

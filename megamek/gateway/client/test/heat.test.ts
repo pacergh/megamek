@@ -35,11 +35,12 @@ describe("heat scale (display)", () => {
 
 describe("projectedHeat", () => {
   it("is heat + this round's buildup + planned − sinks, never below 0", () => {
-    // The captured Marauder: heat 2, 21 built up this round (it moved and fired PPCs), 20 heat sinks.
-    const marauder = sample.units.find((u) => u.name.startsWith("Marauder"))!;
-    expect([marauder.heat, marauder.heatBuildup, marauder.heatCapacity]).toEqual([2, 21, 20]);
+    // A Marauder that has moved and fired its PPCs: heat 2, 21 built up this round, 20 heat sinks.
+    const marauder = withHeat(2, 21, 20);
     expect(projectedHeat(marauder)).toBe(3);
     expect(projectedHeat(marauder, 10)).toBe(13);
+    // Every unit of a real captured frame carries the three numbers.
+    for (const u of sample.units) expect(projectedHeat(u)).toBe(Math.max(0, u.heat + u.heatBuildup - u.heatCapacity!));
     expect(projectedHeat(withHeat(0, 0, 20))).toBe(0);
     expect(projectedHeat(withHeat(5, 0, null))).toBeNull();
   });

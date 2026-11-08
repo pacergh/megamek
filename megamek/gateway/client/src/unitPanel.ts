@@ -3,6 +3,7 @@ import { playerColour } from "./colours";
 import { h, replace } from "./dom";
 import { hexLabel } from "./hex";
 import type { AttackView, StateFrame, UnitView } from "./protocol";
+import { critChips } from "./readout/alerts";
 import { heatGauge } from "./readout/heat";
 import { locationReadout } from "./readout/locations";
 import { HEAT_COLOURS, facingName, fraction, heatBand, isActive, isEjectedCrew, statusFlags } from "./units";
@@ -68,7 +69,7 @@ export class UnitPanel {
           ? "destroyed"
           : isEjectedCrew(u)
             ? "ejected"
-            : `A${u.armorRemaining}/${u.armorMax}${u.heat ? ` H${u.heat}` : ""}`;
+            : `A${u.armorRemaining}/${u.armorMax}${u.heat ? ` H${u.heat}` : ""}${u.crits?.length ? ` ⚠${u.crits.length}` : ""}`;
       li.className = [gone ? "gone" : "", u.id === this.selectedId ? "selected" : ""].join(" ").trim();
       li.title = `#${u.id} ${u.name} (${u.owner ?? "?"})`;
       const [swatch, name, small] = li.children as unknown as [HTMLElement, HTMLElement, HTMLElement];
@@ -162,10 +163,17 @@ function unitDetail(u: UnitView, state: StateFrame): Node[] {
       h("dd", {}, pilot ? hitBoxes(pilot.hits) : "—"),
     ),
     h("div", { class: "flags" }, ...statusFlags(u).map((f) => h("span", { class: `flag ${f.tone}`.trim() }, f.label))),
+    ...critSection(u),
     ...heatSection(u),
     ...dollSection(u),
     ...attackList(u, state),
   ];
+}
+
+/** Lasting critical damage as chips (0.8 gateways). */
+function critSection(u: UnitView): Node[] {
+  const chips = critChips(u);
+  return chips ? [h("div", { class: "attacks-title" }, "Critical damage"), chips] : [];
 }
 
 /** The heat gauge against the heat scale, for units that track heat (0.8 gateways). */

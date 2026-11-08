@@ -46,7 +46,10 @@ import java.util.TreeSet;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import megamek.common.CriticalSlot;
 import megamek.common.Player;
+import megamek.common.Report;
+import megamek.common.equipment.WeaponMounted;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
 import megamek.common.interfaces.IEntityRemovalConditions;
@@ -290,6 +293,77 @@ class ViewModelBuilderTest {
     }
 
     @Test
+    void unitsCarryTheirCriticalDamage() {
+        Mek atlas = (Mek) game.getEntity(202);
+        assertEquals(List.of(), ViewModelBuilder.build(game, 1).units().get(1).crits());
+        hitSystemSlot(atlas, Mek.LOC_CENTER_TORSO, CriticalSlot.TYPE_SYSTEM, Mek.SYSTEM_ENGINE);
+        hitSystemSlot(atlas, Mek.LOC_LEFT_ARM, CriticalSlot.TYPE_SYSTEM, Mek.ACTUATOR_LOWER_ARM);
+        WeaponMounted laser = atlas.getWeaponList().stream()
+              .filter(w -> w.getDesc().contains("Medium Laser")).findFirst().orElseThrow();
+        laser.setHit(true);
+        List<ViewModel.CritView> crits = ViewModelBuilder.build(game, 1).units().get(1).crits();
+        assertTrue(crits.contains(new ViewModel.CritView("engine", null, atlas.getSystemName(Mek.SYSTEM_ENGINE), 1)),
+              crits.toString());
+        assertTrue(crits.contains(new ViewModel.CritView("actuator", "LA",
+              atlas.getSystemName(Mek.ACTUATOR_LOWER_ARM), 1)), crits.toString());
+        assertTrue(crits.contains(new ViewModel.CritView("weapon", atlas.getLocationAbbr(laser.getLocation()),
+              laser.getDesc(), 1)), crits.toString());
+        assertEquals(3, crits.size(), crits.toString());
+    }
+
+    @Test
+    void theRoundsCriticalEventsComeFromTheReports() {
+        Entity atlas = game.getEntity(202);
+        game.addReports(criticalHit(atlas, "Standard Gyro"));
+        Report destroyed = new Report(6365); // "*** <data> DESTROYED by <data>! ***"
+        destroyed.subject = atlas.getId();
+        destroyed.addDesc(atlas);
+        destroyed.add("engine destruction");
+        game.addReports(List.of(destroyed));
+        List<ViewModel.EventView> events = ViewModelBuilder.build(game, 1).events();
+        assertEquals(List.of("crit", "destroyed"), events.stream().map(ViewModel.EventView::kind).toList());
+        assertEquals(202, events.get(0).unitId());
+        assertTrue(events.get(0).text().contains("Standard Gyro"), events.get(0).text());
+        assertEquals(202, events.get(1).unitId());
+        assertTrue(events.get(1).text().contains("DESTROYED"), events.get(1).text());
+        assertEquals(List.of(0, 1), events.stream().map(ViewModel.EventView::index).toList());
+        // A seat's copy of the game has no report subjects: the critical hit, which has no unit markup, still
+        // belongs to the unit the preceding damage line names.
+        List<AttackExtractor.Line> lines = new ArrayList<>();
+        for (Report r : criticalHit(atlas, "Engine")) {
+            lines.add(new AttackExtractor.Line(r.messageId, -1, r.text()));
+        }
+        assertEquals(202, EventExtractor.extract(3, lines).getFirst().unitId());
+    }
+
+    /** "Atlas takes 5 damage to CT. Critical hit on CT. CRITICAL HIT on <name>." as the engine reports a crit. */
+    private static List<Report> criticalHit(Entity target, String name) {
+        Report damage = new Report(6065); // "<data> (<data>) takes <data> damage to <data>."
+        damage.subject = target.getId();
+        damage.addDesc(target);
+        damage.add(5);
+        damage.add("CT");
+        Report location = new Report(6305); // "Critical hit on <data>."
+        location.subject = target.getId();
+        location.add("CT");
+        Report crit = new Report(6225); // "CRITICAL HIT on <data>."
+        crit.subject = target.getId();
+        crit.add(name);
+        return List.of(damage, location, crit);
+    }
+
+    private static void hitSystemSlot(Mek mek, int loc, int type, int index) {
+        for (int i = 0; i < mek.getNumberOfCriticalSlots(loc); i++) {
+            CriticalSlot slot = mek.getCritical(loc, i);
+            if ((slot != null) && (slot.getType() == type) && (slot.getIndex() == index)) {
+                slot.setHit(true);
+                return;
+            }
+        }
+        throw new AssertionError("no such slot");
+    }
+
+    @Test
     void aDestroyedLocationReadsZeroAndDestroyed() {
         Entity atlas = game.getEntity(202);
         atlas.destroyLocation(Mek.LOC_LEFT_ARM);
@@ -334,11 +408,14 @@ class ViewModelBuilderTest {
         game.setPhase(GamePhase.VICTORY);
         game.setupTeams();
         game.getTeams().forEach(team -> team.getInitiative().addRoll(0, ""));
+        game.getEntity(101).getWeaponList().getFirst().setHit(true);
+        game.addReports(criticalHit(game.getEntity(202), "Engine"));
         JsonNode root = new ObjectMapper().readTree(ViewModelBuilder.buildJson(game, 7));
         JsonNode boardFrame = new ObjectMapper().readTree(Frames.toJson(ViewModelBuilder.buildBoards(game, 1)));
         assertEquals(Set.of("type", "schemaVersion", "seq", "gameId", "phase", "round", "activePlayerId",
               "activePlayer", "boardRevision", "boards", "players", "units", "attacks", "victory", "log", "turns",
-              "turnIndex", "initiative"), fieldNames(root));
+              "turnIndex", "initiative", "events"), fieldNames(root));
+        assertEquals(Set.of("round", "index", "kind", "unitId", "text"), fieldNames(root.get("events").get(0)));
         assertEquals(Set.of("playerId", "unitId"), fieldNames(root.get("turns").get(0)));
         assertEquals(Set.of("teamId", "playerIds", "unitId", "rolls", "text", "rank"),
               fieldNames(root.get("initiative").get(0)));
@@ -349,10 +426,12 @@ class ViewModelBuilderTest {
         assertEquals(Set.of("id", "name", "chassis", "model", "unitType", "ownerId", "owner", "pos", "boardId",
                     "facing", "secondaryFacing", "elevation", "tonnage", "move", "armorRemaining", "armorMax",
                     "internalRemaining", "internalMax", "heat", "shutdown", "prone", "destroyed", "doomed", "deployed",
-                    "done", "removed", "pilot", "icon", "locations", "heatCapacity", "heatBuildup"),
+                    "done", "removed", "pilot", "icon", "locations", "heatCapacity", "heatBuildup", "crits"),
               fieldNames(root.get("units").get(0)));
         assertEquals(Set.of("abbr", "name", "armor", "armorMax", "rear", "rearMax", "internal", "internalMax",
               "destroyed"), fieldNames(root.get("units").get(0).get("locations").get(0)));
+        assertEquals(Set.of("kind", "location", "name", "hits"),
+              fieldNames(root.get("units").get(0).get("crits").get(0)));
         assertEquals(Set.of("walk", "run", "jump"), fieldNames(root.get("units").get(0).get("move")));
         assertEquals(Set.of("name", "gunnery", "piloting", "hits", "unconscious", "dead"),
               fieldNames(root.get("units").get(0).get("pilot")));

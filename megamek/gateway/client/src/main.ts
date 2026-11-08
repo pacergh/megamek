@@ -27,6 +27,7 @@ import { UnitLayer } from "./unitLayer";
 import { UnitPanel } from "./unitPanel";
 import { locationReadout } from "./readout/locations";
 import { initiativeSummary } from "./readout/turns";
+import { AlertFeed, alertCard, eventStyle } from "./readout/alerts";
 import { KnownPlayers, victoryText } from "./victory";
 import { ReplayBuffer } from "./history";
 import { returnLabel, returnUrl } from "./returnLink";
@@ -106,6 +107,8 @@ const empty = h("div", { class: "empty" }, "Waiting for the game state…");
 const banner = h("div", { class: "banner", hidden: true });
 // Hovering a unit on the board shows its damage by location without selecting it.
 const hoverCard = h("div", { class: "hover-card", hidden: true, "aria-hidden": "true" });
+// Critical events of the live game, as transient cards (0.8 gateways).
+const alerts = h("div", { class: "alerts", role: "log", "aria-live": "polite", "aria-label": "Critical alerts" });
 const replayBanner = h("div", { class: "banner replay", hidden: true });
 // The start of each turn phase: round, phase and who won initiative, for a few seconds (0.8 gateways).
 const turnBanner = h("div", { class: "banner turn", hidden: true, role: "status" });
@@ -119,6 +122,7 @@ const boardWrap = h(
   replayBanner,
   turnBanner,
   hoverCard,
+  alerts,
   empty,
   h("div", { class: "board-hud" }, h("div", { class: "zoom" }, zoomIn, zoomOut, zoomFit, fireBtn), info),
 );
@@ -263,7 +267,10 @@ function render(state: StateFrame, replay = false): void {
   logPanel.update(state);
   const selected = state.units.find((u) => u.id === unitPanel.selected);
   board.setHighlight(selected?.pos ?? null);
-  if (!replay) announcePhase(state);
+  if (!replay) {
+    announcePhase(state);
+    showAlerts(state);
+  }
   framesShown++;
   updateQueue();
   refreshGuide();
@@ -298,6 +305,19 @@ function maybeShowTour(): void {
   if (autoShowTour(location.search, localStore())) setTimeout(() => coach.show(), 700);
 }
 window.addEventListener("resize", () => coach.reposition());
+
+const alertFeed = new AlertFeed();
+const MAX_ALERTS = 4;
+
+/** New critical events of the live game become cards that fade out after a while (longer for the worst). */
+function showAlerts(state: StateFrame): void {
+  for (const event of alertFeed.take(state)) {
+    const card = alertCard(event, state);
+    alerts.append(card);
+    while (alerts.childElementCount > MAX_ALERTS) alerts.firstElementChild!.remove();
+    setTimeout(() => card.remove(), eventStyle(event.kind).ms);
+  }
+}
 
 let announced = "";
 let turnBannerTimer: ReturnType<typeof setTimeout> | undefined;

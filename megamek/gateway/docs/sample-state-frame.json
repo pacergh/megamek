@@ -1,10 +1,10 @@
 {
   "type": "state",
   "schemaVersion": 2,
-  "seq": 45,
-  "gameId": "622534d7-32fb-44e9-9a01-56bf0ec4a9a0",
+  "seq": 145,
+  "gameId": "9032d156-1696-4cd9-ab22-732c221fa4d4",
   "phase": "firing_report",
-  "round": 3,
+  "round": 10,
   "boardRevision": 2,
   "boards": [
     {
@@ -56,8 +56,8 @@
       "ownerId": 1,
       "owner": "Red Team",
       "pos": {
-        "x": 11,
-        "y": 5
+        "x": 7,
+        "y": 9
       },
       "boardId": 0,
       "facing": 3,
@@ -65,15 +65,15 @@
       "elevation": 0,
       "tonnage": 60,
       "move": {
-        "walk": 4,
-        "run": 6,
+        "walk": 3,
+        "run": 5,
         "jump": 0
       },
-      "armorRemaining": 100,
+      "armorRemaining": 70,
       "armorMax": 120,
       "internalRemaining": 99,
       "internalMax": 99,
-      "heat": 0,
+      "heat": 6,
       "shutdown": false,
       "prone": false,
       "destroyed": false,
@@ -105,7 +105,7 @@
         {
           "abbr": "CT",
           "name": "Center Torso",
-          "armor": 22,
+          "armor": 7,
           "armorMax": 22,
           "rear": 4,
           "rearMax": 4,
@@ -127,7 +127,7 @@
         {
           "abbr": "LT",
           "name": "Left Torso",
-          "armor": 0,
+          "armor": 15,
           "armorMax": 15,
           "rear": 2,
           "rearMax": 2,
@@ -138,7 +138,7 @@
         {
           "abbr": "RA",
           "name": "Right Arm",
-          "armor": 15,
+          "armor": 5,
           "armorMax": 15,
           "rear": null,
           "rearMax": null,
@@ -149,7 +149,7 @@
         {
           "abbr": "LA",
           "name": "Left Arm",
-          "armor": 15,
+          "armor": 0,
           "armorMax": 15,
           "rear": null,
           "rearMax": null,
@@ -160,7 +160,7 @@
         {
           "abbr": "RL",
           "name": "Right Leg",
-          "armor": 7,
+          "armor": 12,
           "armorMax": 12,
           "rear": null,
           "rearMax": null,
@@ -171,7 +171,7 @@
         {
           "abbr": "LL",
           "name": "Left Leg",
-          "armor": 12,
+          "armor": 2,
           "armorMax": 12,
           "rear": null,
           "rearMax": null,
@@ -181,7 +181,8 @@
         }
       ],
       "heatCapacity": 10,
-      "heatBuildup": 6
+      "heatBuildup": 10,
+      "crits": []
     },
     {
       "id": 201,
@@ -192,26 +193,26 @@
       "ownerId": 2,
       "owner": "Blue Team",
       "pos": {
-        "x": 11,
-        "y": 13
+        "x": 6,
+        "y": 14
       },
       "boardId": 0,
-      "facing": 0,
-      "secondaryFacing": 0,
-      "elevation": -1,
+      "facing": 1,
+      "secondaryFacing": 1,
+      "elevation": 0,
       "tonnage": 75,
       "move": {
         "walk": 4,
         "run": 6,
         "jump": 0
       },
-      "armorRemaining": 179,
+      "armorRemaining": 91,
       "armorMax": 184,
-      "internalRemaining": 114,
+      "internalRemaining": 103,
       "internalMax": 114,
-      "heat": 2,
+      "heat": 0,
       "shutdown": false,
-      "prone": false,
+      "prone": true,
       "destroyed": false,
       "doomed": false,
       "deployed": true,
@@ -221,7 +222,7 @@
         "name": "Unnamed",
         "gunnery": 4,
         "piloting": 5,
-        "hits": 0,
+        "hits": 1,
         "unconscious": false,
         "dead": false
       },
@@ -230,7 +231,7 @@
         {
           "abbr": "HD",
           "name": "Head",
-          "armor": 9,
+          "armor": 4,
           "armorMax": 9,
           "rear": null,
           "rearMax": null,
@@ -241,11 +242,11 @@
         {
           "abbr": "CT",
           "name": "Center Torso",
-          "armor": 35,
+          "armor": 0,
           "armorMax": 35,
-          "rear": 10,
+          "rear": 5,
           "rearMax": 10,
-          "internal": 23,
+          "internal": 18,
           "internalMax": 23,
           "destroyed": false
         },
@@ -274,18 +275,18 @@
         {
           "abbr": "RA",
           "name": "Right Arm",
-          "armor": 22,
+          "armor": 0,
           "armorMax": 22,
           "rear": null,
           "rearMax": null,
-          "internal": 12,
+          "internal": 6,
           "internalMax": 12,
           "destroyed": false
         },
         {
           "abbr": "LA",
           "name": "Left Arm",
-          "armor": 17,
+          "armor": 14,
           "armorMax": 22,
           "rear": null,
           "rearMax": null,
@@ -296,7 +297,7 @@
         {
           "abbr": "RL",
           "name": "Right Leg",
-          "armor": 18,
+          "armor": 10,
           "armorMax": 18,
           "rear": null,
           "rearMax": null,
@@ -307,7 +308,7 @@
         {
           "abbr": "LL",
           "name": "Left Leg",
-          "armor": 18,
+          "armor": 8,
           "armorMax": 18,
           "rear": null,
           "rearMax": null,
@@ -316,488 +317,530 @@
           "destroyed": false
         }
       ],
-      "heatCapacity": 20,
-      "heatBuildup": 21
+      "heatCapacity": 16,
+      "heatBuildup": 11,
+      "crits": [
+        {
+          "kind": "weapon",
+          "location": "RA",
+          "name": "+PPC",
+          "hits": 1
+        },
+        {
+          "kind": "weapon",
+          "location": "RA",
+          "name": "Medium Laser",
+          "hits": 1
+        }
+      ]
     }
   ],
   "attacks": [
     {
-      "round": 3,
+      "round": 10,
       "index": 0,
       "kind": "weapon",
-      "attackerId": 101,
-      "targetId": 201,
-      "target": "Marauder MAD-3R",
-      "weapon": "Medium Laser",
-      "toHit": 9,
-      "roll": 8,
-      "hit": false,
-      "damage": 0,
-      "locations": []
-    },
-    {
-      "round": 3,
-      "index": 1,
-      "kind": "weapon",
-      "attackerId": 101,
-      "targetId": 201,
-      "target": "Marauder MAD-3R",
-      "weapon": "Medium Laser",
-      "toHit": 9,
-      "roll": 11,
-      "hit": true,
-      "damage": 5,
-      "locations": [
-        "LA"
-      ]
-    },
-    {
-      "round": 3,
-      "index": 2,
-      "kind": "weapon",
       "attackerId": 201,
       "targetId": 101,
       "target": "Rifleman RFL-3N",
       "weapon": "PPC",
-      "toHit": 7,
-      "roll": 5,
-      "hit": false,
-      "damage": 0,
-      "locations": []
-    },
-    {
-      "round": 3,
-      "index": 3,
-      "kind": "weapon",
-      "attackerId": 201,
-      "targetId": 101,
-      "target": "Rifleman RFL-3N",
-      "weapon": "PPC",
-      "toHit": 7,
+      "toHit": 8,
       "roll": 3,
       "hit": false,
       "damage": 0,
       "locations": []
     },
     {
-      "round": 3,
-      "index": 4,
+      "round": 10,
+      "index": 1,
       "kind": "weapon",
       "attackerId": 201,
       "targetId": 101,
       "target": "Rifleman RFL-3N",
       "weapon": "AC/5",
-      "toHit": 7,
-      "roll": 8,
+      "toHit": 8,
+      "roll": 7,
+      "hit": false,
+      "damage": 0,
+      "locations": []
+    },
+    {
+      "round": 10,
+      "index": 2,
+      "kind": "weapon",
+      "attackerId": 101,
+      "targetId": 201,
+      "target": "Marauder MAD-3R",
+      "weapon": "Large Laser",
+      "toHit": 6,
+      "roll": 7,
+      "hit": true,
+      "damage": 8,
+      "locations": [
+        "CT"
+      ]
+    },
+    {
+      "round": 10,
+      "index": 3,
+      "kind": "weapon",
+      "attackerId": 101,
+      "targetId": 201,
+      "target": "Marauder MAD-3R",
+      "weapon": "AC/5",
+      "toHit": 6,
+      "roll": 7,
       "hit": true,
       "damage": 5,
       "locations": [
-        "LT"
+        "RA"
       ]
+    },
+    {
+      "round": 10,
+      "index": 4,
+      "kind": "weapon",
+      "attackerId": 101,
+      "targetId": 201,
+      "target": "Marauder MAD-3R",
+      "weapon": "AC/5",
+      "toHit": 6,
+      "roll": 3,
+      "hit": false,
+      "damage": 0,
+      "locations": []
     }
   ],
   "log": [
     {
-      "round": 2,
-      "text": "Initiative Phase for Round #2"
+      "round": 9,
+      "text": "Initiative Phase for Round #9"
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "-------------------"
     },
     {
-      "round": 2,
-      "text": "Red Team rolls a 10[10+0]."
+      "round": 9,
+      "text": "Red Team rolls a 9[9+0]."
     },
     {
-      "round": 2,
-      "text": "Blue Team rolls a 4[4+0]."
+      "round": 9,
+      "text": "Blue Team rolls a 6[6+0]."
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "The turn order for movement is:"
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "Blue Team, Red Team"
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "Wind direction is from the South. Wind strength is Calm. The weather is Clear. Visibility is Daylight."
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "Fog level is None."
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "Team 1:"
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "0 / 0 BV remaining (0.0%), 0 BV fled."
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "0 / 0 units remaining (0.0%)."
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "Team 2:"
     },
     {
-      "round": 2,
-      "text": "1039 / 1039 BV remaining (100.0%), 0 BV fled."
+      "round": 9,
+      "text": "889 / 1039 BV remaining (85.56%), 0 BV fled."
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "1 / 1 units remaining (100.0%)."
     },
     {
-      "round": 2,
+      "round": 9,
+      "text": "Units: 1 light damage, 0 moderate damage, 0 heavy damage, 0 crippled, 0 destroyed, 0 fled, 0 crew ejected, 0 crew trapped, 0 crew killed"
+    },
+    {
+      "round": 9,
       "text": "Team 3:"
     },
     {
-      "round": 2,
-      "text": "1363 / 1363 BV remaining (100.0%), 0 BV fled."
+      "round": 9,
+      "text": "1115 / 1363 BV remaining (81.8%), 0 BV fled."
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "1 / 1 units remaining (100.0%)."
     },
     {
-      "round": 2,
+      "round": 9,
+      "text": "Units: 0 light damage, 1 moderate damage, 0 heavy damage, 0 crippled, 0 destroyed, 0 fled, 0 crew ejected, 0 crew trapped, 0 crew killed"
+    },
+    {
+      "round": 9,
       "text": "Red Team (Team 2):"
     },
     {
-      "round": 2,
-      "text": "1039 / 1039 BV remaining (100.0%), 0 BV fled."
+      "round": 9,
+      "text": "889 / 1039 BV remaining (85.56%), 0 BV fled."
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "1 / 1 units remaining (100.0%)."
     },
     {
-      "round": 2,
+      "round": 9,
+      "text": "Units: 1 light damage, 0 moderate damage, 0 heavy damage, 0 crippled, 0 destroyed, 0 fled, 0 crew ejected, 0 crew trapped, 0 crew killed"
+    },
+    {
+      "round": 9,
       "text": "Blue Team (Team 3):"
     },
     {
-      "round": 2,
-      "text": "1363 / 1363 BV remaining (100.0%), 0 BV fled."
+      "round": 9,
+      "text": "1115 / 1363 BV remaining (81.8%), 0 BV fled."
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "1 / 1 units remaining (100.0%)."
     },
     {
-      "round": 2,
+      "round": 9,
+      "text": "Units: 0 light damage, 1 moderate damage, 0 heavy damage, 0 crippled, 0 destroyed, 0 fled, 0 crew ejected, 0 crew trapped, 0 crew killed"
+    },
+    {
+      "round": 9,
       "text": "Targeting Phase"
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "-------------------"
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "Movement Phase"
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "-------------------"
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "Offboard Attack Phase"
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "-------------------"
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "Ranged Attack Phase"
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "-------------------"
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "Weapons fire for Marauder MAD-3R (Blue Team)"
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "PPC at Rifleman RFL-3N (Red Team); needs 8,rolls 4 :misses"
     },
     {
-      "round": 2,
-      "text": "PPC at Rifleman RFL-3N (Red Team); needs 8,rolls 11 :hits LT"
+      "round": 9,
+      "text": "AC/5 at Rifleman RFL-3N (Red Team); needs 8,rolls 4 :misses"
     },
     {
-      "round": 2,
-      "text": "Rifleman RFL-3N (Red Team) takes 10 damage to LT."
-    },
-    {
-      "round": 2,
-      "text": "5 Armor remaining."
-    },
-    {
-      "round": 2,
-      "text": "AC/5 at Rifleman RFL-3N (Red Team); needs 8,rolls 9 :hits RL"
-    },
-    {
-      "round": 2,
-      "text": "Rifleman RFL-3N (Red Team) takes 5 damage to RL."
-    },
-    {
-      "round": 2,
-      "text": "7 Armor remaining."
-    },
-    {
-      "round": 2,
+      "round": 9,
       "text": "Weapons fire for Rifleman RFL-3N (Red Team)"
     },
     {
-      "round": 2,
-      "text": "Medium Laser at Marauder MAD-3R (Blue Team); needs 10,rolls 7 :misses"
+      "round": 9,
+      "text": "Large Laser at Marauder MAD-3R (Blue Team); needs 8,rolls 9 :hits CT"
     },
     {
-      "round": 2,
-      "text": "Medium Laser at Marauder MAD-3R (Blue Team); needs 10,rolls 7 :misses"
+      "round": 9,
+      "text": "Marauder MAD-3R (Blue Team) takes 8 damage to CT."
     },
     {
-      "round": 2,
+      "round": 9,
+      "text": "3 Armor remaining."
+    },
+    {
+      "round": 9,
+      "text": "AC/5 at Marauder MAD-3R (Blue Team); needs 8,rolls 6 :misses"
+    },
+    {
+      "round": 9,
       "text": "Physical Attack Phase"
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "-------------------"
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "Heat Phase"
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "-------------------"
     },
     {
-      "round": 2,
-      "text": "Rifleman RFL-3N (Red Team) gains 7 heat, sinks 7 heat and is now at 0 heat."
+      "round": 9,
+      "text": "Rifleman RFL-3N (Red Team) gains 11 heat, sinks 10 heat and is now at 6 heat."
     },
     {
-      "round": 2,
-      "text": "Marauder MAD-3R (Blue Team) gains 22 heat, sinks 20 heat and is now at 2 heat."
+      "round": 9,
+      "text": "Marauder MAD-3R (Blue Team) gains 11 heat, sinks 11 heat and is now at 0 heat."
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "Control Rolls"
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "-------------------"
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "End Phase"
     },
     {
-      "round": 2,
+      "round": 9,
       "text": "-------------------"
     },
     {
-      "round": 3,
-      "text": "Initiative Phase for Round #3"
+      "round": 10,
+      "text": "Initiative Phase for Round #10"
     },
     {
-      "round": 3,
+      "round": 10,
       "text": "-------------------"
     },
     {
-      "round": 3,
+      "round": 10,
       "text": "Red Team rolls a 7[7+0]."
     },
     {
-      "round": 3,
-      "text": "Blue Team rolls a 8[8+0]."
+      "round": 10,
+      "text": "Blue Team rolls a 5[5+0]."
     },
     {
-      "round": 3,
+      "round": 10,
       "text": "The turn order for movement is:"
     },
     {
-      "round": 3,
-      "text": "Red Team, Blue Team"
+      "round": 10,
+      "text": "Blue Team, Red Team"
     },
     {
-      "round": 3,
+      "round": 10,
       "text": "Wind direction is from the South. Wind strength is Calm. The weather is Clear. Visibility is Daylight."
     },
     {
-      "round": 3,
+      "round": 10,
       "text": "Fog level is None."
     },
     {
-      "round": 3,
+      "round": 10,
       "text": "Team 1:"
     },
     {
-      "round": 3,
+      "round": 10,
       "text": "0 / 0 BV remaining (0.0%), 0 BV fled."
     },
     {
-      "round": 3,
+      "round": 10,
       "text": "0 / 0 units remaining (0.0%)."
     },
     {
-      "round": 3,
+      "round": 10,
       "text": "Team 2:"
     },
     {
-      "round": 3,
-      "text": "994 / 1039 BV remaining (95.67%), 0 BV fled."
+      "round": 10,
+      "text": "889 / 1039 BV remaining (85.56%), 0 BV fled."
     },
     {
-      "round": 3,
+      "round": 10,
       "text": "1 / 1 units remaining (100.0%)."
     },
     {
-      "round": 3,
+      "round": 10,
+      "text": "Units: 1 light damage, 0 moderate damage, 0 heavy damage, 0 crippled, 0 destroyed, 0 fled, 0 crew ejected, 0 crew trapped, 0 crew killed"
+    },
+    {
+      "round": 10,
       "text": "Team 3:"
     },
     {
-      "round": 3,
-      "text": "1363 / 1363 BV remaining (100.0%), 0 BV fled."
+      "round": 10,
+      "text": "1091 / 1363 BV remaining (80.04%), 0 BV fled."
     },
     {
-      "round": 3,
+      "round": 10,
       "text": "1 / 1 units remaining (100.0%)."
     },
     {
-      "round": 3,
+      "round": 10,
+      "text": "Units: 0 light damage, 1 moderate damage, 0 heavy damage, 0 crippled, 0 destroyed, 0 fled, 0 crew ejected, 0 crew trapped, 0 crew killed"
+    },
+    {
+      "round": 10,
       "text": "Red Team (Team 2):"
     },
     {
-      "round": 3,
-      "text": "994 / 1039 BV remaining (95.67%), 0 BV fled."
+      "round": 10,
+      "text": "889 / 1039 BV remaining (85.56%), 0 BV fled."
     },
     {
-      "round": 3,
+      "round": 10,
       "text": "1 / 1 units remaining (100.0%)."
     },
     {
-      "round": 3,
+      "round": 10,
+      "text": "Units: 1 light damage, 0 moderate damage, 0 heavy damage, 0 crippled, 0 destroyed, 0 fled, 0 crew ejected, 0 crew trapped, 0 crew killed"
+    },
+    {
+      "round": 10,
       "text": "Blue Team (Team 3):"
     },
     {
-      "round": 3,
-      "text": "1363 / 1363 BV remaining (100.0%), 0 BV fled."
+      "round": 10,
+      "text": "1091 / 1363 BV remaining (80.04%), 0 BV fled."
     },
     {
-      "round": 3,
+      "round": 10,
       "text": "1 / 1 units remaining (100.0%)."
     },
     {
-      "round": 3,
+      "round": 10,
+      "text": "Units: 0 light damage, 1 moderate damage, 0 heavy damage, 0 crippled, 0 destroyed, 0 fled, 0 crew ejected, 0 crew trapped, 0 crew killed"
+    },
+    {
+      "round": 10,
       "text": "Targeting Phase"
     },
     {
-      "round": 3,
+      "round": 10,
       "text": "-------------------"
     },
     {
-      "round": 3,
+      "round": 10,
       "text": "Movement Phase"
     },
     {
-      "round": 3,
+      "round": 10,
       "text": "-------------------"
     },
     {
-      "round": 3,
+      "round": 10,
       "text": "Offboard Attack Phase"
     },
     {
-      "round": 3,
+      "round": 10,
       "text": "-------------------"
     },
     {
-      "round": 3,
+      "round": 10,
       "text": "Ranged Attack Phase"
     },
     {
-      "round": 3,
+      "round": 10,
       "text": "-------------------"
     },
     {
-      "round": 3,
-      "text": "Weapons fire for Rifleman RFL-3N (Red Team)"
-    },
-    {
-      "round": 3,
-      "text": "Medium Laser at Marauder MAD-3R (Blue Team); needs 9,rolls 8 :misses"
-    },
-    {
-      "round": 3,
-      "text": "Medium Laser at Marauder MAD-3R (Blue Team); needs 9,rolls 11 :hits (using Partial cover (horizontal 50%) table) LA"
-    },
-    {
-      "round": 3,
-      "text": "Marauder MAD-3R (Blue Team) takes 5 damage to LA."
-    },
-    {
-      "round": 3,
-      "text": "17 Armor remaining."
-    },
-    {
-      "round": 3,
+      "round": 10,
       "text": "Weapons fire for Marauder MAD-3R (Blue Team)"
     },
     {
-      "round": 3,
-      "text": "PPC at Rifleman RFL-3N (Red Team); needs 7,rolls 5 :misses"
+      "round": 10,
+      "text": "PPC at Rifleman RFL-3N (Red Team); needs 8,rolls 3 :misses"
     },
     {
-      "round": 3,
-      "text": "PPC at Rifleman RFL-3N (Red Team); needs 7,rolls 3 :misses"
+      "round": 10,
+      "text": "AC/5 at Rifleman RFL-3N (Red Team); needs 8,rolls 7 :misses"
     },
     {
-      "round": 3,
-      "text": "AC/5 at Rifleman RFL-3N (Red Team); needs 7,rolls 8 :hits LT"
+      "round": 10,
+      "text": "Weapons fire for Rifleman RFL-3N (Red Team)"
     },
     {
-      "round": 3,
-      "text": "Rifleman RFL-3N (Red Team) takes 5 damage to LT."
+      "round": 10,
+      "text": "Large Laser at Marauder MAD-3R (Blue Team); needs 6,rolls 7 :hits CT"
     },
     {
-      "round": 3,
-      "text": "0 Armor remaining."
+      "round": 10,
+      "text": "Marauder MAD-3R (Blue Team) takes 8 damage to CT."
+    },
+    {
+      "round": 10,
+      "text": "Armor destroyed."
+    },
+    {
+      "round": 10,
+      "text": "18 Internal Structure remaining."
+    },
+    {
+      "round": 10,
+      "text": "Critical hit on CT. Roll is 3; no effect."
+    },
+    {
+      "round": 10,
+      "text": "AC/5 at Marauder MAD-3R (Blue Team); needs 6,rolls 7 :hits RA"
+    },
+    {
+      "round": 10,
+      "text": "Marauder MAD-3R (Blue Team) takes 5 damage to RA."
+    },
+    {
+      "round": 10,
+      "text": "6 Internal Structure remaining."
+    },
+    {
+      "round": 10,
+      "text": "Critical hit on RA. Roll is 10; 2 locations."
+    },
+    {
+      "round": 10,
+      "text": "CRITICAL HIT on Medium Laser."
+    },
+    {
+      "round": 10,
+      "text": "CRITICAL HIT on +PPC."
+    },
+    {
+      "round": 10,
+      "text": "AC/5 at Marauder MAD-3R (Blue Team); needs 6,rolls 3 :misses"
     }
   ],
   "turns": [
     {
-      "playerId": 1,
+      "playerId": 2,
       "unitId": null
     },
     {
-      "playerId": 2,
+      "playerId": 1,
       "unitId": null
     }
   ],
   "turnIndex": 2,
   "initiative": [
-    {
-      "teamId": 3,
-      "playerIds": [
-        2
-      ],
-      "unitId": null,
-      "rolls": [
-        8
-      ],
-      "text": "8[8+0]",
-      "rank": 1
-    },
     {
       "teamId": 2,
       "playerIds": [
@@ -808,7 +851,35 @@
         7
       ],
       "text": "7[7+0]",
+      "rank": 1
+    },
+    {
+      "teamId": 3,
+      "playerIds": [
+        2
+      ],
+      "unitId": null,
+      "rolls": [
+        5
+      ],
+      "text": "5[5+0]",
       "rank": 2
+    }
+  ],
+  "events": [
+    {
+      "round": 10,
+      "index": 0,
+      "kind": "crit",
+      "unitId": 201,
+      "text": "CRITICAL HIT on Medium Laser."
+    },
+    {
+      "round": 10,
+      "index": 1,
+      "kind": "crit",
+      "unitId": 201,
+      "text": "CRITICAL HIT on +PPC."
     }
   ]
 }
