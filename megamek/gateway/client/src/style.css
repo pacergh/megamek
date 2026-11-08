@@ -285,3 +285,20 @@ main { position: relative; }
 .guide-actions [aria-disabled="true"], .guide-actions [aria-disabled="true"]:hover { background: #262b31; border-color: #3a424b;
   color: #9aa5b1; cursor: not-allowed; font-weight: 400; }
 .guide.tone-act .guide-actions .primary[aria-disabled="false"] { box-shadow: 0 0 0 2px rgba(255, 215, 94, .55); }
+
+/* UX U4: first-visit coach marks */
+.coach { position: fixed; inset: 0; z-index: 30; background: rgba(8, 10, 12, .55); }
+.coach-ring { position: fixed; border: 2px solid #ffd75e; border-radius: 8px; pointer-events: none;
+  box-shadow: 0 0 0 3px rgba(255, 215, 94, .25), 0 0 18px rgba(255, 215, 94, .35); }
+.coach-num { position: absolute; top: -11px; left: -11px; width: 22px; height: 22px; border-radius: 50%; display: grid;
+  place-items: center; background: #ffd75e; color: #15181c; font: 700 12px/1 system-ui, sans-serif; }
+.coach-card { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px); overflow: auto; background: var(--panel); color: var(--text); border: 1px solid #ffd75e;
+  border-radius: 10px; padding: 16px 18px; box-shadow: 0 16px 40px rgba(0, 0, 0, .6); }
+.coach-card h2 { margin: 0 0 10px; font-size: 16px; color: #ffd75e; }
+.coach-list { margin: 0; padding-left: 22px; display: grid; gap: 8px; font-size: 13.5px; line-height: 1.45; }
+.coach-list li::marker { color: #ffd75e; font-weight: 700; }
+.coach-list strong { color: #fff; }
+.coach-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
+.coach-foot label { font-size: 12.5px; color: #c9d1d9; display: inline-flex; align-items: center; gap: 4px; }
+.coach-foot .primary { background: #3b6f3b; border-color: #5aa05a; color: #fff; font-weight: 700; padding: 5px 16px; font-size: 13px; }

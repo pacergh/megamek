@@ -438,3 +438,24 @@ accessibility and docs. Presentation only: no engine, gateway or wire change (`p
 - **Controller fix:** clicking a different hex from the one being previewed briefly kept the preview's path as the
   plan (Enter in that instant moved along it to the clicked hex with no matching plan). The plan is now dropped unless
   it ends on the clicked hex.
+
+## U4 — first-visit coach marks
+- `src/guide/coachMarks.ts`: numbered rings round the four things a new player needs — (1) the guidance strip,
+  (2) the board, (3) the Orders panel (or, watching, the **Play as** picker, or the side panels when no seat is
+  open), (4) the **? Help** button — and one dialog card (`role="dialog"`, `aria-modal`) explaining them, with
+  "Don't show this again" (ticked by default) and **Got it**. One card instead of four floating bubbles: bubbles
+  next to the strip, the Orders panel and the help button collided at common widths, and a centred card reads the
+  same on a phone.
+- **Show once:** `autoShowTour(search, storage)` — not if `localStorage["mm.tour.seen"] === "1"`, never with
+  `?tour=0` (launchers, scripted checks). Every storage access is in try/catch: with storage blocked or missing the
+  tour shows once per page load and the client works as before. Re-openable from the help panel ("Show the intro tour
+  again").
+- Shown ~0.7 s after the first live state with a board, so a `?seat=` join has settled the layout; rings are
+  re-measured on resize and on every guidance refresh (the marks are asked for again, so the orders ring follows a
+  seat change).
+- Keys: the card owns them while open (Esc = Got it, Tab cycles its two controls); the game's key handler ignores
+  everything while the tour is open and any key the card already handled (`defaultPrevented`), so the tour's Esc can't
+  also drop a plan. Clicks on the dimmed page don't take focus off the card.
+- Tests (`test/coachMarks.test.ts`, happy-dom): show-once with a memory storage, `?tour=0`, blocked storage (throwing
+  get/set) and no storage; the card's items and rings (positions from stubbed layout boxes), Got it remembering only
+  when ticked, Esc, re-show, Tab trap, a mark without a target.

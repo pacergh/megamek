@@ -29,6 +29,7 @@ import { KnownPlayers, victoryText } from "./victory";
 import { ReplayBuffer } from "./history";
 import { returnLabel, returnUrl } from "./returnLink";
 import { actionStates, type ActionState } from "./guide/actions";
+import { COACH_TEXT, CoachMarks, autoShowTour, localStore, type CoachMark } from "./guide/coachMarks";
 import { keyAction, type KeyAction } from "./guide/controls";
 import { guidanceFor } from "./guide/guidance";
 import { HelpPanel } from "./guide/helpPanel";
@@ -128,7 +129,7 @@ const toast = h("div", { class: "toast", role: "status" });
 // What to do now: always under the header, driven by the live phase, whose turn it is and this connection's role.
 const strip = new GuideStrip();
 // Every control, by phase, rendered from the controls registry (guide/controls.ts); ? / H or the strip's button.
-const help = new HelpPanel();
+const help = new HelpPanel({ tour: () => coach.show() });
 // The strip's actions: the same as Esc / Enter (and the existing seat-leave / launcher link), labelled and explained.
 const undoBtn = h("button", { class: "small", "aria-keyshortcuts": "Escape" }, "Undo");
 const doneBtn = h("button", { class: "small primary", "aria-keyshortcuts": "Enter" }, "Done");
@@ -249,11 +250,37 @@ function render(state: StateFrame, replay = false): void {
   framesShown++;
   updateQueue();
   refreshGuide();
+  if (!replay) maybeShowTour();
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Guidance: the strip follows the live game (a replayed frame only adds a "replay" note) and this connection's role.
 // ---------------------------------------------------------------------------------------------------------------
+
+// First visit: four numbered rings (strip, board, orders, help) and a card; once, unless re-opened from help.
+const coach = new CoachMarks(coachMarks, localStore);
+document.body.append(coach.el);
+let tourChecked = false;
+
+function coachMarks(): CoachMark[] {
+  const seated = seatPanel.current !== null;
+  const canSit = !seated && seatPanel.el.childElementCount > 0;
+  const orders = seated ? COACH_TEXT.ordersSeated : canSit ? COACH_TEXT.ordersWatching : COACH_TEXT.ordersSide;
+  return [
+    { ...COACH_TEXT.strip, el: strip.el.querySelector(".guide-line") },
+    { ...COACH_TEXT.board, el: boardWrap },
+    { ...orders, el: seated ? play.section : canSit ? seatPanel.el : side },
+    { ...COACH_TEXT.help, el: help.button },
+  ];
+}
+
+/** Shows the tour once there is a board to point at (a moment later, so a ?seat= join settles the layout first). */
+function maybeShowTour(): void {
+  if (tourChecked || !empty.hidden) return;
+  tourChecked = true;
+  if (autoShowTour(location.search, localStore())) setTimeout(() => coach.show(), 700);
+}
+window.addEventListener("resize", () => coach.reposition());
 
 let connectionState: ConnectionStatus = "connecting";
 let helloSpectators = true;
@@ -279,6 +306,7 @@ function refreshGuide(): void {
   strip.show(guidance);
   boardWrap.classList.toggle("my-turn", guidance.tone === "act");
   help.setPhase(live?.phase ?? null);
+  coach.reposition();
   const acting = live && TURN_PHASES.has(live.phase) ? live.players.find((p) => p.id === live.activePlayerId) : undefined;
   const actions = actionStates({
     seated: seat !== null,
@@ -515,6 +543,8 @@ function keyboardFocused(target: EventTarget | null): boolean {
 }
 
 window.addEventListener("keydown", (e) => {
+  // The tour's card handles its own keys (its Esc must not also drop a plan once the card has closed).
+  if (coach.open || e.defaultPrevented) return;
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.metaKey || e.ctrlKey) return;
   if ((e.key === "Enter" || e.key === " ") && keyboardFocused(e.target)) return;
   const action = keyAction(e);
