@@ -24,6 +24,7 @@ import type { BoardFrame, BoardView, StateFrame } from "./protocol";
 import { describeTerrain } from "./terrain";
 import { UnitLayer } from "./unitLayer";
 import { UnitPanel } from "./unitPanel";
+import { KnownPlayers, victoryText } from "./victory";
 
 const params = new URLSearchParams(location.search);
 const STEPS = [0, 200, 400, 700, 1000, 1500, 2500];
@@ -151,6 +152,7 @@ function select(id: number | null): void {
 
 function render(state: StateFrame): void {
   latest = state;
+  players.remember(state);
   phase.v.textContent = state.phase.replace(/_/g, " ");
   round.v.textContent = String(state.round);
   // The engine leaves the last turn set through report phases; only show who acts while a turn phase runs.
@@ -181,7 +183,7 @@ function render(state: StateFrame): void {
   empty.hidden = hasBoard;
   if (!hasBoard) empty.textContent = state.phase === "lounge" ? "In the lobby — waiting for the next game…" : "No board in this game state.";
   banner.hidden = !(hasBoard && (state.phase === "lounge" || state.phase === "victory"));
-  banner.textContent = state.phase === "victory" ? victoryText(state) : "Lobby — waiting for the next game";
+  banner.textContent = state.phase === "victory" ? victoryText(state, players.all) : "Lobby — waiting for the next game";
   banner.classList.toggle("victory", state.phase === "victory");
   boardTitle.textContent = shown
     ? `${shown.name} · ${shown.width}×${shown.height}${boards.length > 1 ? ` · board ${boards.indexOf(shown) + 1} of ${boards.length}` : ""}`
@@ -259,13 +261,7 @@ function renderBoardTabs(state: StateFrame, boards: BoardView[]): void {
   );
 }
 
-function victoryText(state: StateFrame): string {
-  const v = state.victory;
-  if (!v) return "Game over";
-  if (v.draw) return "Game over — draw";
-  const names = v.winners.length ? v.winners.join(", ") : v.playerId !== null ? `player #${v.playerId}` : `team ${v.teamId}`;
-  return `Victory — ${names}${v.teamId !== null ? ` (team ${v.teamId})` : ""}`;
-}
+const players = new KnownPlayers();
 
 // ---------------------------------------------------------------------------------------------------------------
 // Playback controls

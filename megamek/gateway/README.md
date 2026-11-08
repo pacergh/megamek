@@ -30,6 +30,7 @@ only reads.
 | `scenarios/GatewayTestDuel.mms`, `GatewayTestCloseDuel.mms` | The same 'Meks pre-placed far apart / 4 hexes apart: human seats |
 | `unittests/` | View-model, transport and live bot-game tests (`./gradlew :megamek:gatewayTest`) |
 | `tools/record-frames.mjs` | Headless spectator: logs every frame (Node 22+) |
+| `src/megamek/gateway/JavaSeatMain.java` | A Java client (Princess) in its own JVM taking a seat by name (`runJavaSeat`) |
 | `docs/sample-state-frame.json`, `docs/sample-board-frame.json` | Real captured `state` and `board` frames |
 | `../gateway.gradle` | Source sets, `runGateway`, `gatewayServerJar`, `gatewayServerDist` |
 | `../../docker/gateway/` | Multi-stage Dockerfile (mm-data as a BuildKit named context) |
@@ -50,6 +51,12 @@ Gateway options (anything else goes to the dedicated server, e.g. `-port`, `-pas
 `--seat-key KEY` (browsers need it to take a seat), `--seat-grace S` (keep an abandoned seat S seconds, default 120),
 `--no-seats`, `--no-spectators` (no omniscient feed: use it for double-blind / hidden-unit games),
 `--demo` (no engine; a hardcoded frame).
+
+Cross-play (a Java seat and a browser seat in one game): start the server with a scenario and no `--bots`, take one
+seat from a browser (`/?seat=Red%20Team`) and the other from a Java client — the Swing client
+(`./gradlew :megamek:run --args='-client -server 127.0.0.1 -port 2346 -player_name "Blue Team"'`) or, to have it play
+itself, `./gradlew :megamek:runJavaSeat -PjavaSeatArgs="--port 2346 --name Blue_Team"` (Princess in its own JVM;
+underscores stand for spaces).
 
 Browser players: run a scenario without `--bots` (e.g. `gateway/scenarios/GatewayTestCloseDuel.mms`) and pick a
 seat in the client's "Play as" menu, or open `/?seat=Red%20Team`. Each seat is an engine client connected to the

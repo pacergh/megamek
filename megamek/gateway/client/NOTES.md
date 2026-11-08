@@ -272,3 +272,34 @@ unchanged.
 Flaky test noted: `PlayerSeatViewTest` once stalled before movement in a full-suite run (passes alone and in
 three later full runs). It now acknowledges phases through the `done` command (the product path) instead of an
 in-process listener, and prints per-phase done flags if it ever stalls again.
+
+## C5 — cross-play verification
+
+Plan: one seat from a Java client, one from the HTML5 client, on the same gateway server, through a full game; fix
+what the seats-by-name / human-game path needs; document the exact repro.
+
+What was run:
+1. **Automated full game** — `CrossPlayTest`: real server + gateway; Blue is taken *by name over TCP* by a Java
+   client (Princess `BotClient`, a `megamek.client.Client` sending the same packets as the Swing client); Red is a
+   WebSocket browser seat playing with exactly the Orders UI's commands (envelope → move towards the enemy facing it,
+   fire every weapon with a to-hit number, likeliest physical attack, `pass`, Done). The game is played **to
+   victory** (first run: 5 rounds, 12 browser orders, the Java client's Marauder won); every view (browser seat,
+   spectator) reports the same winner; the browser saw the Java client's 'Mek move and the Java client's own game
+   followed. Summary written to `build/crossplay-summary.txt`. ~6–20 s.
+2. **Live, separate JVMs** — gateway server (`GatewayTestCloseDuel.mms`, no bots) + `runJavaSeat` (new
+   `JavaSeatMain`: Princess in its own JVM taking a seat by name) as Blue + the in-app browser as Red playing by real
+   clicks: Red planned and moved; the Java client moved; Red fired six weapons (engine to-hit 5+/7+), the Java client
+   fired five back (PPC hits for 10); the browser seat's own view showed both sides' attacks with the right ids.
+3. **The real Swing client** — `./gradlew :megamek:run --args='-client -server 127.0.0.1 -port 2346 -player_name "Blue Team"'`
+   took Blue's seat on the gateway's server as a human player (not ghost, not bot); the browser joined Red, pressed
+   Done through the report phases, and then showed "movement — waiting for Blue Team" (the Swing client's turn).
+   Playing the Swing side needs a person at the window (no desktop automation here).
+
+Fixes:
+- Nothing in the seats-by-name path needed fixing: a Java client taking a ghost seat by name works with the gateway
+  attached, alongside browser seats. (The documented flag is `-player_name`, not `-playername`; the first attempt failed
+  on that.)
+- Victory banner: Princess disconnects as soon as the game ends, so the winners' names were gone from the victory
+  frame (`winners: []`, team 3 only). The client now names the winning team from players seen earlier in the same
+  game (`victory.ts`, tested).
+- Players panel / header: the acting player is only marked during turn phases (the engine leaves the last turn set).

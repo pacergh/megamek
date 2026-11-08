@@ -118,6 +118,17 @@ tasks.register('runGateway', JavaExec) {
     args((project.findProperty('gatewayArgs') ?: '').toString().tokenize(' '))
 }
 
+tasks.register('runJavaSeat', JavaExec) {
+    description = 'Connects a Java client (Princess) to a server and takes a seat by name: -PjavaSeatArgs="--name Blue_Team".'
+    group = 'application'
+    classpath = sourceSets.gateway.runtimeClasspath
+    mainClass = 'megamek.gateway.JavaSeatMain'
+    workingDir = projectDir
+    jvmArgs gatewayJvmArgs + ['-Xmx1g']
+    // Underscores stand for spaces, so player names survive Gradle's argument splitting ("Blue_Team" -> "Blue Team").
+    args((project.findProperty('javaSeatArgs') ?: '').toString().tokenize(' ').collect { it.replace('_', ' ') })
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Slim, server-only distribution: build/gateway-server/
 //   MegaMekServer.jar   engine classes + gateway, Main-Class megamek.gateway.GatewayMain
