@@ -106,6 +106,7 @@ public final class GatewayMain {
         boolean seatsEnabled = true;
         boolean spectators = true;
         File scenarioInputFile = null;
+        String resultsUrl = null;
         Integer wsPortOffset = null;
         List<String> serverArgs = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
@@ -123,6 +124,7 @@ public final class GatewayMain {
                 case "--no-seats" -> seatsEnabled = false;
                 case "--no-spectators" -> spectators = false;
                 case "--scenario-input" -> scenarioInputFile = new File(args[++i]);
+                case "--results-url" -> resultsUrl = args[++i];
                 case "--ws-port-offset" -> wsPortOffset = Integer.parseInt(args[++i]);
                 default -> serverArgs.add(args[i]);
             }
@@ -131,6 +133,7 @@ public final class GatewayMain {
         // A campaign bout: read and check the manager's document before anything starts, so a bad one fails the
         // launch instead of a running server.
         S7ScenarioInput bout = null;
+        S7ResultReporter reporter = null;
         File boutFile = S7ScenarioInput.locate(scenario, scenarioInputFile);
         if (boutFile != null) {
             try {
@@ -151,6 +154,8 @@ public final class GatewayMain {
                 return;
             }
             LOGGER.info("Campaign bout {} ({}) from {}", bout.boutId(), bout.title(), boutFile);
+            reporter = S7ResultReporter.fromEnvironment(System.getenv(), resultsUrl,
+                  new File(boutFile.getAbsoluteFile().getParentFile(), RESULT_FILE));
         }
         if (wsPortOffset != null) {
             wsPort = serverPort(serverArgs) + wsPortOffset;
@@ -198,7 +203,10 @@ public final class GatewayMain {
             do {
                 gameNumber++;
                 LOGGER.info("Starting scenario game #{}", gameNumber);
-                seeder.load(scenario, prepare);
+                Game game = seeder.load(scenario, prepare);
+                if (bout != null) {
+                    new S7Bout(bout, reporter).attach(game);
+                }
                 bridge.syncNow();
                 if (!bots) {
                     break;
@@ -249,6 +257,9 @@ public final class GatewayMain {
         }
         return MMConstants.DEFAULT_PORT;
     }
+
+    /** Where a campaign bout's s7.bout-result/1 document is written, beside its scenario-input.json. */
+    static final String RESULT_FILE = "bout-result.json";
 
     private static final long LOOP_PAUSE_MILLIS = 8000;
     private static final int DEFAULT_LOOP_ROUNDS = 20;

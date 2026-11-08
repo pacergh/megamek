@@ -24,10 +24,12 @@ only reads.
 | `src/megamek/gateway/Seat*.java`, `Feed.java`, `GameSource.java` | Browser seats: an engine client per seat, its own filtered feed |
 | `src/megamek/gateway/Commands.java`, `CommandHandler.java` | The typed command contract and its translation into engine calls |
 | `src/megamek/gateway/ScenarioSeeder.java` | Loads an MMS scenario into the running server; optional Princess bots |
+| `src/megamek/gateway/S7*.java` | Solaris VII campaign bouts: scenario-input in, signed bout-result out (see below) |
 | `client/` | HTML5 spectator client (Vite + TypeScript), served at `/` when built — see below and `client/NOTES.md` |
 | `resources/megamek/gateway/web/spectator-test.html` | The spike's minimal canvas page, kept as a fallback at `/spectator-test.html` |
 | `scenarios/GatewaySpikeDuel.mms` | Rifleman vs Marauder, 16×17 (bots) |
 | `scenarios/GatewayTestDuel.mms`, `GatewayTestCloseDuel.mms` | The same 'Meks pre-placed far apart / 4 hexes apart: human seats |
+| `scenarios/s7-sample-bout/` | A campaign manager bout: `scenario.mms` + `scenario-input.json` |
 | `unittests/` | View-model, transport and live bot-game tests (`./gradlew :megamek:gatewayTest`) |
 | `tools/record-frames.mjs` | Headless spectator: logs every frame (Node 22+) |
 | `src/megamek/gateway/JavaSeatMain.java` | A Java client (Princess) in its own JVM taking a seat by name (`runJavaSeat`) |
@@ -50,7 +52,8 @@ Gateway options (anything else goes to the dedicated server, e.g. `-port`, `-pas
 `--ws-port N` (8080), `--ws-host H` (0.0.0.0), `--scenario FILE`, `--bots`, `--rounds N`, `--pace MS`, `--loop`,
 `--seat-key KEY` (browsers need it to take a seat), `--seat-grace S` (keep an abandoned seat S seconds, default 120),
 `--no-seats`, `--no-spectators` (no omniscient feed: use it for double-blind / hidden-unit games),
-`--demo` (no engine; a hardcoded frame).
+`--demo` (no engine; a hardcoded frame), `--scenario-input FILE`, `--results-url URL`, `--ws-port-offset N` (see
+"Solaris VII campaign bouts" below).
 
 Cross-play (a Java seat and a browser seat in one game): start the server with a scenario and no `--bots`, take one
 seat from a browser (`/?seat=Red%20Team`) and the other from a Java client — the Swing client
@@ -64,6 +67,38 @@ server, so a seated browser sees exactly what the server shows that player. The 
 highlighted hex to plan a move (click again or R / Shift+R to turn, Enter to move), click an enemy to see to-hit
 numbers and fire, Done in report phases. Esc drops a plan. The header's replay slider (or ← / →, L for live) scrubs
 back through the current game. A reload or a dropped connection resumes the seat.
+
+## Solaris VII campaign bouts
+
+The Solaris VII campaign manager (a separate program; the two only exchange JSON over HTTP) launches one gateway per
+bout through its local orchestrator. It writes the generated `scenario.mms` and, beside it, its
+`s7.scenario-input/1` document `scenario-input.json`, then runs its `MEGAMEK_SERVER_COMMAND`, e.g.
+
+```bash
+/path/to/gateway-server/megamek-server.sh --scenario {scenario} -port {port} --ws-port-offset 6000 --bots --rounds 30
+```
+
+- **Pilot line in** (`S7ScenarioInput`, `S7PilotLine`): the document beside `--scenario` (or `--scenario-input FILE`;
+  alone, it loads the document's own MMS) is read strictly, and each side's `edge`, `toughness`,
+  `initiativeModifier` and `woundPenalty` go onto the crew of the entity whose id is `unit.externalId` (101 / 201),
+  with the game options that make the engine use them (`edge`, `toughness`, `individual_initiative`). A wound penalty
+  is +N to gunnery and piloting; at 3 or more (the manager's Critical tier) the pilot starts unconscious. A bad
+  document fails the launch (exit 2).
+- **Play**: humans take the two seats by faction name in the web client, or `--bots` gives both factions to Princess
+  (no retreat in the arena). `--rounds N` is the engine's game turn limit: still undecided after N rounds = a draw.
+- **Result out** (`S7Bout`, `S7BoutResult`, `S7ResultReporter`): when the engine enters the victory phase, the
+  gateway builds `s7.bout-result/1` (winner and reason, each unit's armor/internal remaining and max, its state, pilot
+  hits / dead / ejected, the log tail), writes it to `bout-result.json` beside the document, and POSTs it to
+  `MEGAMEK_RESULTS_URL` (or `--results-url`) with `X-S7-Signature: sha256=<hex HMAC-SHA256(body,
+  MEGAMEK_GATEWAY_SECRET)>`. Both come from the server process's environment, which the orchestrator passes on.
+  Network errors and 5xx are retried with back-off; a 4xx refusal is final (the file stays for a manual paste).
+- `--ws-port-offset N` puts the gateway on the server's port + N, so each bout's web client has its own port.
+
+`scenarios/s7-sample-bout/` is a real manager-generated bout (also the tests' contract fixture):
+
+```bash
+./gradlew :megamek:runGateway -PgatewayArgs="--scenario gateway/scenarios/s7-sample-bout/scenario.mms --bots --rounds 30 -port 2346"
+```
 
 ## Spectator client (`client/`)
 

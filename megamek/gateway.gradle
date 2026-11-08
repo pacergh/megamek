@@ -135,8 +135,11 @@ tasks.register('runJavaSeat', JavaExec) {
 //   lib/                runtime jars, minus those never loaded by a headless server (see gatewayExcludedLibs)
 //   mmconf/             logging + bot configuration (no skins, no user settings)
 //   data/               a trimmed copy of mm-data: a few unit files, a few board packs, names
-//   scenarios/          the spike scenario(s)
+//   scenarios/          the spike scenario(s) and the sample Solaris VII campaign bout
+//   megamek-server.sh   launcher that runs the jar from this directory whatever the caller's working directory (the
+//                       Solaris VII campaign manager's local orchestrator starts it in the bout's work directory)
 // Run from that directory: java -Djava.awt.headless=true -jar MegaMekServer.jar --scenario scenarios/... --bots
+// or from anywhere: /path/to/gateway-server/megamek-server.sh --scenario /abs/scenario.mms -port 2346
 //
 // mm-data comes from the composite-build sibling (../mm-data) unless -PgatewayMmData=/path/to/mm-data is given
 // (the Docker build uses that).
@@ -187,6 +190,9 @@ tasks.register('gatewayServerDist', Sync) {
     group = 'build'
     into layout.buildDirectory.dir('gateway-server')
     from(tasks.named('gatewayServerJar'))
+    from('gateway/dist') {
+        filePermissions { unix(0755) }
+    }
     into('lib') {
         from { gatewayServerLibs() }
     }
