@@ -84,7 +84,9 @@ Short log of the decisions behind `megamek/gateway/client/` (branch `feature/spe
   `GameBridge`: a debounced snapshot waits for the server lock on the executor thread while the game thread races on
   and enqueues immediate phase snapshots; the debounced one, built last from the newest state, is published first.
   Visible as a one-frame flicker of heat/phase. The client does not try to reorder (no build stamp on the wire to do
-  it safely). See SPECTATOR-REPORT.md recommendations.
+  it safely). **Fixed afterwards in `GameBridge`** (read-time stamps, FIFO publishing, stale frames dropped; covered
+  by `GameBridgeOrderingTest`). A rarer engine-side race remains: `Server.disconnected` runs outside `serverLock` on
+  a connection thread, which can garble round 1 after a `--loop` restart.
 
 ## M5 — served by the gateway
 - `gateway.gradle`: `processGatewayResources` copies `client/dist/**` (no `*.map`) to classpath

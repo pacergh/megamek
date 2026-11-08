@@ -89,7 +89,7 @@ What renders:
 | Unit art | Glyph tokens, not MegaMek's unit icons. Bundling those needs a licensing check (`LICENSE.assets`). |
 | Hidden information | Inherited: the gateway view is omniscient. Fine for spectating, not for players. |
 | Replay/scrub | There is no history buffer beyond the live queue. |
-| Out-of-order frames | Shown in the order received; see recommendation 1. |
+| Out-of-order frames | Gateway ordering fixed (see (e) 1); a rare engine-side race remains in round 1 of `--loop` restarts. |
 
 ## (c) Blocked
 
@@ -156,17 +156,25 @@ cd megamek/gateway/client && npm test
 
 ## (e) Recommendations for the gateway (none implemented — each is the gateway's call)
 
-1. **Frame ordering bug (fix first, not a wire change).** `seq` order is not always game order. Live, I saw seq 410
-   `end_report` (heat 4) arrive before seq 411 `physical` (heat 7), then `end_report` again at seq 414. The same
-   happened with `movement` arriving before `premovement`.
+1. ~~**Frame ordering bug.**~~ **Fixed in a follow-up commit, with no wire change.** `seq` order did not always match
+   game order. Live, seq 410 `end_report` arrived before seq 411 `physical`, then `end_report` came again at seq 414.
 
-   The cause is in `GameBridge`. A debounced snapshot waits for the server lock on the executor thread. Meanwhile the
-   game thread races ahead and queues its immediate phase/turn snapshots. The debounced snapshot, built last from the
-   newest state, gets published first.
+   The cause was in `GameBridge`. A debounced snapshot waited for the server lock while the game thread queued
+   immediate phase snapshots. The debounced one was then published first, ahead of snapshots of older states.
 
-   Fix: stamp each snapshot with a counter taken when it is built (inside the lock or on the game thread), and in
-   `publishIfChanged` drop any snapshot older than the last one published. The client shows a one-frame flicker
-   today; it has nothing on the wire it could use to reorder safely.
+   The fix: every snapshot is stamped as soon as it has read the game. The debounced publish now queues on the FIFO
+   executor behind the immediate snapshots, and a snapshot older than the last published one is dropped.
+   `GameBridgeOrderingTest` reproduces the race deterministically: it failed with
+   `[end_report, physical, end, end_report]` before the fix and passes after it.
+
+   Live check (diagnostic logging, since removed): over 16 looping games, every frame was published in read order.
+
+   **Remaining, engine-side (not fixed):** `Server`'s connection listener calls `disconnected(player)` on that
+   connection's own thread, outside `serverLock`. With `--loop`, the previous game's clients disconnect late, so the
+   engine advances the new game's first round from a `Connection N` thread at the same time as the Packet Pump. In
+   about 1 of every 8 restarted games this shows up as a stray phase in round 1, e.g. `pre_firing` →
+   `offboard_report` → `pre_firing`. The gateway faithfully reports what it reads. The fix belongs in
+   `Server.disconnected` (take `serverLock`), which is an engine change.
 2. **Separate `board` frame (wire change).** Send `{"type":"board", ...}` on connect and whenever the board changes,
    and drop `board.hexes` from `state`. Hexes are about 75 % of every state frame. The client already caches the
    board by content hash, so it can take either form during a transition. Bump the protocol to `mm-spectator/0.2`.
@@ -181,7 +189,8 @@ cd megamek/gateway/client && npm test
 
 ## (f) Recommended next steps (client)
 
-1. Land gateway fix 1, then the `board` frame (2). Both are small, and 2 cuts per-frame work on both ends.
+1. The `board` frame (2): small, and it cuts per-frame work on both ends. Consider the engine-side
+   `Server.disconnected` locking fix noted under 1.
 2. Fire lines and damage flashes, from structured events (4) or, as a stopgap, by parsing the "X fires Y at Z" log
    lines.
 3. A replay buffer and scrubber (keep the last N frames per game); the playback queue is already the natural home.
@@ -199,4 +208,5 @@ cd megamek/gateway/client && npm test
 | `7fa696c0c1` | 3 — Unit tokens and unit detail panel |
 | `df1784a518` | 4 — Header, players, game log, playback queue |
 | `a979ad2896` | 5 — Gateway serves the built client at `/`; live verification; README |
-| (last) | This report |
+| `460e62534c` | This report |
+| (follow-up) | GameBridge publishes frames in game order (+ `GameBridgeOrderingTest`) |

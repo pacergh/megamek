@@ -31,6 +31,11 @@ import megamek.server.Server;
  * thread that is changing the game, so the read is consistent with its own writes). Bots can finish a whole phase in
  * well under the debounce window, and spectators should still see every phase and every turn.</p>
  *
+ * <p>Ordering: every snapshot is stamped as soon as it has read the game, and all publishing goes through the one
+ * executor in FIFO order. A debounced snapshot that waited for the server lock queues behind the immediate snapshots
+ * the game thread queued meanwhile, and anything stamped before the last published snapshot is dropped, so {@code seq}
+ * order is game order.</p>
+ *
  * <p>The server replaces its game object wholesale when a save is loaded ({@code TWGameManager.setGame}); a periodic
  * check re-attaches the listener to the new game.</p>
  */
@@ -49,12 +54,15 @@ public final class GameBridge implements AutoCloseable {
     });
     private final AtomicBoolean pending = new AtomicBoolean();
     private final AtomicLong seq = new AtomicLong();
+    /** Taken right after each snapshot reads the game: the order snapshots must be published in. */
+    private final AtomicLong buildStamp = new AtomicLong();
     private final AtomicLong eventCount = new AtomicLong();
     private final Listener listener = new Listener();
 
     // Only touched on the executor thread.
     private Game attachedGame;
     private ViewModel.State lastPublished;
+    private long lastPublishedStamp;
 
     public GameBridge(Server server, GatewayServer gateway) {
         this.server = server;
@@ -121,32 +129,48 @@ public final class GameBridge implements AutoCloseable {
             return;
         }
         ViewModel.State[] built = new ViewModel.State[1];
+        long[] stamp = new long[1];
         try {
-            server.runUnderServerLock(() -> built[0] = ViewModelBuilder.build(game, 0));
+            server.runUnderServerLock(() -> {
+                built[0] = ViewModelBuilder.build(game, 0);
+                stamp[0] = buildStamp.incrementAndGet();
+            });
         } catch (RuntimeException e) {
             // A failed snapshot must never disturb the game; the next event or watch tick retries.
             LOGGER.error(e, "Gateway snapshot failed");
             gateway.broadcast(Frames.error("snapshot-failed", String.valueOf(e)));
             return;
         }
-        publishIfChanged(built[0]);
+        // Not published inline: while this task waited for the server lock, the game thread may have queued
+        // immediate phase/turn snapshots of older states on this executor. Queueing behind them keeps game order.
+        executor.execute(() -> publishIfChanged(built[0], stamp[0]));
     }
 
     /** Runs on the game thread: build now, publish on the executor (FIFO, so frames stay in order). */
     private void snapshotNow(Game game) {
         ViewModel.State state;
+        long stamp;
         try {
             state = ViewModelBuilder.build(game, 0);
+            stamp = buildStamp.incrementAndGet();
         } catch (RuntimeException e) {
             LOGGER.error(e, "Gateway immediate snapshot failed; falling back to a debounced one");
             requestSnapshot();
             return;
         }
-        executor.execute(() -> publishIfChanged(state));
+        executor.execute(() -> publishIfChanged(state, stamp));
     }
 
-    /** Only on the executor thread. */
-    private void publishIfChanged(ViewModel.State built) {
+    /**
+     * Only on the executor thread. {@code stamp} orders snapshots by when the game was read; one read before the last
+     * published snapshot is stale and dropped, so spectators never see the game step backwards.
+     */
+    private void publishIfChanged(ViewModel.State built, long stamp) {
+        if (stamp < lastPublishedStamp) {
+            LOGGER.debug("Dropping stale snapshot (read #{}, last published #{})", stamp, lastPublishedStamp);
+            return;
+        }
+        lastPublishedStamp = stamp;
         if (built.equals(lastPublished)) {
             return;
         }
