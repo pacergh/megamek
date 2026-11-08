@@ -183,3 +183,40 @@ Decisions:
 - Tests: `PlayerSeatViewTest` (live server, double-blind + pitch black, opposite corners): the spectator sees both
   'Meks, Red's seat only the Rifleman, Blue's only the Marauder; seat taken once, `no-such-seat`, resume by token,
   `bad-token`, leave → takeable again. `GatewayServerTest` covers `--no-spectators` and `no-seats`.
+
+## C3 — the command path (protocol `mm-spectator/0.4`)
+
+Plan: a typed browser → gateway contract; translate commands into what a Java client sends so the server validates
+them; (a) ready/done, (b) one movement with facing, (c) a firing declaration; tests for "same transition as a Java
+client" and "illegal commands are refused by the engine".
+
+Decisions:
+- **Contract** = `Commands.java` records (strict Jackson deserialization: unknown fields are `bad-request`), mirrored
+  in `protocol.ts` `COMMAND_RECORDS`; the contract test now parses `Commands.java` too (and checks
+  `CommandHandler.TYPES` lists exactly the request records). Drift verified to fail the build.
+- **Queries** run the engine's *client-side* code on the seat's (filtered) game, the same code behind the Java
+  client's displays: `moveOptions` = `ShortestPathFinder.newInstanceOfOneToAll` from the unit (the movement envelope
+  of `MovementDisplay.computeSimpleMovementEnvelope`, same max-MP rules per gear); `planMove` = `MovePath.findPathTo`
+  + `rotatePathfinder` (click-to-move + final facing); `planAttack` = `WeaponAttackAction.toHit` per weapon (the
+  firing display's numbers; note: without other declared attacks, so secondary-target modifiers only appear in the
+  server's resolution). Nothing is computed by the gateway itself.
+- **Commands** become the seat client's ordinary sends: `done` → `sendDone`, `move` → `moveEntity(MovePath)` (the
+  same path `planMove` returns; `to` omitted = stand still), `fire` → `sendAttackData` with `WeaponAttackAction`s
+  carrying the weapon's linked ammo exactly as `FiringDisplay` builds them (plus an optional `TorsoTwistAction`;
+  empty = no attack, which also ends a physical-phase turn), `deploy` → `Client.deploy`.
+- **The gateway never judges legality.** An illegal command is forwarded and the server deals with it as for a Java
+  client: wrong unit / out of turn → refused (it re-sends the turn), path longer than the MP → recompiled and stopped
+  at the first illegal step. The reply is an `ack {sent}` ("handed to the engine"); acceptance shows in the next
+  state frames. Only things that cannot become a packet at all are refused by the gateway (`no-such-unit` in the
+  seat's view, malformed JSON).
+- Everything runs on the Swing event thread (the seat client's packet thread), one request at a time.
+- Aerospace movement envelopes are not supported yet (`unsupported`); ground units are.
+- Sub-steps (a)/(b)/(c) landed in one commit because they share the contract, the handler and the protocol bump
+  (splitting them would have left a commit whose client contract test fails); each has its own test.
+- Tests (`SeatCommandTest`, real server, `GatewayTestCloseDuel.mms`): two browsers acknowledge phases with `done`,
+  move via envelope → plan → move (the plan is compared with a `MovePath` built directly with the Java client's API,
+  and the server's resulting position/facing equal the plan), fire every weapon with a to-hit number (every declared
+  weapon appears in the engine's resolved attacks), and end the physical turn with an empty declaration. Second test:
+  spectator → `read-only`; unknown unit → `no-such-unit`; extra field → `bad-request`; moving the enemy's unit and
+  moving out of turn are forwarded and refused by the server (positions unchanged, still the mover's turn); a path
+  far beyond the MP is planned `legal:false`, sent anyway and stopped by the server on the last legal step.

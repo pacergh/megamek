@@ -7,7 +7,7 @@
 // Coordinates are MegaMek-native and 0-based (the Java client shows x=3,y=11 as hex "0412").
 
 /** Protocol identifier the gateway sends in its hello frame (Frames.PROTOCOL). */
-export const PROTOCOL = "mm-spectator/0.3";
+export const PROTOCOL = "mm-spectator/0.4";
 
 /** The `state` schema version this client was written against (ViewModelBuilder.SCHEMA_VERSION). */
 export const SCHEMA_VERSION = 2;
@@ -225,7 +225,163 @@ export interface PongFrame {
   type: "pong";
 }
 
-export type ServerFrame = HelloFrame | BoardFrame | StateFrame | JoinedFrame | LeftFrame | ErrorFrame | PongFrame;
+export type ServerFrame =
+  | HelloFrame
+  | BoardFrame
+  | StateFrame
+  | JoinedFrame
+  | LeftFrame
+  | ErrorFrame
+  | PongFrame
+  | AckFrame
+  | MoveEnvelopeFrame
+  | MovePlanFrame
+  | AttackPlanFrame;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Commands (protocol 0.4, Commands.java). Queries ask the engine's client-side code about the seat's game; commands
+// become the packets a Java client sends, and the server validates them. Every request may carry a requestId, which
+// the reply echoes.
+// ---------------------------------------------------------------------------------------------------------------
+
+/** "walk" (forwards: walking or running, sprinting when allowed), "backwards" or "jump". */
+export type Gear = "walk" | "backwards" | "jump";
+
+export interface DoneRequest {
+  type: "done";
+  requestId?: string;
+  done?: boolean;
+}
+export interface MoveOptionsRequest {
+  type: "moveOptions";
+  requestId?: string;
+  unitId: number;
+  gear?: Gear;
+}
+export interface PlanMoveRequest {
+  type: "planMove";
+  requestId?: string;
+  unitId: number;
+  to?: Position;
+  facing?: number;
+  gear?: Gear;
+}
+export interface MoveRequest {
+  type: "move";
+  requestId?: string;
+  unitId: number;
+  /** Omitted: stand still (ends the unit's movement turn without moving). */
+  to?: Position;
+  facing?: number;
+  gear?: Gear;
+}
+export interface PlanAttackRequest {
+  type: "planAttack";
+  requestId?: string;
+  unitId: number;
+  targetId: number;
+}
+export interface FireRequest {
+  type: "fire";
+  requestId?: string;
+  unitId: number;
+  targetId?: number;
+  /** Empty: declare no attack (ends the unit's firing or physical turn). */
+  weaponIds?: number[];
+  /** Torso/turret facing to fire from. */
+  twist?: number;
+}
+export interface DeployRequest {
+  type: "deploy";
+  requestId?: string;
+  unitId: number;
+  at: Position;
+  facing: number;
+}
+
+export type CommandRequest =
+  | DoneRequest
+  | MoveOptionsRequest
+  | PlanMoveRequest
+  | MoveRequest
+  | PlanAttackRequest
+  | FireRequest
+  | DeployRequest;
+
+/** Reply to a command: sent = handed to the engine (whether the engine accepted it shows in the next states). */
+export interface AckFrame {
+  type: "ack";
+  requestId: string | null;
+  command: string;
+  sent: boolean;
+  /** Why it was not sent: no-such-unit, bad-request, unsupported, unknown-request, failed. */
+  code: string | null;
+  message: string | null;
+}
+
+export interface MoveEnvelopeFrame {
+  type: "moveEnvelope";
+  requestId: string | null;
+  unitId: number;
+  gear: string;
+  maxMp: number;
+  hexes: ReachableHex[];
+}
+
+export interface ReachableHex {
+  x: number;
+  y: number;
+  mp: number;
+  /** The engine's movement type for the cheapest path there: "walk", "run", "jump", "sprint", ... */
+  moveType: string;
+  facing: number;
+}
+
+export interface MovePlanFrame {
+  type: "movePlan";
+  requestId: string | null;
+  unitId: number;
+  gear: string;
+  legal: boolean;
+  mpUsed: number;
+  moveType: string;
+  end: Position | null;
+  facing: number;
+  steps: PlannedStep[];
+}
+
+export interface PlannedStep {
+  x: number;
+  y: number;
+  facing: number;
+  /** MoveStepType, lower case: "forwards", "backwards", "turn_left", "turn_right", "start_jump", ... */
+  step: string;
+  mpUsed: number;
+  moveType: string;
+  legal: boolean;
+}
+
+export interface AttackPlanFrame {
+  type: "attackPlan";
+  requestId: string | null;
+  unitId: number;
+  targetId: number;
+  range: number;
+  weapons: WeaponOption[];
+}
+
+export interface WeaponOption {
+  weaponId: number;
+  name: string;
+  location: string;
+  /** The engine's to-hit number; null when impossible or automatic (see toHitText). */
+  toHit: number | null;
+  toHitText: string;
+  reason: string;
+  canFire: boolean;
+  /** Shots left in the linked ammo; null for weapons that need none. */
+  shotsLeft: number | null;
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Client -> server requests. Spectators get error/read-only for anything else.
@@ -237,7 +393,8 @@ export type ClientRequest =
   /** Take a player's seat, by id or by name; `key` when the gateway has a seat key. */
   | { type: "join"; playerId?: number; player?: string; key?: string }
   | { type: "resume"; token: string }
-  | { type: "leave" };
+  | { type: "leave" }
+  | CommandRequest;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Runtime field descriptors. `satisfies Record<keyof T, ...>` makes the compiler reject a missing or extra key, so
@@ -377,7 +534,96 @@ export const FRAMES = {
   pong: { type: "string" } satisfies Descriptor<PongFrame>,
 } as const;
 
-export type RecordName = keyof typeof RECORDS;
+/** Commands.java records: requests (browser -> gateway) and replies. Checked by the contract test like RECORDS. */
+export const COMMAND_RECORDS = {
+  Done: { type: "string", requestId: "string?", done: "boolean?" } satisfies Descriptor<DoneRequest>,
+  MoveOptions: { type: "string", requestId: "string?", unitId: "number", gear: "string?" } satisfies Descriptor<MoveOptionsRequest>,
+  PlanMove: {
+    type: "string",
+    requestId: "string?",
+    unitId: "number",
+    to: "Position?",
+    facing: "number?",
+    gear: "string?",
+  } satisfies Descriptor<PlanMoveRequest>,
+  Move: {
+    type: "string",
+    requestId: "string?",
+    unitId: "number",
+    to: "Position?",
+    facing: "number?",
+    gear: "string?",
+  } satisfies Descriptor<MoveRequest>,
+  PlanAttack: { type: "string", requestId: "string?", unitId: "number", targetId: "number" } satisfies Descriptor<PlanAttackRequest>,
+  Fire: {
+    type: "string",
+    requestId: "string?",
+    unitId: "number",
+    targetId: "number?",
+    weaponIds: "number[]?",
+    twist: "number?",
+  } satisfies Descriptor<FireRequest>,
+  Deploy: { type: "string", requestId: "string?", unitId: "number", at: "Position", facing: "number" } satisfies Descriptor<DeployRequest>,
+  Ack: {
+    type: "string",
+    requestId: "string|null",
+    command: "string",
+    sent: "boolean",
+    code: "string|null",
+    message: "string|null",
+  } satisfies Descriptor<AckFrame>,
+  MoveEnvelope: {
+    type: "string",
+    requestId: "string|null",
+    unitId: "number",
+    gear: "string",
+    maxMp: "number",
+    hexes: "ReachableHex[]",
+  } satisfies Descriptor<MoveEnvelopeFrame>,
+  ReachableHex: { x: "number", y: "number", mp: "number", moveType: "string", facing: "number" } satisfies Descriptor<ReachableHex>,
+  MovePlan: {
+    type: "string",
+    requestId: "string|null",
+    unitId: "number",
+    gear: "string",
+    legal: "boolean",
+    mpUsed: "number",
+    moveType: "string",
+    end: "Position|null",
+    facing: "number",
+    steps: "PlannedStep[]",
+  } satisfies Descriptor<MovePlanFrame>,
+  PlannedStep: {
+    x: "number",
+    y: "number",
+    facing: "number",
+    step: "string",
+    mpUsed: "number",
+    moveType: "string",
+    legal: "boolean",
+  } satisfies Descriptor<PlannedStep>,
+  AttackPlan: {
+    type: "string",
+    requestId: "string|null",
+    unitId: "number",
+    targetId: "number",
+    range: "number",
+    weapons: "WeaponOption[]",
+  } satisfies Descriptor<AttackPlanFrame>,
+  WeaponOption: {
+    weaponId: "number",
+    name: "string",
+    location: "string",
+    toHit: "number|null",
+    toHitText: "string",
+    reason: "string",
+    canFire: "boolean",
+    shotsLeft: "number|null",
+  } satisfies Descriptor<WeaponOption>,
+} as const;
+
+export type RecordName = keyof typeof RECORDS | keyof typeof COMMAND_RECORDS;
+const ALL_RECORDS: Record<string, Record<string, string>> = { ...RECORDS, ...COMMAND_RECORDS };
 
 interface ParsedKind {
   base: string;
@@ -408,7 +654,7 @@ export function validate(value: unknown, record: RecordName, path: string = reco
     return out;
   }
   const obj = value as Record<string, unknown>;
-  const fields: Record<string, string> = RECORDS[record];
+  const fields: Record<string, string> = ALL_RECORDS[record]!;
   for (const key of Object.keys(obj)) {
     if (!(key in fields)) out.push(`${path}.${key}: unexpected field`);
   }
@@ -441,7 +687,7 @@ export function validate(value: unknown, record: RecordName, path: string = reco
 function checkScalar(v: unknown, base: string, at: string, out: string[]): void {
   if (base === "number" || base === "string" || base === "boolean") {
     if (typeof v !== base) out.push(`${at}: expected ${base}, got ${typeof v}`);
-  } else if (base in RECORDS) {
+  } else if (base in ALL_RECORDS) {
     validate(v, base as RecordName, at, out);
   } else {
     out.push(`${at}: unknown kind ${base}`);

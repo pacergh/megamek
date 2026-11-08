@@ -242,10 +242,17 @@ public final class GatewayServer implements AutoCloseable {
             case "join" -> join(ctx, session, node);
             case "resume" -> resume(ctx, session, node.path("token").asText(""));
             case "leave" -> leave(ctx, session);
-            default -> send(ctx, Frames.error((session.seat == null) ? "read-only" : "unknown-request",
+            default -> {
+                Seat seat = session.seat;
+                if ((seat != null) && CommandHandler.TYPES.contains(type)) {
+                    seat.commands().handle(type, node, frame -> send(ctx, frame));
+                    return;
+                }
+                send(ctx, Frames.error((session.seat == null) ? "read-only" : "unknown-request",
                   (session.seat == null)
                         ? "Spectators are read-only; '" + type + "' is not accepted (join a seat first)"
                         : "Unknown request '" + type + "'"));
+            }
         }
     }
 

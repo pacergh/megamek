@@ -65,6 +65,7 @@ final class Seat implements AutoCloseable {
     private final Feed feed;
     private final GameBridge bridge;
     private final Set<WsContext> owners = ConcurrentHashMap.newKeySet();
+    private final CommandHandler commands;
     private volatile long orphanedSince = System.currentTimeMillis();
 
     private Seat(int playerId, String playerName, SeatClient client, Feed feed, GameBridge bridge) {
@@ -73,6 +74,7 @@ final class Seat implements AutoCloseable {
         this.client = client;
         this.feed = feed;
         this.bridge = bridge;
+        this.commands = new CommandHandler(client);
     }
 
     /**
@@ -174,6 +176,11 @@ final class Seat implements AutoCloseable {
 
     Feed feed() {
         return feed;
+    }
+
+    /** Turns this seat's browser requests into engine queries and client packets. */
+    CommandHandler commands() {
+        return commands;
     }
 
     void addOwner(WsContext ctx) {

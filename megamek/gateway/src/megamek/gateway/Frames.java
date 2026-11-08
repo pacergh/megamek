@@ -50,7 +50,7 @@ import megamek.SuiteConstants;
 public final class Frames {
 
     /** Protocol identifier sent in the hello frame; bump when the frame shapes change incompatibly. */
-    public static final String PROTOCOL = "mm-spectator/0.3";
+    public static final String PROTOCOL = "mm-spectator/0.4";
 
     static final ObjectMapper MAPPER = new ObjectMapper().disable(SerializationFeature.FAIL_ON_EMPTY_BEANS);
 

@@ -1,0 +1,395 @@
+/*
+ * Copyright (C) 2026 The MegaMek Team. All Rights Reserved.
+ *
+ * This file is part of MegaMek.
+ *
+ * MegaMek is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License (GPL),
+ * version 3 or (at your option) any later version,
+ * as published by the Free Software Foundation.
+ *
+ * MegaMek is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty
+ * of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details.
+ *
+ * A copy of the GPL should have been included with this project;
+ * if not, see <https://www.gnu.org/licenses/>.
+ *
+ * NOTICE: The MegaMek organization is a non-profit group of volunteers
+ * creating free software for the BattleTech community.
+ *
+ * MechWarrior, BattleMech, `Mech and AeroTech are registered trademarks
+ * of The Topps Company, Inc. All Rights Reserved.
+ *
+ * Catalyst Game Labs and the Catalyst Game Labs logo are trademarks of
+ * InMediaRes Productions, LLC.
+ *
+ * MechWarrior Copyright Microsoft Corporation. MegaMek was created under
+ * Microsoft's "Game Content Usage Rules"
+ * <https://www.xbox.com/en-US/developers/rules> and it is not endorsed by or
+ * affiliated with Microsoft.
+ */
+
+package megamek.gateway;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Vector;
+import java.util.function.Consumer;
+import javax.swing.SwingUtilities;
+
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import megamek.common.ManeuverType;
+import megamek.common.ToHitData;
+import megamek.common.actions.EntityAction;
+import megamek.common.actions.TorsoTwistAction;
+import megamek.common.actions.WeaponAttackAction;
+import megamek.common.board.Coords;
+import megamek.common.compute.Compute;
+import megamek.common.enums.MoveStepType;
+import megamek.common.equipment.AmmoMounted;
+import megamek.common.equipment.AmmoType;
+import megamek.common.equipment.WeaponMounted;
+import megamek.common.game.Game;
+import megamek.common.moves.MovePath;
+import megamek.common.moves.MoveStep;
+import megamek.common.options.OptionsConstants;
+import megamek.common.pathfinder.ShortestPathFinder;
+import megamek.common.rolls.TargetRoll;
+import megamek.common.units.Entity;
+import megamek.common.units.EntityMovementMode;
+import megamek.common.units.EntityMovementType;
+import megamek.common.units.Mek;
+import megamek.common.units.QuadVee;
+import megamek.gateway.Commands.Ack;
+import megamek.gateway.Commands.AttackPlan;
+import megamek.gateway.Commands.Deploy;
+import megamek.gateway.Commands.Done;
+import megamek.gateway.Commands.Fire;
+import megamek.gateway.Commands.Move;
+import megamek.gateway.Commands.MoveEnvelope;
+import megamek.gateway.Commands.MoveOptions;
+import megamek.gateway.Commands.MovePlan;
+import megamek.gateway.Commands.PlanAttack;
+import megamek.gateway.Commands.PlanMove;
+import megamek.gateway.Commands.PlannedStep;
+import megamek.gateway.Commands.ReachableHex;
+import megamek.gateway.Commands.WeaponOption;
+import megamek.gateway.ViewModel.Position;
+import megamek.logging.MMLogger;
+
+/**
+ * Translates a seated browser's requests into what a Java client does: queries run the engine's own client-side code
+ * on the seat's game (the path finder behind the Java client's movement envelope and click-to-move, the to-hit
+ * calculation behind its firing display), and commands become the seat client's ordinary send methods, which the
+ * server validates like any other client's. <b>No rule is decided here</b>: an illegal command is sent anyway and the
+ * server refuses or clips it, exactly as for a Java client.
+ *
+ * <p>Everything runs on the Swing event thread, where the seat client applies server packets, so the game cannot
+ * change under a query.</p>
+ */
+final class CommandHandler {
+    private static final MMLogger LOGGER = MMLogger.create(CommandHandler.class);
+
+    /** Request types this handler understands; anything else is not a command. */
+    static final List<String> TYPES = List.of("done", "moveOptions", "planMove", "move", "planAttack", "fire",
+          "deploy");
+
+    private static final ObjectMapper STRICT = new ObjectMapper()
+          .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+
+    private final SeatClient client;
+    /** Where the request being handled replies to. Only touched on the client thread, one request at a time. */
+    private Consumer<String> reply = frame -> { };
+
+    CommandHandler(SeatClient client) {
+        this.client = client;
+    }
+
+    /** Handles one request asynchronously on the client thread; the reply goes back through {@code replyTo}. */
+    void handle(String type, JsonNode request, Consumer<String> replyTo) {
+        String requestId = request.path("requestId").asText(null);
+        SwingUtilities.invokeLater(() -> {
+            reply = replyTo;
+            try {
+                switch (type) {
+                    case "done" -> done(parse(request, Done.class));
+                    case "moveOptions" -> moveOptions(parse(request, MoveOptions.class));
+                    case "planMove" -> planMove(parse(request, PlanMove.class));
+                    case "move" -> move(parse(request, Move.class));
+                    case "planAttack" -> planAttack(parse(request, PlanAttack.class));
+                    case "fire" -> fire(parse(request, Fire.class));
+                    case "deploy" -> deploy(parse(request, Deploy.class));
+                    default -> reject(requestId, type, "unknown-request", "Unknown request '" + type + "'");
+                }
+            } catch (BadRequest e) {
+                reject(requestId, type, e.code, e.getMessage());
+            } catch (RuntimeException e) {
+                LOGGER.error(e, "Seat {}: {} failed", client.getName(), type);
+                reject(requestId, type, "failed", String.valueOf(e.getMessage()));
+            } finally {
+                reply = frame -> { };
+            }
+        });
+    }
+
+    private static <T> T parse(JsonNode request, Class<T> type) throws BadRequest {
+        try {
+            return STRICT.treeToValue(request, type);
+        } catch (Exception e) {
+            throw new BadRequest("bad-request", "Malformed " + type.getSimpleName() + ": " + e.getMessage());
+        }
+    }
+
+    private Game game() {
+        return client.getGame();
+    }
+
+    private Entity unit(int unitId) throws BadRequest {
+        Entity entity = game().getEntity(unitId);
+        if (entity == null) {
+            throw new BadRequest("no-such-unit", "Unit #" + unitId + " is not in your view of the game");
+        }
+        return entity;
+    }
+
+    private void send(Object frame) {
+        reply.accept(Frames.toJson(frame));
+    }
+
+    private void sent(String requestId, String command) {
+        send(new Ack("ack", requestId, command, true, null, null));
+    }
+
+    private void reject(String requestId, String command, String code, String message) {
+        send(new Ack("ack", requestId, command, false, code, message));
+    }
+
+    // -----------------------------------------------------------------------------------------------------------------
+    // Commands
+    // -----------------------------------------------------------------------------------------------------------------
+
+    private void done(Done request) {
+        client.sendDone((request.done() == null) || request.done());
+        sent(request.requestId(), "done");
+    }
+
+    private void move(Move request) throws BadRequest {
+        Entity entity = unit(request.unitId());
+        MovePath path = plan(entity, request.to(), request.facing(), request.gear());
+        client.moveEntity(entity.getId(), path);
+        sent(request.requestId(), "move");
+    }
+
+    private void fire(Fire request) throws BadRequest {
+        Entity entity = unit(request.unitId());
+        Vector<EntityAction> actions = new Vector<>();
+        if (request.twist() != null) {
+            actions.add(new TorsoTwistAction(entity.getId(), request.twist()));
+        }
+        List<Integer> weaponIds = (request.weaponIds() == null) ? List.of() : request.weaponIds();
+        if (!weaponIds.isEmpty()) {
+            if (request.targetId() == null) {
+                throw new BadRequest("bad-request", "fire with weapons needs a targetId");
+            }
+            Entity target = unit(request.targetId());
+            for (int weaponId : weaponIds) {
+                actions.add(weaponAttack(entity, target, weaponId));
+            }
+        }
+        client.sendAttackData(entity.getId(), actions);
+        sent(request.requestId(), "fire");
+    }
+
+    /**
+     * A weapon attack as the Java client's firing display builds it: the weapon, its target, and the ammunition the
+     * weapon is currently linked to (the server resolves everything else).
+     */
+    private static WeaponAttackAction weaponAttack(Entity attacker, Entity target, int weaponId) throws BadRequest {
+        if (!(attacker.getEquipment(weaponId) instanceof WeaponMounted weapon)) {
+            throw new BadRequest("bad-request", "Unit #" + attacker.getId() + " has no weapon #" + weaponId);
+        }
+        WeaponAttackAction action = new WeaponAttackAction(attacker.getId(), target.getTargetType(), target.getId(),
+              weaponId);
+        if ((weapon.getLinked() != null) && (weapon.getType().getAmmoType() != AmmoType.AmmoTypeEnum.NA)
+              && (weapon.getLinked().getType() instanceof AmmoType)) {
+            AmmoMounted ammo = weapon.getLinkedAmmo();
+            action.setAmmoId(ammo.getEquipmentNum());
+            action.setAmmoMunitionType(ammo.getType().getMunitionType());
+            action.setAmmoCarrier(ammo.getEntity().getId());
+        }
+        return action;
+    }
+
+    private void deploy(Deploy request) throws BadRequest {
+        Entity entity = unit(request.unitId());
+        if (request.at() == null) {
+            throw new BadRequest("bad-request", "deploy needs a hex");
+        }
+        int boardId = entity.getBoardId();
+        client.deploy(entity.getId(), new Coords(request.at().x(), request.at().y()),
+              (boardId >= 0) ? boardId : 0, request.facing(), 0, List.of(), false);
+        sent(request.requestId(), "deploy");
+    }
+
+    // -----------------------------------------------------------------------------------------------------------------
+    // Queries
+    // -----------------------------------------------------------------------------------------------------------------
+
+    private void moveOptions(MoveOptions request) throws BadRequest {
+        Entity entity = unit(request.unitId());
+        String gear = gear(request.gear());
+        if ((entity.getPosition() == null) || entity.isAero()) {
+            throw new BadRequest("unsupported", "No movement envelope for " + entity.getShortName()
+                  + (entity.isAero() ? " (aerospace movement is not supported yet)" : " (not on the board)"));
+        }
+        // As MovementDisplay.computeSimpleMovementEnvelope: a one-to-all shortest-path search from the unit.
+        MovePath start = new MovePath(game(), entity);
+        if ("jump".equals(gear)) {
+            start.addStep(MoveStepType.START_JUMP);
+        }
+        int maxMp = maxMp(entity, gear);
+        ShortestPathFinder finder = ShortestPathFinder.newInstanceOfOneToAll(maxMp, stepType(gear), game());
+        finder.run(start);
+        List<ReachableHex> hexes = new ArrayList<>();
+        for (Map.Entry<Coords, MovePath> entry : finder.getAllComputedPaths().entrySet()) {
+            MovePath path = entry.getValue();
+            if (path.isMoveLegal()) {
+                Coords c = entry.getKey();
+                hexes.add(new ReachableHex(c.getX(), c.getY(), path.countMp("jump".equals(gear)),
+                      moveType(path.getLastStepMovementType()), path.getFinalFacing()));
+            }
+        }
+        hexes.sort((a, b) -> (a.y() != b.y()) ? Integer.compare(a.y(), b.y()) : Integer.compare(a.x(), b.x()));
+        send(new MoveEnvelope("moveEnvelope", request.requestId(), entity.getId(), gear, maxMp, hexes));
+    }
+
+    private void planMove(PlanMove request) throws BadRequest {
+        Entity entity = unit(request.unitId());
+        String gear = gear(request.gear());
+        MovePath path = plan(entity, request.to(), request.facing(), gear);
+        List<PlannedStep> steps = new ArrayList<>();
+        Vector<MoveStep> stepVector = path.getStepVector();
+        for (int i = 0; i < stepVector.size(); i++) {
+            MoveStep step = stepVector.get(i);
+            EntityMovementType type = step.getMovementType(i == stepVector.size() - 1);
+            Coords at = step.getPosition();
+            steps.add(new PlannedStep(at.getX(), at.getY(), step.getFacing(),
+                  step.getType().name().toLowerCase(Locale.ROOT), step.getMpUsed(), moveType(type),
+                  type != EntityMovementType.MOVE_ILLEGAL));
+        }
+        Coords end = path.getFinalCoords();
+        boolean legal = path.isMoveLegal() && steps.stream().allMatch(PlannedStep::legal);
+        send(new MovePlan("movePlan", request.requestId(), entity.getId(), gear, legal, path.getMpUsed(),
+              moveType(path.getLastStepMovementType()), (end == null) ? null : new Position(end.getX(), end.getY()),
+              path.getFinalFacing(), steps));
+    }
+
+    /**
+     * The path the Java client builds for a click on {@code to}: the engine's A* path finder in the chosen gear, then
+     * turns to the requested facing. {@code to} null (or the unit's own hex) plans only the turns.
+     */
+    private MovePath plan(Entity entity, Position to, Integer facing, String gearName) throws BadRequest {
+        String gear = gear(gearName);
+        if (entity.getPosition() == null) {
+            throw new BadRequest("unsupported", entity.getShortName() + " is not on the board");
+        }
+        MovePath path = new MovePath(game(), entity);
+        if ((to == null) && (facing == null)) {
+            return path;
+        }
+        if ("jump".equals(gear)) {
+            path.addStep(MoveStepType.START_JUMP);
+        }
+        if (to != null) {
+            Coords dest = new Coords(to.x(), to.y());
+            if (!dest.equals(entity.getPosition())) {
+                path.findPathTo(dest, stepType(gear));
+            }
+        }
+        if ((facing != null) && (facing != path.getFinalFacing())) {
+            if ((facing < 0) || (facing > 5)) {
+                throw new BadRequest("bad-request", "facing must be 0-5");
+            }
+            path.rotatePathfinder(facing, false, ManeuverType.MAN_NONE);
+        }
+        return path;
+    }
+
+    private void planAttack(PlanAttack request) throws BadRequest {
+        Entity attacker = unit(request.unitId());
+        Entity target = unit(request.targetId());
+        List<WeaponOption> weapons = new ArrayList<>();
+        for (WeaponMounted weapon : attacker.getWeaponList()) {
+            int weaponId = attacker.getEquipmentNum(weapon);
+            ToHitData toHit = WeaponAttackAction.toHit(game(), attacker.getId(), target, weaponId, false);
+            int value = toHit.getValue();
+            boolean automatic = (value == TargetRoll.IMPOSSIBLE) || (value == TargetRoll.AUTOMATIC_FAIL)
+                  || (value == TargetRoll.AUTOMATIC_SUCCESS);
+            Integer shots = null;
+            if ((weapon.getType().getAmmoType() != AmmoType.AmmoTypeEnum.NA) && (weapon.getLinked() != null)) {
+                shots = weapon.getLinked().getUsableShotsLeft();
+            }
+            weapons.add(new WeaponOption(weaponId, weapon.getDesc(), attacker.getLocationAbbr(weapon.getLocation()),
+                  automatic ? null : value, toHit.getValueAsString(), toHit.getDesc(),
+                  weapon.canFire() && !weapon.isUsedThisRound(), shots));
+        }
+        int range = ((attacker.getPosition() == null) || (target.getPosition() == null)) ? -1
+              : Compute.effectiveDistance(game(), attacker, target);
+        send(new AttackPlan("attackPlan", request.requestId(), attacker.getId(), target.getId(), range, weapons));
+    }
+
+    // -----------------------------------------------------------------------------------------------------------------
+
+    private static String gear(String gear) throws BadRequest {
+        String g = (gear == null) ? "walk" : gear;
+        if (!List.of("walk", "backwards", "jump").contains(g)) {
+            throw new BadRequest("bad-request", "gear must be walk, backwards or jump");
+        }
+        return g;
+    }
+
+    private static MoveStepType stepType(String gear) {
+        return "backwards".equals(gear) ? MoveStepType.BACKWARDS : MoveStepType.FORWARDS;
+    }
+
+    /** As MovementDisplay.maxMP: jump MP, walk MP backwards, otherwise run (or sprint) MP. */
+    private int maxMp(Entity entity, String gear) {
+        if ("jump".equals(gear)) {
+            return entity.getJumpMP();
+        }
+        if ("backwards".equals(gear)) {
+            return entity.getWalkMP();
+        }
+        if ((entity instanceof Mek) && !(entity instanceof QuadVee)
+              && (entity.getMovementMode() == EntityMovementMode.TRACKED)) {
+            return entity.getWalkMP();
+        }
+        return game().getOptions().booleanOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_TAC_OPS_SPRINT)
+              ? entity.getSprintMP() : entity.getRunMP();
+    }
+
+    /** EntityMovementType as the wire spells it: MOVE_WALK -> "walk", MOVE_ILLEGAL -> "illegal". */
+    static String moveType(EntityMovementType type) {
+        if (type == null) {
+            return "none";
+        }
+        String name = type.name().toLowerCase(Locale.ROOT);
+        return name.startsWith("move_") ? name.substring(5) : name;
+    }
+
+    /** A request that cannot be turned into an engine call (unknown unit, malformed); {@code code} goes on the wire. */
+    static final class BadRequest extends Exception {
+        final String code;
+
+        BadRequest(String code, String message) {
+            super(message);
+            this.code = code;
+        }
+    }
+}

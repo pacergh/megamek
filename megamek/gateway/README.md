@@ -22,10 +22,12 @@ only reads.
 | `src/megamek/gateway/ViewModel*.java` | The JSON view model and its builder |
 | `src/megamek/gateway/AttackExtractor.java` | Structured attacks read from the engine's round reports |
 | `src/megamek/gateway/Seat*.java`, `Feed.java`, `GameSource.java` | Browser seats: an engine client per seat, its own filtered feed |
+| `src/megamek/gateway/Commands.java`, `CommandHandler.java` | The typed command contract and its translation into engine calls |
 | `src/megamek/gateway/ScenarioSeeder.java` | Loads an MMS scenario into the running server; optional Princess bots |
 | `client/` | HTML5 spectator client (Vite + TypeScript), served at `/` when built — see below and `client/NOTES.md` |
 | `resources/megamek/gateway/web/spectator-test.html` | The spike's minimal canvas page, kept as a fallback at `/spectator-test.html` |
-| `scenarios/GatewaySpikeDuel.mms` | Rifleman vs Marauder, 16×17 |
+| `scenarios/GatewaySpikeDuel.mms` | Rifleman vs Marauder, 16×17 (bots) |
+| `scenarios/GatewayTestDuel.mms`, `GatewayTestCloseDuel.mms` | The same 'Meks pre-placed far apart / 4 hexes apart: human seats |
 | `unittests/` | View-model, transport and live bot-game tests (`./gradlew :megamek:gatewayTest`) |
 | `tools/record-frames.mjs` | Headless spectator: logs every frame (Node 22+) |
 | `docs/sample-state-frame.json`, `docs/sample-board-frame.json` | Real captured `state` and `board` frames |
@@ -89,13 +91,19 @@ Esc deselect.
 `client/test/contract.test.ts` parses `ViewModel.java`, `Frames.java` and the Java wire-contract test and fails
 `npm run build` if the TypeScript types (`client/src/protocol.ts`) drift from them.
 
-## Protocol (`mm-spectator/0.3`)
+## Protocol (`mm-spectator/0.4`)
 
 Server → client frames: `hello` (on connect), `board` (every map with its hexes; on connect and whenever a map
 changes), `state` (full snapshot without hexes; names its `boardRevision`), `joined` / `left` (seat changes),
 `error`, `pong`. On connect, `resync` and seat changes the latest `board` frame is sent before the latest `state`.
 Client → server: `ping`, `resync`, `join {playerId | player, key?}`, `resume {token}`, `leave`. Spectators get
 `error` / `read-only` for anything else.
+
+Seated players also send commands (`Commands.java`, each may carry a `requestId` that the reply echoes):
+queries `moveOptions` → `moveEnvelope`, `planMove` → `movePlan`, `planAttack` → `attackPlan` (computed by the
+engine's own client-side path finder and to-hit code), and commands `done`, `move`, `fire`, `deploy` → `ack {sent}`.
+Commands become the same packets a Java client sends; the server validates them (an illegal move is refused or
+clipped by the server, never by the gateway).
 See `ViewModel.java` for the shapes and `docs/sample-board-frame.json` / `docs/sample-state-frame.json` for real
 captured frames.
 

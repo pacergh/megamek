@@ -11,7 +11,15 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { FRAMES, PROTOCOL, RECORDS, SCHEMA_VERSION, parseKind, validate, type RecordName } from "../src/protocol";
+import {
+  COMMAND_RECORDS,
+  FRAMES,
+  PROTOCOL,
+  RECORDS,
+  SCHEMA_VERSION,
+  parseKind,
+  validate,
+} from "../src/protocol";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const gatewayDir = resolve(here, "../..");
@@ -21,6 +29,7 @@ const viewModelJava = read("src/megamek/gateway/ViewModel.java");
 const framesJava = read("src/megamek/gateway/Frames.java");
 const builderJava = read("src/megamek/gateway/ViewModelBuilder.java");
 const contractTestJava = read("unittests/megamek/gateway/ViewModelBuilderTest.java");
+const commandsJava = read("src/megamek/gateway/Commands.java");
 
 interface JavaRecord {
   name: string;
@@ -88,34 +97,53 @@ function javaKind(type: string): { base: string; array: boolean; primitive: bool
   }
 }
 
-const javaRecords = parseRecords(viewModelJava);
-
-describe("ViewModel.java records", () => {
-  it("parses the records", () => {
-    expect(javaRecords.map((r) => r.name).sort()).toEqual(Object.keys(RECORDS).sort());
-  });
-
-  for (const record of javaRecords) {
-    it(`${record.name} matches src/protocol.ts`, () => {
-      const ts: Record<string, string> = RECORDS[record.name as RecordName];
-      expect(ts, `no descriptor for ${record.name}`).toBeDefined();
-      // Same fields in the same order (Jackson writes record components in declaration order).
-      expect(Object.keys(ts)).toEqual(record.components.map((c) => c.name));
-      for (const c of record.components) {
-        const expected = javaKind(c.type);
-        const actual = parseKind(ts[c.name]!);
-        expect(`${actual.base}${actual.array ? "[]" : ""}`, `${record.name}.${c.name} (${c.type})`).toBe(
-          `${expected.base}${expected.array ? "[]" : ""}`,
-        );
-        if (expected.primitive) {
-          expect(actual.optional || actual.nullable, `${record.name}.${c.name} is a Java primitive`).toBe(false);
-        }
-        // NON_NULL records omit nulls (use "?"), ALWAYS records send them (use "|null"); never the other way round.
-        if (record.include === "NON_NULL") expect(actual.nullable, `${record.name}.${c.name}`).toBe(false);
-        else expect(actual.optional, `${record.name}.${c.name}`).toBe(false);
-      }
+/** Checks every Java record of a file against a TypeScript descriptor map. */
+function checkRecords(file: string, javaRecords: JavaRecord[], descriptors: Record<string, Record<string, string>>): void {
+  describe(`${file} records`, () => {
+    it("parses the records", () => {
+      expect(javaRecords.map((r) => r.name).sort()).toEqual(Object.keys(descriptors).sort());
     });
-  }
+
+    for (const record of javaRecords) {
+      it(`${record.name} matches src/protocol.ts`, () => {
+        const ts = descriptors[record.name];
+        expect(ts, `no descriptor for ${record.name}`).toBeDefined();
+        // Same fields in the same order (Jackson writes record components in declaration order).
+        expect(Object.keys(ts!)).toEqual(record.components.map((c) => c.name));
+        for (const c of record.components) {
+          const expected = javaKind(c.type);
+          const actual = parseKind(ts![c.name]!);
+          expect(`${actual.base}${actual.array ? "[]" : ""}`, `${record.name}.${c.name} (${c.type})`).toBe(
+            `${expected.base}${expected.array ? "[]" : ""}`,
+          );
+          if (expected.primitive) {
+            expect(actual.optional || actual.nullable, `${record.name}.${c.name} is a Java primitive`).toBe(false);
+          }
+          // NON_NULL records omit nulls (use "?"), ALWAYS records send them (use "|null"); never the other way round.
+          if (record.include === "NON_NULL") expect(actual.nullable, `${record.name}.${c.name}`).toBe(false);
+          else expect(actual.optional, `${record.name}.${c.name}`).toBe(false);
+        }
+      });
+    }
+  });
+}
+
+checkRecords("ViewModel.java", parseRecords(viewModelJava), RECORDS);
+checkRecords("Commands.java", parseRecords(commandsJava), COMMAND_RECORDS);
+
+describe("Commands.java request types", () => {
+  it("CommandHandler.TYPES lists exactly the request records", () => {
+    const handler = read("src/megamek/gateway/CommandHandler.java");
+    const types = /TYPES = List\.of\(([^)]*)\)/.exec(handler)?.[1] ?? "";
+    const listed = [...types.matchAll(/"(\w+)"/g)].map((m) => m[1]!).sort();
+    // Request records are the NON_NULL ones (absent fields are optional); replies are ALWAYS.
+    const requests = parseRecords(commandsJava)
+      .filter((r) => r.include === "NON_NULL")
+      .map((r) => r.name[0]!.toLowerCase() + r.name.slice(1))
+      .sort();
+    expect(requests.length).toBeGreaterThan(0);
+    expect(listed).toEqual(requests);
+  });
 });
 
 describe("Java wire-contract test (ViewModelBuilderTest.jsonMatchesTheDocumentedSchema)", () => {
@@ -124,7 +152,7 @@ describe("Java wire-contract test (ViewModelBuilderTest.jsonMatchesTheDocumented
   const body = contractTestJava.slice(start, end);
   // Which JSON node each asserted field set belongs to, keyed by "<variable>.<last get("...")>" of the fieldNames(...)
   // argument: `root` is the state frame, `boardFrame` the board frame.
-  const nodeToRecord: Record<string, RecordName> = {
+  const nodeToRecord: Record<string, keyof typeof RECORDS> = {
     root: "State",
     "root.boards": "BoardSummary",
     "root.players": "PlayerView",

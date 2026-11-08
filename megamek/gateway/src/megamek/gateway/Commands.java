@@ -1,0 +1,130 @@
+/*
+ * Copyright (C) 2026 The MegaMek Team. All Rights Reserved.
+ *
+ * This file is part of MegaMek.
+ *
+ * MegaMek is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License (GPL),
+ * version 3 or (at your option) any later version,
+ * as published by the Free Software Foundation.
+ *
+ * MegaMek is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty
+ * of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details.
+ *
+ * A copy of the GPL should have been included with this project;
+ * if not, see <https://www.gnu.org/licenses/>.
+ *
+ * NOTICE: The MegaMek organization is a non-profit group of volunteers
+ * creating free software for the BattleTech community.
+ *
+ * MechWarrior, BattleMech, `Mech and AeroTech are registered trademarks
+ * of The Topps Company, Inc. All Rights Reserved.
+ *
+ * Catalyst Game Labs and the Catalyst Game Labs logo are trademarks of
+ * InMediaRes Productions, LLC.
+ *
+ * MechWarrior Copyright Microsoft Corporation. MegaMek was created under
+ * Microsoft's "Game Content Usage Rules"
+ * <https://www.xbox.com/en-US/developers/rules> and it is not endorsed by or
+ * affiliated with Microsoft.
+ */
+
+package megamek.gateway;
+
+import java.util.List;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import megamek.gateway.ViewModel.Position;
+
+/**
+ * The typed command contract between a seated browser and the gateway (protocol 0.4). Requests are deserialized
+ * strictly into these records (unknown fields are an error); replies are serialized from them. Like
+ * {@link ViewModel}, these records are the wire contract and the client's contract test parses this file.
+ *
+ * <p>Two kinds of request: <b>queries</b> ({@code moveOptions}, {@code planMove}, {@code planAttack}) ask the
+ * engine's own client-side code (path finder, to-hit calculation) about the seat's game and get a reply; <b>commands</b>
+ * ({@code done}, {@code move}, {@code fire}, {@code deploy}) become the ordinary packets a Java client sends, and the
+ * server validates them exactly as it validates a Java client's. Every command is answered with an {@link Ack} saying
+ * whether it was handed to the engine; whether the engine <i>accepted</i> it shows in the next state frames (an
+ * illegal move is clipped or refused by the server, which then re-sends the turn).</p>
+ *
+ * <p>{@code gear} is one of {@code walk} (forwards; walking or running, sprinting when allowed), {@code backwards},
+ * {@code jump}, the Java client's movement modes.</p>
+ */
+public final class Commands {
+
+    private Commands() {}
+
+    // -----------------------------------------------------------------------------------------------------------------
+    // Requests (browser -> gateway). requestId is optional and echoed in the reply. NON_NULL: null fields are optional.
+    // -----------------------------------------------------------------------------------------------------------------
+
+    /** Ready / done for the current phase (lounge, report phases, initiative...). */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Done(String type, String requestId, Boolean done) {}
+
+    /** The movement envelope: every hex the unit can legally end in this turn, in this gear. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record MoveOptions(String type, String requestId, int unitId, String gear) {}
+
+    /** A path to {@code to} (null = stay), ending facing {@code facing} (null = as the path ends). */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record PlanMove(String type, String requestId, int unitId, Position to, Integer facing, String gear) {}
+
+    /** Moves the unit along the path {@code planMove} would plan with the same arguments; {@code to} null = stand still. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Move(String type, String requestId, int unitId, Position to, Integer facing, String gear) {}
+
+    /** To-hit numbers for every weapon of the unit against a target unit. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record PlanAttack(String type, String requestId, int unitId, int targetId) {}
+
+    /**
+     * Declares weapon fire at a target unit; an empty {@code weaponIds} (or null target) declares no attack, ending the
+     * unit's firing turn. {@code twist}: the torso/turret facing to fire from (null = unchanged).
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Fire(String type, String requestId, int unitId, Integer targetId, List<Integer> weaponIds,
+          Integer twist) {}
+
+    /** Deploys the unit at {@code at} with {@code facing}. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Deploy(String type, String requestId, int unitId, Position at, int facing) {}
+
+    // -----------------------------------------------------------------------------------------------------------------
+    // Replies (gateway -> browser)
+    // -----------------------------------------------------------------------------------------------------------------
+
+    /** Answer to a command: {@code sent} = handed to the engine; otherwise {@code code} says why not. */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record Ack(String type, String requestId, String command, boolean sent, String code, String message) {}
+
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record MoveEnvelope(String type, String requestId, int unitId, String gear, int maxMp,
+          List<ReachableHex> hexes) {}
+
+    /** {@code moveType}: the engine's movement type for the cheapest path there ("walk", "run", "jump", ...). */
+    public record ReachableHex(int x, int y, int mp, String moveType, int facing) {}
+
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record MovePlan(String type, String requestId, int unitId, String gear, boolean legal, int mpUsed,
+          String moveType, Position end, int facing, List<PlannedStep> steps) {}
+
+    /** One step of a planned path as the engine compiled it ({@code step}: "forwards", "turn_left", ...). */
+    public record PlannedStep(int x, int y, int facing, String step, int mpUsed, String moveType, boolean legal) {}
+
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record AttackPlan(String type, String requestId, int unitId, int targetId, int range,
+          List<WeaponOption> weapons) {}
+
+    /**
+     * One weapon against the planned target: the engine's to-hit number (null when the shot is impossible or
+     * automatic, see {@code toHitText}) and its reason, whether it can fire this phase, and shots left (null = no
+     * ammo needed).
+     */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record WeaponOption(int weaponId, String name, String location, Integer toHit, String toHitText,
+          String reason, boolean canFire, Integer shotsLeft) {}
+}
