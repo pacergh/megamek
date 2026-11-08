@@ -158,11 +158,14 @@ def gatewayExcludedLibs = ['flatlaf-', 'jsvg-', 'batik-', 'xmlgraphics-commons-'
                            'gifencoder-', 'commonmark-', 'jakarta.mail-']
 
 // Unit files shipped in the slim image: enough for the spike scenario, the Solaris VII campaign manager's demo seed
-// (Wolverine, Centurion, Shadow Hawk, Hunchback, Griffin, Enforcer) and small experiments. A campaign uses whatever
-// 'Mechs its GM enters, so -PgatewayAllUnits ships every unit file instead (about 90 MB).
+// (Wolverine, Centurion, Shadow Hawk, Hunchback, Griffin, Enforcer), its five premade pilots' 'Mechs (Jenner, Phoenix
+// Hawk, Warhammer, Marauder, BattleMaster: the quick-start sandbox) and small experiments. A campaign uses whatever
+// 'Mechs its GM enters, and the training simulator any 3025 'Mech, so -PgatewayAllUnits ships every unit file instead
+// (about 90 MB).
 def gatewayUnitFiles = ['Rifleman RFL-3N', 'Marauder MAD-3R', 'Atlas AS7-D', 'Locust LCT-1M', 'Archer ARC-2R',
                         'Wolverine WVR-6R', 'Hunchback HBK-4G', 'Commando COM-2D', 'Centurion CN9-A',
-                        'Shadow Hawk SHD-2H', 'Griffin GRF-1N', 'Enforcer ENF-4R']
+                        'Shadow Hawk SHD-2H', 'Griffin GRF-1N', 'Enforcer ENF-4R', 'Jenner JR7-D',
+                        'Phoenix Hawk PXH-1', 'Warhammer WHM-6R', 'BattleMaster BLR-1G']
 def gatewayUnitPatterns = project.hasProperty('gatewayAllUnits') ? ['mekfiles/**'] :
       gatewayUnitFiles.collect { "mekfiles/meks/**/${it}.mtf" }
 def gatewayBoardPacks = ['AGoAC Maps', 'Solaris VII Maps', 'solaris']
