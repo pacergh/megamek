@@ -118,7 +118,9 @@ describe("guidance: your turn", () => {
 
   it("firing and physical: pick a target, choose, commit, undo", () => {
     expect(turn("firing", "pick-target")).toContain("click an enemy to see your to-hit numbers");
-    expect(turn("firing", "aim")).toBe("Tick the weapons to fire, then Enter or Done. Esc picks another target.");
+    expect(turn("firing", "aim")).toBe(
+      "Tick the weapons to fire, then Enter or Done. Twist the torso to bring others to bear; Esc picks another target.",
+    );
     expect(turn("firing", "aim-none")).toContain("No attack");
     expect(turn("physical", "pick-target")).toContain("adjacent enemy to punch, kick or push");
     expect(turn("physical", "aim")).toContain("Enter or Done");

@@ -136,6 +136,12 @@ export const CONTROLS = [
     does: "See your to-hit number for every weapon (hover a row for the modifiers).",
   },
   { id: "fire-weapons", groups: ["firing"], mouse: "Tick weapons in **Orders**", does: "Choose what fires; usable weapons start ticked." },
+  {
+    id: "torso-twist",
+    groups: ["firing"],
+    mouse: "**↶ Twist** / **Twist ↷**, or **Flip arms**",
+    does: "Turn the torso a hexside (or flip the arms) for this attack: the engine's to-hit numbers and the arc on the board follow.",
+  },
   { id: "fire-confirm", groups: ["firing"], sameKeys: "confirm", mouse: "**Done** or **Fire**", does: "Declare the attack." },
   {
     id: "physical-target",

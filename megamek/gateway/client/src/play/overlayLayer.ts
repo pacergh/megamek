@@ -27,6 +27,8 @@ export class OverlayLayer implements Layer {
   private plan: MovePlanFrame | null = null;
   private target: Position | null = null;
   private pick: Position | null = null;
+  /** The forward arc of the firing unit's torso (0.8 attack plans), as the engine computed it. */
+  private arc: Position[] = [];
   boardId = 0;
 
   constructor(private readonly onChange: () => void) {}
@@ -58,7 +60,14 @@ export class OverlayLayer implements Layer {
     this.onChange();
   }
 
+  /** Hexes in the firing unit's forward arc; drawn faintly under everything else. */
+  setArc(hexes: readonly Position[]): void {
+    this.arc = [...hexes];
+    this.onChange();
+  }
+
   clear(): void {
+    this.arc = [];
     this.envelope = [];
     this.deployHexes = [];
     this.plan = null;
@@ -77,6 +86,7 @@ export class OverlayLayer implements Layer {
 
   draw(ctx: CanvasRenderingContext2D, scale: number): void {
     const px = 1 / Math.max(0.35, scale);
+    for (const h of this.arc) fillHex(ctx, h.x, h.y, "rgba(255, 170, 60, 0.13)");
     for (const h of this.envelope) fillHex(ctx, h.x, h.y, envelopeColour(h.moveType));
     // Deployment hexes are what a new player is told to click: tinted and outlined so they stand out on any terrain.
     for (const h of this.deployHexes) fillHex(ctx, h.x, h.y, "rgba(120, 190, 255, 0.38)");

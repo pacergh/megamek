@@ -582,3 +582,22 @@ Java client would send, validated by the server.
   `MovePath` (end, facing, 1 MP per step), a click leg from the stepped end, a smaller envelope after two steps, a
   refused `start_jump`, and a two-step move with a mid-path stop applied by the server exactly there. Also played by
   hand: W W R Enter moved the Rifleman to 1512 facing SW.
+
+## A2 — torso twist / arm flip
+- `planAttack` takes `twist` (a facing) and `flipArms`; the gateway applies them to the seat's copy of the unit while
+  the engine computes to-hit (`setSecondaryFacing(f, false)`, `setArmsFlipped(b, false)`), then restores facing and
+  arms — the Java firing display previews the same way on its own copy. (`setSecondaryFacing` in the firing phase also
+  marks the unit as twisted this phase; the Java client leaves that marker too, and the server's next entity update
+  replaces the copy, so it is mirrored rather than undone.)
+- The `attackPlan` reply adds `secondaryFacing`, `twists` (valid torso facings now: `!getAlreadyTwisted() &&
+  canChangeSecondaryFacing() && crew active`, then `isValidSecondaryFacing`), `canFlipArms`, `armsFlipped`, and `arc`
+  — the hexes in the forward arc of the (previewed) torso facing, from `ComputeArc.isInArc(…, ARC_FORWARD)`.
+- `fire` takes `flipArms` (a `FlipArmsAction`, before the weapon attacks, as the Java client orders them); `twist`
+  was already on the wire (C3) but the client never sent it.
+- Client: a Torso row in the firing panel — ↶ Twist / Ahead / Twist ↷ (only the facings the engine allows) and Flip
+  arms — re-asks for the numbers; the board tints the forward arc; Fire / Enter sends the twist or flip with the
+  attack. Live: Flip arms turned the Rifleman's four arm weapons "Impossible" against a target ahead (the torso lasers
+  stayed 6+); firing twisted right left the engine's Rifleman facing S with its torso SW.
+- Found on the way: a gateway JVM left running while the classes were rebuilt threw `NoSuchMethodError` on the
+  changed `AttackPlan` record (an `Error`, not caught as a failed request, so the browser timed out). Only a dev-loop
+  hazard: restart the gateway after rebuilding.

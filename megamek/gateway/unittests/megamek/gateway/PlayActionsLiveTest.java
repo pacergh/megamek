@@ -185,4 +185,70 @@ class PlayActionsLiveTest {
         assertFalse(unit.get("pos").equals(me.get("pos")), "the unit moved");
         assertNotNull(unit);
     }
+
+    // -----------------------------------------------------------------------------------------------------------------
+    // A2 torso twist / arm flip
+    // -----------------------------------------------------------------------------------------------------------------
+
+    private static JsonNode planAttack(Player p, int targetId, Integer twist, Boolean flip) throws Exception {
+        JsonNode plan = p.request("{\"type\":\"planAttack\",\"unitId\":" + p.unitId + ",\"targetId\":" + targetId
+              + ((twist != null) ? ",\"twist\":" + twist : "") + ((flip != null) ? ",\"flipArms\":" + flip : "") + "}");
+        assertEquals("attackPlan", plan.get("type").asText(), plan.toString());
+        return plan;
+    }
+
+    private static long impossible(JsonNode plan) {
+        long n = 0;
+        for (JsonNode w : plan.get("weapons")) {
+            if (w.get("toHit").isNull()) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    @Test
+    @Timeout(value = 3, unit = TimeUnit.MINUTES)
+    void torsoTwistAndArmFlipChangeTheArcAndTheEngineAppliesThem() throws Exception {
+        start(CLOSE_DUEL, game -> { });
+        Player shooter = until(p -> p.myTurn("firing"), 150);
+        int targetId = (shooter.unitId == RED_UNIT) ? BLUE_UNIT : RED_UNIT;
+        int facing = unit(shooter.state, shooter.unitId).get("facing").asInt();
+        int right = (facing + 1) % 6;
+
+        JsonNode plain = planAttack(shooter, targetId, null, null);
+        assertEquals(facing, plain.get("secondaryFacing").asInt());
+        List<Integer> twists = new ArrayList<>();
+        plain.get("twists").forEach(t -> twists.add(t.asInt()));
+        assertTrue(twists.containsAll(List.of(facing, right, (facing + 5) % 6)), twists.toString());
+        assertTrue(plain.get("arc").size() > 10, "the forward arc covers part of the board");
+
+        // The engine's numbers and arc as if twisted one hexside right; the seat's own copy is left as it was.
+        JsonNode twisted = planAttack(shooter, targetId, right, null);
+        assertEquals(right, twisted.get("secondaryFacing").asInt());
+        assertFalse(twisted.get("arc").equals(plain.get("arc")), "the arc turns with the torso");
+        assertEquals(facing, planAttack(shooter, targetId, null, null).get("secondaryFacing").asInt());
+
+        // Flipped arms fire backwards: the arm weapons can no longer reach a target ahead.
+        if (plain.get("canFlipArms").asBoolean()) {
+            JsonNode flipped = planAttack(shooter, targetId, null, true);
+            assertTrue(flipped.get("armsFlipped").asBoolean());
+            assertTrue(impossible(flipped) > impossible(plain), impossible(flipped) + " vs " + impossible(plain));
+        }
+
+        // Fire from the twisted torso: the engine applies the twist (a TorsoTwistAction) with the attack.
+        List<Integer> usable = new ArrayList<>();
+        twisted.get("weapons").forEach(w -> {
+            if (w.get("canFire").asBoolean() && !w.get("toHit").isNull()) {
+                usable.add(w.get("weaponId").asInt());
+            }
+        });
+        JsonNode ack = shooter.request("{\"type\":\"fire\",\"unitId\":" + shooter.unitId + ",\"targetId\":" + targetId
+              + ",\"weaponIds\":" + usable + ",\"twist\":" + right + "}");
+        assertTrue(ack.get("sent").asBoolean(), ack.toString());
+        Player after = until(p -> (p == shooter) && (p.state != null)
+              && "firing_report".equals(p.state.path("phase").asText()), 90);
+        assertEquals(right, unit(after.state, shooter.unitId).get("secondaryFacing").asInt(),
+              "the engine twisted the torso");
+    }
 }

@@ -394,6 +394,10 @@ export interface PlanAttackRequest {
   requestId?: string;
   unitId: number;
   targetId: number;
+  /** 0.8: as if the torso were twisted to this facing (the Java firing display's preview). */
+  twist?: number;
+  /** 0.8: as if the arms were flipped. */
+  flipArms?: boolean;
 }
 export interface FireRequest {
   type: "fire";
@@ -404,6 +408,8 @@ export interface FireRequest {
   weaponIds?: number[];
   /** Torso/turret facing to fire from. */
   twist?: number;
+  /** 0.8: flip the arms to fire backwards. */
+  flipArms?: boolean;
 }
 export interface PlanPhysicalRequest {
   type: "planPhysical";
@@ -539,6 +545,14 @@ export interface AttackPlanFrame {
   targetId: number;
   range: number;
   weapons: WeaponOption[];
+  /** 0.8: the torso facing these numbers are for. */
+  secondaryFacing: number;
+  /** 0.8: the facings the torso may turn to now (empty when it can't twist). */
+  twists: number[];
+  canFlipArms: boolean;
+  armsFlipped: boolean;
+  /** 0.8: hexes in the forward arc from `secondaryFacing`, as the engine's ComputeArc decides. */
+  arc: Position[];
 }
 
 export interface WeaponOption {
@@ -783,7 +797,14 @@ export const COMMAND_RECORDS = {
     deployFacing: "number?",
     steps: "string[]?",
   } satisfies Descriptor<MoveRequest>,
-  PlanAttack: { type: "string", requestId: "string?", unitId: "number", targetId: "number" } satisfies Descriptor<PlanAttackRequest>,
+  PlanAttack: {
+    type: "string",
+    requestId: "string?",
+    unitId: "number",
+    targetId: "number",
+    twist: "number?",
+    flipArms: "boolean?",
+  } satisfies Descriptor<PlanAttackRequest>,
   Fire: {
     type: "string",
     requestId: "string?",
@@ -791,6 +812,7 @@ export const COMMAND_RECORDS = {
     targetId: "number?",
     weaponIds: "number[]?",
     twist: "number?",
+    flipArms: "boolean?",
   } satisfies Descriptor<FireRequest>,
   PlanPhysical: { type: "string", requestId: "string?", unitId: "number", targetId: "number" } satisfies Descriptor<PlanPhysicalRequest>,
   Physical: {
@@ -850,6 +872,11 @@ export const COMMAND_RECORDS = {
     targetId: "number",
     range: "number",
     weapons: "WeaponOption[]",
+    secondaryFacing: "number",
+    twists: "number[]",
+    canFlipArms: "boolean",
+    armsFlipped: "boolean",
+    arc: "Position[]",
   } satisfies Descriptor<AttackPlanFrame>,
   PhysicalPlan: {
     type: "string",

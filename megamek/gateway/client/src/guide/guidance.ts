@@ -52,7 +52,7 @@ export const GUIDE_TEXT = {
     firing: {
       "pick-unit": "Firing — choose a unit to fire: click it on the board or its button in **Orders**.",
       "pick-target": "Fire with {unit} — click an enemy to see your to-hit numbers. Not firing? **No attack**.",
-      aim: "Tick the weapons to fire, then [Enter] or **Done**. [Esc] picks another target.",
+      aim: "Tick the weapons to fire, then [Enter] or **Done**. **Twist** the torso to bring others to bear; [Esc] picks another target.",
       "aim-none": "Tick at least one weapon — or, if nothing can hit, **No attack**. [Esc] picks another target.",
     },
     physical: {

@@ -49,6 +49,7 @@ import megamek.client.ui.SharedUtility;
 import megamek.common.ManeuverType;
 import megamek.common.ToHitData;
 import megamek.common.actions.EntityAction;
+import megamek.common.actions.FlipArmsAction;
 import megamek.common.actions.KickAttackAction;
 import megamek.common.actions.PunchAttackAction;
 import megamek.common.actions.PushAttackAction;
@@ -57,6 +58,7 @@ import megamek.common.actions.WeaponAttackAction;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.compute.Compute;
+import megamek.common.compute.ComputeArc;
 import megamek.common.enums.GamePhase;
 import megamek.common.enums.MoveStepType;
 import megamek.common.equipment.AmmoMounted;
@@ -258,6 +260,9 @@ final class CommandHandler {
         Vector<EntityAction> actions = new Vector<>();
         if (request.twist() != null) {
             actions.add(new TorsoTwistAction(entity.getId(), request.twist()));
+        }
+        if (request.flipArms() != null) {
+            actions.add(new FlipArmsAction(entity.getId(), request.flipArms()));
         }
         List<Integer> weaponIds = (request.weaponIds() == null) ? List.of() : request.weaponIds();
         if (!weaponIds.isEmpty()) {
@@ -504,6 +509,50 @@ final class CommandHandler {
     private void planAttack(PlanAttack request) throws BadRequest {
         Entity attacker = unit(request.unitId());
         Entity target = unit(request.targetId());
+        // As FiringDisplay enables its twist and flip buttons (before any preview changes the unit).
+        boolean crewActive = (attacker.getCrew() != null) && attacker.getCrew().isActive();
+        List<Integer> twists = new ArrayList<>();
+        if (!attacker.getAlreadyTwisted() && attacker.canChangeSecondaryFacing() && crewActive) {
+            for (int f = 0; f < 6; f++) {
+                if (attacker.isValidSecondaryFacing(f)) {
+                    twists.add(f);
+                }
+            }
+        }
+        boolean canFlip = !attacker.getAlreadyTwisted() && attacker.canFlipArms();
+        try (Placement ignored = aim(attacker, request.twist(), request.flipArms())) {
+            planAttack(request, attacker, target, twists, canFlip);
+        }
+    }
+
+    /**
+     * Twists the torso and/or flips the arms in the seat's copy while the to-hit numbers are computed, as the Java
+     * firing display applies them to its own copy before previewing; the facing and arms are put back afterwards.
+     */
+    private static Placement aim(Entity entity, @Nullable Integer twist, @Nullable Boolean flipArms)
+          throws BadRequest {
+        if ((twist == null) && (flipArms == null)) {
+            return () -> { };
+        }
+        if ((twist != null) && ((twist < 0) || (twist > 5))) {
+            throw new BadRequest("bad-request", "twist must be a facing 0-5");
+        }
+        int previousFacing = entity.getSecondaryFacing();
+        boolean previousFlip = entity.getArmsFlipped();
+        if (twist != null) {
+            entity.setSecondaryFacing(twist, false);
+        }
+        if (flipArms != null) {
+            entity.setArmsFlipped(flipArms, false);
+        }
+        return () -> {
+            entity.setArmsFlipped(previousFlip, false);
+            entity.setSecondaryFacing(previousFacing, false);
+        };
+    }
+
+    private void planAttack(PlanAttack request, Entity attacker, Entity target, List<Integer> twists,
+          boolean canFlip) {
         List<WeaponOption> weapons = new ArrayList<>();
         for (WeaponMounted weapon : attacker.getWeaponList()) {
             int weaponId = attacker.getEquipmentNum(weapon);
@@ -521,7 +570,28 @@ final class CommandHandler {
         }
         int range = ((attacker.getPosition() == null) || (target.getPosition() == null)) ? -1
               : Compute.effectiveDistance(game(), attacker, target);
-        send(new AttackPlan("attackPlan", request.requestId(), attacker.getId(), target.getId(), range, weapons));
+        send(new AttackPlan("attackPlan", request.requestId(), attacker.getId(), target.getId(), range, weapons,
+              attacker.getSecondaryFacing(), twists, canFlip, attacker.getArmsFlipped(), forwardArc(attacker)));
+    }
+
+    /** Hexes of the unit's board in the forward arc of its torso facing, within 30 hexes. */
+    private List<Position> forwardArc(Entity entity) {
+        List<Position> arc = new ArrayList<>();
+        Coords from = entity.getPosition();
+        Board board = (from == null) ? null : game().getBoard(Math.max(0, entity.getBoardId()));
+        if (board == null) {
+            return arc;
+        }
+        for (int y = 0; y < board.getHeight(); y++) {
+            for (int x = 0; x < board.getWidth(); x++) {
+                Coords c = new Coords(x, y);
+                if (!c.equals(from) && (from.distance(c) <= 30)
+                      && ComputeArc.isInArc(from, entity.getSecondaryFacing(), c, Compute.ARC_FORWARD)) {
+                    arc.add(new Position(x, y));
+                }
+            }
+        }
+        return arc;
     }
 
     private void planPhysical(PlanPhysical request) throws BadRequest {

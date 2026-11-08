@@ -98,17 +98,22 @@ public final class Commands {
     public record Move(String type, String requestId, int unitId, Position to, Integer facing, String gear,
           Position deployAt, Integer deployFacing, List<String> steps) {}
 
-    /** To-hit numbers for every weapon of the unit against a target unit. */
+    /**
+     * To-hit numbers for every weapon of the unit against a target unit. {@code twist} / {@code flipArms} (0.8): as if
+     * the torso were twisted to that facing, or the arms flipped (the Java firing display's preview).
+     */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record PlanAttack(String type, String requestId, int unitId, int targetId) {}
+    public record PlanAttack(String type, String requestId, int unitId, int targetId, Integer twist,
+          Boolean flipArms) {}
 
     /**
      * Declares weapon fire at a target unit; an empty {@code weaponIds} (or null target) declares no attack, ending the
-     * unit's firing turn. {@code twist}: the torso/turret facing to fire from (null = unchanged).
+     * unit's firing turn. {@code twist}: the torso/turret facing to fire from (null = unchanged). {@code flipArms}
+     * (0.8): flip the arms to fire backwards (a {@code FlipArmsAction}).
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Fire(String type, String requestId, int unitId, Integer targetId, List<Integer> weaponIds,
-          Integer twist) {}
+          Integer twist, Boolean flipArms) {}
 
     /** Physical attack options (punches, kicks, push) of the unit against an adjacent target unit. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -163,9 +168,15 @@ public final class Commands {
     /** One step of a planned path as the engine compiled it ({@code step}: "forwards", "turn_left", ...). */
     public record PlannedStep(int x, int y, int facing, String step, int mpUsed, String moveType, boolean legal) {}
 
+    /**
+     * 0.8: {@code secondaryFacing} the torso facing the numbers are for; {@code twists} the facings the torso may turn
+     * to now (empty when it can't twist); {@code canFlipArms} / {@code armsFlipped}; {@code arc} the hexes in the
+     * forward arc from that facing, as the engine's {@code ComputeArc} decides.
+     */
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record AttackPlan(String type, String requestId, int unitId, int targetId, int range,
-          List<WeaponOption> weapons) {}
+          List<WeaponOption> weapons, int secondaryFacing, List<Integer> twists, boolean canFlipArms,
+          boolean armsFlipped, List<Position> arc) {}
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record PhysicalPlan(String type, String requestId, int unitId, int targetId, List<PhysicalOption> options) {}

@@ -190,6 +190,8 @@ Each unit declares its weapon attacks. All fire is resolved together at the end 
 matter.
 - Click an enemy unit to see your to-hit number for every weapon (hover a row for the modifiers). Usable weapons
   start ticked; untick what shouldn't fire.
+- **↶ Twist** / **Twist ↷** turns the torso a hexside for the attack (or **Flip arms** to fire the arm weapons
+  backwards): the engine's numbers are recomputed and the forward arc is tinted on the board.
 - `Enter`, **Done** or **Fire** declares the attack; **No attack** holds fire; `Esc` / **Undo** picks another target.
 - `F` (or **Fire** on the board) shows or hides fire lines and hit flashes.
 

@@ -73,6 +73,10 @@ export class PlayController {
   private physicalPlan: PhysicalPlanFrame | null = null;
   private chosenWeapons = new Set<number>();
   private chosenPhysical: string | null = null;
+  /** Firing (0.8): the torso facing chosen for the shots (null = as it is), or arms flipped instead. */
+  private twist: number | null = null;
+  private flipArms = false;
+  private targetUnit: UnitView | null = null;
   private busy = false;
   private pending: Pending | null = null;
   private readonly hoverPlans = new Latest();
@@ -158,6 +162,9 @@ export class PlayController {
     this.physicalPlan = null;
     this.chosenWeapons.clear();
     this.chosenPhysical = null;
+    this.twist = null;
+    this.flipArms = false;
+    this.targetUnit = null;
     this.hoverPlans.reset();
     this.host.overlay.clear();
   }
@@ -379,10 +386,18 @@ export class PlayController {
     const id = this.actor;
     if (id === null || !enemy.pos) return;
     this.host.overlay.setTarget(enemy.pos);
+    this.targetUnit = enemy;
     if (this.orders.mode === "firing") {
-      const plan = await this.request<AttackPlanFrame>({ type: "planAttack", unitId: id, targetId: enemy.id });
+      const plan = await this.request<AttackPlanFrame>({
+        type: "planAttack",
+        unitId: id,
+        targetId: enemy.id,
+        ...(this.twist !== null ? { twist: this.twist } : {}),
+        ...(this.flipArms ? { flipArms: true } : {}),
+      });
       if (!plan || plan.type !== "attackPlan" || this.actor !== id) return;
       this.attackPlan = plan;
+      this.host.overlay.setArc(plan.arc ?? []);
       this.chosenWeapons = new Set(plan.weapons.filter((w) => w.canFire && w.toHit !== null).map((w) => w.weaponId));
     } else {
       const plan = await this.request<PhysicalPlanFrame>({ type: "planPhysical", unitId: id, targetId: enemy.id });
@@ -489,7 +504,36 @@ export class PlayController {
     const id = this.actor;
     const plan = this.attackPlan;
     if (id === null || !plan) return Promise.resolve();
-    return this.send({ type: "fire", unitId: id, targetId: plan.targetId, weaponIds: [...this.chosenWeapons] }, id);
+    const unit = this.unit(id);
+    const twist = this.twist !== null && this.twist !== unit?.secondaryFacing ? this.twist : null;
+    return this.send(
+      {
+        type: "fire",
+        unitId: id,
+        targetId: plan.targetId,
+        weaponIds: [...this.chosenWeapons],
+        ...(twist !== null ? { twist } : {}),
+        ...(this.flipArms ? { flipArms: true } : {}),
+      },
+      id,
+    );
+  }
+
+  /** Torso twist (0.8 gateways): the engine's numbers and arc are asked for again from that facing. */
+  setTwist(facing: number | null): void {
+    const unit = this.unit(this.actor);
+    if (this.orders.mode !== "firing" || !unit || !this.targetUnit) return;
+    this.twist = facing === null || facing === unit.facing ? null : facing;
+    this.flipArms = false;
+    void this.target(this.targetUnit);
+  }
+
+  /** Arms flipped to fire backwards, instead of a twist (0.8 gateways). */
+  setFlipArms(flip: boolean): void {
+    if (this.orders.mode !== "firing" || !this.targetUnit) return;
+    this.flipArms = flip;
+    this.twist = null;
+    void this.target(this.targetUnit);
   }
 
   private physical(): Promise<void> {
@@ -728,6 +772,8 @@ export class PlayController {
     } else {
       const target = this.unit(plan.targetId);
       lines.push(h("div", { class: "plan" }, `Target: ${target?.name ?? `#${plan.targetId}`} · range ${plan.range}`));
+      const torso = this.torsoRow(unit, plan);
+      if (torso) lines.push(torso);
       const table = h(
         "table",
         { class: "weapons" },
@@ -775,6 +821,36 @@ export class PlayController {
       ),
     );
     return lines;
+  }
+
+  /** Twist the torso a hexside either way, or flip the arms (0.8 attack plans say what the engine allows). */
+  private torsoRow(unit: UnitView, plan: AttackPlanFrame): HTMLElement | null {
+    const twists = plan.twists ?? [];
+    if (twists.length < 2 && !plan.canFlipArms) return null;
+    const left = rotate(unit.facing, -1);
+    const right = rotate(unit.facing, 1);
+    const at = plan.secondaryFacing;
+    const choice = (label: string, title: string, on: boolean, action: () => void) => {
+      const b = this.button(label, title, action);
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+      return b;
+    };
+    return h(
+      "div",
+      { class: "torso" },
+      h("span", { class: "k" }, "Torso"),
+      twists.includes(left)
+        ? choice("↶ Twist", `Twist the torso one hexside left (to ${FACING_NAMES[left]}): the numbers and the arc follow`, at === left, () => this.setTwist(left))
+        : null,
+      choice("Ahead", "Keep the torso facing ahead", at === unit.facing && !plan.armsFlipped, () => this.setTwist(null)),
+      twists.includes(right)
+        ? choice("Twist ↷", `Twist the torso one hexside right (to ${FACING_NAMES[right]}): the numbers and the arc follow`, at === right, () => this.setTwist(right))
+        : null,
+      plan.canFlipArms
+        ? choice("Flip arms", "Flip the arms to fire backwards (instead of twisting)", plan.armsFlipped, () => this.setFlipArms(!plan.armsFlipped))
+        : null,
+    );
   }
 
   private physicalPanel(): (Node | null)[] {
