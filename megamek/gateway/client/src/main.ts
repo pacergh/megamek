@@ -264,10 +264,10 @@ let tourChecked = false;
 
 function coachMarks(): CoachMark[] {
   const seated = seatPanel.current !== null;
-  const canSit = !seated && seatPanel.el.childElementCount > 0;
+  const canSit = !seated && helloSeats && !!liveFrame && openSeats(liveFrame.players).length > 0;
   const orders = seated ? COACH_TEXT.ordersSeated : canSit ? COACH_TEXT.ordersWatching : COACH_TEXT.ordersSide;
   return [
-    { ...COACH_TEXT.strip, el: strip.el.querySelector(".guide-line") },
+    { ...(seated ? COACH_TEXT.strip : COACH_TEXT.stripWatching), el: strip.el.querySelector(".guide-line") },
     { ...COACH_TEXT.board, el: boardWrap },
     { ...orders, el: seated ? play.section : canSit ? seatPanel.el : side },
     { ...COACH_TEXT.help, el: help.button },

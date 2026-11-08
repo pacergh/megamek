@@ -44,6 +44,7 @@ export function localStore(): Storage | null {
 export const COACH_TEXT = {
   title: "Welcome — four things to know",
   strip: { title: "What to do now", text: "This line always says your next step. **Done** ([Enter]) carries out your plan; **Undo** ([Esc]) drops it." },
+  stripWatching: { title: "What's happening", text: "This line always says what the game is waiting for, and what you can do." },
   board: { title: "The board", text: "Click your units and the highlighted hexes here. Drag to pan, scroll or pinch to zoom, [0] to fit." },
   ordersSeated: { title: "Your orders", text: "The unit you're giving orders to, with its choices: gears, weapons, **Stand still**, **No attack**." },
   ordersWatching: { title: "Play as", text: "You're watching. Pick a side here to take a seat and play." },

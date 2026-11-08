@@ -302,3 +302,19 @@ main { position: relative; }
 .coach-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
 .coach-foot label { font-size: 12.5px; color: #c9d1d9; display: inline-flex; align-items: center; gap: 4px; }
 .coach-foot .primary { background: #3b6f3b; border-color: #5aa05a; color: #fff; font-weight: 700; padding: 5px 16px; font-size: 13px; }
+
+/* UX U5: visible keyboard focus, and Windows high-contrast (forced colours) */
+button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid #8fb4ff; outline-offset: 2px; }
+@media (forced-colors: active) {
+  .guide { border-left-color: CanvasText; }
+  .guide-chip, .coach-num, .help-group.now h3::after { border: 1px solid CanvasText; }
+  .guide-actions [aria-disabled="true"] { color: GrayText; border-color: GrayText; }
+  .coach-ring, .board-wrap.my-turn::after { border-color: Highlight; box-shadow: none; outline: 3px solid Highlight; }
+  .guide kbd, .help kbd, .coach kbd { border-color: CanvasText; }
+}
+/* Phone width: the header's playback bar wraps instead of widening the page (it forced ~430 px on a 375 px phone). */
+@media (max-width: 900px) {
+  .playback { flex-wrap: wrap; }
+  .playback .scrubber { flex: 1 1 100px; min-width: 80px; }
+  .guide-line { flex-basis: 100%; }
+}

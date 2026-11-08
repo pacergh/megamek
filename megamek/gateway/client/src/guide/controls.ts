@@ -55,7 +55,7 @@ export const GROUPS: readonly { group: ControlGroup; title: string; purpose?: st
     group: "reports",
     title: "Reports & end of round",
     purpose:
-      "Initiative, each phase's results and the end of the round (heat, damage) are reported in the game log. Read them, then press **Done**; the game moves on when every player has.",
+      "Initiative, each phase's results and the end of the round (heat, damage) are reported in the game log. Read them, then press **Done** ([Enter]); the game moves on when every player has.",
   },
   { group: "board", title: "The board" },
   { group: "replay", title: "Watching & replay" },

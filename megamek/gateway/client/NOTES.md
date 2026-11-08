@@ -459,3 +459,24 @@ accessibility and docs. Presentation only: no engine, gateway or wire change (`p
 - Tests (`test/coachMarks.test.ts`, happy-dom): show-once with a memory storage, `?tour=0`, blocked storage (throwing
   get/set) and no storage; the card's items and rings (positions from stubbed layout boxes), Got it remembering only
   when ticked, Esc, re-show, Tab trap, a mark without a target.
+
+## U5 — accessibility, polish, docs
+- **Keyboard:** focus order is header → strip (Undo, Done, Leave game, ? Help) → board buttons → side panels, all in
+  DOM order (no `tabindex` games). Visible `:focus-visible` rings on buttons, links and inputs. Disabled strip actions
+  stay focusable (`aria-disabled`) so their reason is reachable. `aria-keyshortcuts` on Undo (Escape), Done (Enter)
+  and Help (? H). The board itself is still mouse-only (no hex cursor) — noted as a next step.
+- **ARIA:** the strip is a labelled region whose chip + sentence form one polite live region (announced once per
+  change; the DOM is untouched when nothing changed); help is a labelled non-modal dialog toggled by an
+  `aria-expanded`/`aria-controls` button; the tour is a modal dialog with `aria-describedby` on its list.
+- **Contrast:** the client has one (dark) treatment — `color-scheme: dark`, no light theme exists. Every colour pair
+  this pass added was measured against WCAG 2 AA: lowest 5.10:1 (the alert chip), body copy 9–12:1, disabled actions
+  5.70:1. `forced-colors: active` (Windows high contrast) keeps chips, key caps, disabled actions and the tour's rings
+  visible with system colours; `prefers-reduced-motion` turns off the pulse and flash.
+- **Phone width, found live:** the header's playback bar did not wrap and forced ~430 px on a 375 px phone (older
+  than this pass, but the player guide promises phone width). It wraps now; the page is exactly 375 px wide. The
+  strip wraps under its sentence, help is full screen, the tour card fits.
+- **Tour fix:** spectators were told about Done/Undo, and were offered "Play as" whenever the seat area had any text
+  (including "no open seats"). Watching now gets its own line 1, and "Play as" only when a seat is actually open.
+- **Docs:** a "Player guide" section in `megamek/gateway/README.md` mirrors the in-app help section by section, with
+  the touch note. `test/playerGuide.test.ts` fails if a help section is missing, a bound key isn't named, or a
+  phase's "what it's for" sentence differs from the in-app one.

@@ -138,11 +138,87 @@ cd megamek/gateway/client && npm run dev
 
 Then open <http://localhost:5173/>. Query parameters: `?step=ms` (playback pace, default 700, `0` = live),
 `?catchup=0` (strict pacing, no speed-up on long backlogs), `?ws=ws://host:port/ws` (another gateway), `?demo`
-(render `docs/sample-state-frame.json` with no gateway). Keys: space pause, → next frame, L jump to live, +/−/0 zoom,
-Esc deselect.
+(render `docs/sample-state-frame.json` with no gateway), `?tour=0` (no first-visit tour). Every control and key is in
+the [Player guide](#player-guide) below and in the client's own **? Help** panel.
 
 `client/test/contract.test.ts` parses `ViewModel.java`, `Frames.java` and the Java wire-contract test and fails
 `npm run build` if the TypeScript types (`client/src/protocol.ts`) drift from them.
+
+## Player guide
+
+The web client explains itself while you play: a first visit shows a short tour, the **strip under the header always
+says what to do next**, and **? Help** (or `?` / `H`) lists every control by phase, opening at the phase you're in.
+This section is the same help on paper. The in-app panel is rendered from `client/src/guide/controls.ts`, which also
+binds the keys, and `client/test/playerGuide.test.ts` fails if a key bound there is missing here.
+
+**Joining.** Open the game page. To play, choose your side in **Play as** (or open the link you were given, e.g.
+`/?seat=Red%20Team`); until then you're watching. You see only what your side sees.
+
+### Any time
+- **The strip** reads "Your turn" (yellow, with a yellow frame round the board), "Press Done", "Waiting for … to
+  move…", "Watching", "Replay" or "Game over", followed by the next step.
+- **Done** (`Enter`) carries out what you planned: deploy, move, fire, attack, pass, or "I've read this report". Its
+  label says what it will do ("Done · move", "Done · fire 3"); when it's greyed, hover it to see why.
+- **Undo** (`Esc`) drops the plan you haven't sent yet. Orders already sent can't be taken back. With nothing planned,
+  `Esc` deselects the unit; with help open, it closes help.
+- Choose the unit to give orders to by clicking it (your units waiting for orders have a dashed ring) or its button in
+  **Orders**; with only one, it is picked for you.
+- In a phase the web client has no orders for yet, **Done** / `Enter` (or **Pass**) ends the unit's turn.
+
+### Deployment
+Put your units on the map in your deployment zone. In most bouts there is no separate phase: units walk on during the
+first movement turn, with the same controls.
+- Click a highlighted (blue, outlined) hex to place the unit there, facing the middle of the map.
+- `R` turns it clockwise, `Shift+R` anticlockwise (or **↻** / **↺**).
+- `Enter` or **Done** (**Deploy**, or **Enter only** when walking on) puts it there; walking on, you can instead click
+  a coloured hex to move on in. `Esc` / **Undo** picks another hex.
+
+### Movement
+Players take turns moving one unit at a time; the side that lost initiative moves first. How far and how you move
+changes to-hit numbers for and against you, and the heat you build.
+- Select your unit: its reachable hexes light up — green walk, yellow run, blue jump — with the MP each costs.
+  **Walk/Run**, **Backwards** and **Jump** change how it moves.
+- Hover a coloured hex to see the engine's path; click it to plan; click it again, or `R` / `Shift+R`, to turn.
+- `Enter`, **Done** or **Move** sends the move; **Stand still** ends the unit's movement without moving; `Esc` /
+  **Undo** / **Clear** drops the plan.
+
+### Firing
+Each unit declares its weapon attacks. All fire is resolved together at the end of the phase, so the order doesn't
+matter.
+- Click an enemy unit to see your to-hit number for every weapon (hover a row for the modifiers). Usable weapons
+  start ticked; untick what shouldn't fire.
+- `Enter`, **Done** or **Fire** declares the attack; **No attack** holds fire; `Esc` / **Undo** picks another target.
+- `F` (or **Fire** on the board) shows or hides fire lines and hit flashes.
+
+### Physical attacks
+Units next to an enemy can punch, kick or push it. Resolved together at the end of the phase.
+- Click an adjacent enemy for punch, kick and push with to-hit and damage; the likeliest hit is pre-selected.
+- `Enter`, **Done** or **Attack** makes it; **No attack** skips; `Esc` / **Undo** picks another target.
+
+### Reports & end of round
+Initiative, each phase's results and the end of the round (heat, damage) are reported in the game log. Read them,
+then press **Done** (`Enter`); the game moves on when every player has.
+
+### The board
+- Drag (two fingers on a trackpad) to pan; wheel, pinch, `+` (or `=`) and `-` to zoom; `0` or double-click to fit.
+- Click any unit (or a row in **Units**) for its armour, heat, pilot and this round's attacks; hover a hex for its
+  number, level, terrain and who is there.
+
+### Watching & replay
+- The replay slider in the header looks back through this game while the live game carries on; `←` / `→` step through
+  it; `L` or **Live ⏭** returns to the live game.
+- `Space` (**❚❚**) pauses or resumes incoming frames; the pace menu sets how fast queued frames are shown.
+
+### Your seat & leaving
+- **Play as** takes an open seat. **Leave** (top right) gives your seat back and you watch instead.
+- **Leave game** goes back to the page that opened the game (your seat is kept a couple of minutes), or, without one,
+  gives your seat back.
+- **Concede** gives up the game: your opponent wins and the result is reported. It can't be undone.
+- **Resync** asks the server to send the game state again.
+
+**Touch.** The page works at phone width — the panels stack under the board and help goes full screen — but it isn't
+touch-optimised yet: taps work as clicks, and there are no gestures for turning (use **↺** / **↻**). A mouse and
+keyboard play best.
 
 ## Protocol (`mm-spectator/0.7`)
 
