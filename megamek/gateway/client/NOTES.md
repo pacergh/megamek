@@ -85,3 +85,22 @@ Short log of the decisions behind `megamek/gateway/client/` (branch `feature/spe
   and enqueues immediate phase snapshots; the debounced one, built last from the newest state, is published first.
   Visible as a one-frame flicker of heat/phase. The client does not try to reorder (no build stamp on the wire to do
   it safely). See SPECTATOR-REPORT.md recommendations.
+
+## M5 — served by the gateway
+- `gateway.gradle`: `processGatewayResources` copies `client/dist/**` (no `*.map`) to classpath
+  `megamek/gateway/client/`; `buildSpectatorClient` runs `npm ci` (if needed) + `npm run build`; `-PgatewayBuildClient`
+  wires that in front of resource processing. Gradle does not require Node unless asked, so `gatewayTest` and engine
+  builds keep working on machines without it. `dist/` is git-ignored (no build output committed).
+- `GatewayServer` (transport only, **no wire-format change**): if `/megamek/gateway/client/index.html` is on the
+  classpath, `/` serves it (`Cache-Control: no-cache`) and the client's hashed `assets/` are served as static files;
+  otherwise `/` redirects to `/spectator-test.html` as before. The test page stays reachable either way.
+- `GatewayServerTest.rootServesTheClientOrFallsBackToTheTestPage` covers both branches (verified with and without
+  `dist/`; Gradle removes the stale copy when `dist/` is gone).
+- Verified from the slim dist (`gatewayServerDist`, client inside `MegaMekServer.jar`) against a looping Princess
+  duel: a passive DOM trace over ~2.5 games recorded every phase from deployment to victory, rounds 0–19, the
+  game-over and lobby banners, the reset into the next game, an ejected pilot (`EJ` token, "ejected" in the list) —
+  and zero page errors. The fallback test page still connects and renders.
+- Ejected crews are recognised by `EjectedCrew`'s chassis names ("Pilot", "MekWarrior", "Vehicle Crew",
+  "Spacecraft Crew from …"); the first heuristic (name contains "crew") missed the live "Pilot Unnamed".
+- The browser logs its own "WebSocket connection failed" lines while the gateway is down; the client cannot suppress
+  those and reconnects with backoff. Normal operation logs nothing above debug level.

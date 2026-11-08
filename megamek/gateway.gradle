@@ -6,6 +6,11 @@
 //   ./gradlew :megamek:gatewayTest      - view-model and transport tests
 //   ./gradlew :megamek:runGateway       - dedicated server + gateway (add -PgatewayArgs="--scenario <file>")
 //   ./gradlew :megamek:gatewayServerJar - slim, server-only runnable jar (see build/gateway-server/)
+//   ./gradlew :megamek:buildSpectatorClient - npm ci + npm run build in gateway/client (needs Node 20+)
+//
+// The spectator client (gateway/client, Vite + TypeScript) is packaged from gateway/client/dist when that directory
+// exists, and served by the gateway at "/". Without it the gateway falls back to the spike's spectator-test.html.
+// Pass -PgatewayBuildClient to build the client as part of processGatewayResources.
 
 sourceSets {
     gateway {
@@ -41,6 +46,35 @@ dependencies {
     gatewayRuntimeOnly 'org.apache.logging.log4j:log4j-slf4j2-impl:2.25.5'
     // ObjectMapper; already on the engine classpath transitively via jackson-dataformat-yaml, declared explicitly here.
     gatewayImplementation 'com.fasterxml.jackson.core:jackson-databind:2.21.2'
+}
+
+def spectatorClientDir = file('gateway/client')
+
+tasks.register('buildSpectatorClient') {
+    description = 'Builds the HTML5 spectator client (gateway/client) into gateway/client/dist with npm.'
+    group = 'build'
+    inputs.files(fileTree(spectatorClientDir) { exclude 'node_modules/**', 'dist/**' })
+    inputs.files(fileTree('gateway/src') { include '**/ViewModel.java', '**/Frames.java', '**/ViewModelBuilder.java' })
+    outputs.dir(new File(spectatorClientDir, 'dist'))
+    doLast {
+        def npm = System.getProperty('os.name').toLowerCase().contains('windows') ? 'npm.cmd' : 'npm'
+        if (!new File(spectatorClientDir, 'node_modules').isDirectory()) {
+            providers.exec { workingDir spectatorClientDir; commandLine npm, 'ci' }.result.get()
+        }
+        // `npm run build` also runs the type check and the wire-contract tests against the Java sources.
+        providers.exec { workingDir spectatorClientDir; commandLine npm, 'run', 'build' }.result.get()
+    }
+}
+
+tasks.named('processGatewayResources', ProcessResources) {
+    // Built client -> classpath /megamek/gateway/client (GatewayServer.CLIENT_DIR). Source maps stay out of the jar.
+    from(new File(spectatorClientDir, 'dist')) {
+        into 'megamek/gateway/client'
+        exclude '**/*.map'
+    }
+    if (project.hasProperty('gatewayBuildClient')) {
+        dependsOn 'buildSpectatorClient'
+    }
 }
 
 // The engine's own checkstyle/spotless rules are not tuned for spike code; keep `check` about the engine.

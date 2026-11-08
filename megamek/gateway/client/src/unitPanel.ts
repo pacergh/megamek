@@ -3,7 +3,7 @@ import { playerColour } from "./colours";
 import { h, replace } from "./dom";
 import { hexLabel } from "./hex";
 import type { StateFrame, UnitView } from "./protocol";
-import { HEAT_COLOURS, facingName, fraction, heatBand, isActive, statusFlags } from "./units";
+import { HEAT_COLOURS, facingName, fraction, heatBand, isActive, isEjectedCrew, statusFlags } from "./units";
 
 export class UnitPanel {
   readonly listSection: HTMLElement;
@@ -64,7 +64,9 @@ export class UnitPanel {
         ? "out"
         : u.destroyed
           ? "destroyed"
-          : `A${u.armorRemaining}/${u.armorMax}${u.heat ? ` H${u.heat}` : ""}`;
+          : isEjectedCrew(u)
+            ? "ejected"
+            : `A${u.armorRemaining}/${u.armorMax}${u.heat ? ` H${u.heat}` : ""}`;
       li.className = [gone ? "gone" : "", u.id === this.selectedId ? "selected" : ""].join(" ").trim();
       li.title = `#${u.id} ${u.name} (${u.owner ?? "?"})`;
       const [swatch, name, small] = li.children as unknown as [HTMLElement, HTMLElement, HTMLElement];
@@ -95,7 +97,8 @@ export class UnitPanel {
   }
 }
 
-function bar(current: number, max: number, cls = ""): HTMLElement {
+function bar(current: number, max: number, cls = ""): HTMLElement | string {
+  if (max <= 0) return "—";
   const f = fraction(current, max);
   return h(
     "div",

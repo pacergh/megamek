@@ -33,6 +33,9 @@
 
 package megamek.gateway;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -49,8 +52,9 @@ import io.javalin.websocket.WsContext;
 import megamek.logging.MMLogger;
 
 /**
- * The web gateway's transport: an embedded Javalin (Jetty) server that serves the static spectator test page and
- * a read-only WebSocket at {@code /ws}. It knows nothing about the game; {@link GameBridge} feeds it snapshots.
+ * The web gateway's transport: an embedded Javalin (Jetty) server that serves the spectator client (the Vite build of
+ * {@code gateway/client}, when it was packaged), the static spectator test page and a read-only WebSocket at
+ * {@code /ws}. It knows nothing about the game; {@link GameBridge} feeds it snapshots.
  *
  * <p>All socket writes go through one single-threaded executor, because Jetty's blocking {@code sendString} must
  * not be called concurrently on one session, and so the game thread never waits on a slow browser.</p>
@@ -61,6 +65,8 @@ public final class GatewayServer implements AutoCloseable {
     public static final int DEFAULT_PORT = 8080;
     public static final String WS_PATH = "/ws";
     public static final String TEST_PAGE = "/spectator-test.html";
+    /** Classpath directory of the built spectator client (gateway/client/dist, copied in by gateway.gradle). */
+    static final String CLIENT_DIR = "/megamek/gateway/client";
 
     private final int requestedPort;
     private final String bindHost;
@@ -73,6 +79,7 @@ public final class GatewayServer implements AutoCloseable {
     });
 
     private volatile String latestSnapshot;
+    private String clientIndex;
     private volatile BooleanSupplier gameAttached = () -> false;
     private Javalin app;
 
@@ -82,6 +89,7 @@ public final class GatewayServer implements AutoCloseable {
     }
 
     public GatewayServer start() {
+        clientIndex = loadClientIndex();
         app = Javalin.create(config -> {
             config.showJavalinBanner = false;
             config.staticFiles.add(staticFiles -> {
@@ -89,10 +97,25 @@ public final class GatewayServer implements AutoCloseable {
                 staticFiles.directory = "/megamek/gateway/web";
                 staticFiles.location = Location.CLASSPATH;
             });
+            if (clientIndex != null) {
+                config.staticFiles.add(staticFiles -> {
+                    staticFiles.hostedPath = "/";
+                    staticFiles.directory = CLIENT_DIR;
+                    staticFiles.location = Location.CLASSPATH;
+                });
+            }
             config.jetty.modifyWebSocketServletFactory(factory -> factory.setIdleTimeout(Duration.ofMinutes(30)));
         });
 
-        app.get("/", ctx -> ctx.redirect(TEST_PAGE));
+        // The spectator client when it was built into the jar; otherwise the spike's test page.
+        app.get("/", ctx -> {
+            if (clientIndex != null) {
+                ctx.header("Cache-Control", "no-cache");
+                ctx.html(clientIndex);
+            } else {
+                ctx.redirect(TEST_PAGE);
+            }
+        });
         app.get("/state", ctx -> {
             String snapshot = latestSnapshot;
             ctx.contentType("application/json");
@@ -125,8 +148,25 @@ public final class GatewayServer implements AutoCloseable {
         });
 
         app.start(bindHost, requestedPort);
-        LOGGER.info("Web gateway listening on http://{}:{}{} (WebSocket {})", bindHost, port(), TEST_PAGE, WS_PATH);
+        LOGGER.info("Web gateway listening on http://{}:{}{} (WebSocket {}; {})", bindHost, port(),
+              clientIndex != null ? "/" : TEST_PAGE, WS_PATH,
+              clientIndex != null ? "spectator client" : "spectator client not built, serving the test page");
         return this;
+    }
+
+    /** @return the built client's index.html, or null when the client was not packaged */
+    private static String loadClientIndex() {
+        try (InputStream in = GatewayServer.class.getResourceAsStream(CLIENT_DIR + "/index.html")) {
+            return (in == null) ? null : new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            LOGGER.warn("Could not read the spectator client's index.html: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    /** @return true when the built spectator client is served at {@code /} */
+    public boolean servesClient() {
+        return clientIndex != null;
     }
 
     /** Spectators are read-only: only {@code ping} and {@code resync} requests are understood. */

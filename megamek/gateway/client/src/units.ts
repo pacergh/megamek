@@ -7,9 +7,15 @@ export function facingName(facing: number): string {
   return FACING_NAMES[((facing % 6) + 6) % 6]!;
 }
 
-/** Ejected MekWarriors and other crews arrive as Infantry-type units. */
+/**
+ * Ejected crews arrive as Infantry-type units whose chassis is one of EjectedCrew's names (PILOT_EJECT_NAME,
+ * MW_EJECT_NAME, VEE_EJECT_NAME, SPACE_EJECT_NAME); the model is the crew's name.
+ */
 export function isEjectedCrew(unit: UnitView): boolean {
-  return unit.unitType === "Infantry" && /mekwarrior|mechwarrior|ejected|crew/i.test(`${unit.chassis} ${unit.name}`);
+  return (
+    unit.unitType === "Infantry" &&
+    (["Pilot", "MekWarrior", "Vehicle Crew"].includes(unit.chassis) || unit.chassis.startsWith("Spacecraft Crew from"))
+  );
 }
 
 /** Short glyph for the token centre, from UnitType names (UnitType.java). */

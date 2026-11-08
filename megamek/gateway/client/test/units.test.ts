@@ -18,9 +18,12 @@ describe("unit helpers", () => {
 
   it("picks glyphs from UnitType names", () => {
     expect(unitGlyph(rifleman)).toBe("M");
-    const pilot: UnitView = { ...rifleman, unitType: "Infantry", chassis: "MekWarrior", name: "MekWarrior Unnamed" };
+    // As seen live: an ejected 'Mek pilot is unitType Infantry, chassis "Pilot", name "Pilot Unnamed".
+    const pilot: UnitView = { ...rifleman, unitType: "Infantry", chassis: "Pilot", model: "Unnamed", name: "Pilot Unnamed" };
     expect(isEjectedCrew(pilot)).toBe(true);
     expect(unitGlyph(pilot)).toBe("EJ");
+    expect(isEjectedCrew({ ...pilot, chassis: "Vehicle Crew" })).toBe(true);
+    expect(isEjectedCrew({ ...pilot, chassis: "Foot Platoon" })).toBe(false);
     expect(unitGlyph({ ...rifleman, unitType: "Tank" })).toBe("T");
   });
 

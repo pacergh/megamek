@@ -46,6 +46,8 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -117,6 +119,31 @@ class GatewayServerTest {
               URI.create("http://127.0.0.1:" + gateway.port() + "/state")).build(),
               HttpResponse.BodyHandlers.ofString());
         assertEquals(5, mapper.readTree(state.body()).get("seq").asInt());
+    }
+
+    /** "/" serves the spectator client when it was built into the resources, else redirects to the test page. */
+    @Test
+    void rootServesTheClientOrFallsBackToTheTestPage() throws Exception {
+        HttpClient http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+        String base = "http://127.0.0.1:" + gateway.port();
+        HttpResponse<String> root = http.send(HttpRequest.newBuilder(URI.create(base + "/")).build(),
+              HttpResponse.BodyHandlers.ofString());
+        if (gateway.servesClient()) {
+            assertEquals(200, root.statusCode());
+            assertTrue(root.body().contains("<title>MegaMek Spectator</title>"), root.body());
+            Matcher asset = Pattern.compile("src=\"\\./(assets/[^\"]+\\.js)\"").matcher(root.body());
+            assertTrue(asset.find(), "client index.html references its script bundle");
+            HttpResponse<String> script = http.send(HttpRequest.newBuilder(URI.create(base + "/" + asset.group(1)))
+                  .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, script.statusCode());
+        } else {
+            assertEquals(302, root.statusCode());
+            assertEquals(GatewayServer.TEST_PAGE, root.headers().firstValue("Location").orElse(""));
+        }
+        // The spike's test page stays available as a fallback either way.
+        HttpResponse<String> testPage = http.send(HttpRequest.newBuilder(URI.create(base + GatewayServer.TEST_PAGE))
+              .build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, testPage.statusCode());
     }
 
     private JsonNode next(BlockingQueue<String> frames) throws Exception {
