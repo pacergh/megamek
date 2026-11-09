@@ -68,8 +68,9 @@ import megamek.server.Server;
  *   --pace MS          with --bots: the watcher waits MS milliseconds in every report phase (default 0)
  *   --loop             with --bots: when a game ends, reload the scenario and play again (demo kiosk mode);
  *                      implies --rounds 20 unless --rounds is given
- *   --scenario-input F a Solaris VII campaign bout: the manager's s7.scenario-input/1 document. Its pilot line
- *                      (edge, toughness, initiative, wound penalty) is applied to the loaded scenario, and the bout's
+ *   --scenario-input F a Solaris VII campaign bout: the manager's s7.scenario-input/2 (or /1) document. Its pilot
+ *                      line (edge, toughness, initiative, wound penalty) and, from /2, the pilots' special
+ *                      abilities are applied to the loaded scenario, and the bout's
  *                      s7.bout-result/1 is reported at game end. Defaults to the scenario-input.json beside the
  *                      --scenario file, when there is one; without --scenario, the document's own MMS is loaded
  *   --results-url URL  where to POST the bout result (default: env MEGAMEK_RESULTS_URL); signed with the env
@@ -154,7 +155,8 @@ public final class GatewayMain {
                     bout.checkScenario(scenario);
                 }
             } catch (Exception e) {
-                LOGGER.fatal("Cannot use {} as an {} document: {}", boutFile, S7ScenarioInput.CONTRACT, e.getMessage());
+                LOGGER.fatal("Cannot use {} as an s7.scenario-input document ({}): {}", boutFile,
+                      String.join(" or ", S7ScenarioInput.CONTRACT_V1, S7ScenarioInput.CONTRACT), e.getMessage());
                 System.exit(2);
                 return;
             }

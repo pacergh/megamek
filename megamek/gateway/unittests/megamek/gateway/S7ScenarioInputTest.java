@@ -57,15 +57,20 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * The campaign manager's s7.scenario-input/1 document, as its local orchestrator writes it, and the pilot line it
- * carries applied to the scenario MegaMek loads from the same bout. The fixture was produced by the manager's own
- * generator.
+ * The campaign manager's s7.scenario-input documents (/1 and /2), as its local orchestrator writes them, and the
+ * pilot line they carry applied to the scenario MegaMek loads from the same bout. The fixtures were produced by the
+ * manager's own generator.
  */
 class S7ScenarioInputTest {
 
     static final File SAMPLE_DIR = new File("gateway/scenarios/s7-sample-bout");
     static final File SAMPLE_MMS = new File(SAMPLE_DIR, "scenario.mms");
     static final File SAMPLE_INPUT = new File(SAMPLE_DIR, S7ScenarioInput.SIDECAR_NAME);
+
+    /** The /2 sample: the manager's generator output, byte-identical to its tests/fixtures/s7-sample-bout-v2/. */
+    static final File SAMPLE_V2_DIR = new File("gateway/scenarios/s7-sample-bout-v2");
+    static final File SAMPLE_V2_MMS = new File(SAMPLE_V2_DIR, "scenario.mms");
+    static final File SAMPLE_V2_INPUT = new File(SAMPLE_V2_DIR, S7ScenarioInput.SIDECAR_NAME);
 
     @TempDir
     Path temp;
@@ -78,7 +83,8 @@ class S7ScenarioInputTest {
     @Test
     void readsTheManagersDocument() throws Exception {
         S7ScenarioInput input = S7ScenarioInput.read(SAMPLE_INPUT);
-        assertEquals(S7ScenarioInput.CONTRACT, input.contract());
+        assertEquals(S7ScenarioInput.CONTRACT_V1, input.contract());
+        assertTrue(input.isV1());
         assertEquals("cmsample0bout0000000001", input.boutId());
         assertEquals("AGoAC Maps/16x17 Grassland 2.board", input.board());
         S7ScenarioInput.Side a = input.side("a");
@@ -92,6 +98,8 @@ class S7ScenarioInputTest {
         assertEquals(1, a.pilot().hits());
         assertEquals("Vector", a.pilot().callsign());
         assertNull(a.unit().mulId());
+        // a /1 pilot has no SPAs
+        assertEquals(List.of(), a.pilot().spas());
         S7ScenarioInput.Side b = input.side("b");
         assertEquals(201, b.unit().externalId());
         assertEquals(-1, b.pilot().toughness());
@@ -104,6 +112,11 @@ class S7ScenarioInputTest {
     void refusesOtherContractsAndBrokenDocuments() throws Exception {
         String json = Files.readString(SAMPLE_INPUT.toPath());
         assertThrows(IllegalArgumentException.class,
+              () -> S7ScenarioInput.parse(json.replace("s7.scenario-input/1", "s7.scenario-input/3")));
+        assertThrows(IllegalArgumentException.class,
+              () -> S7ScenarioInput.parse(json.replace("\"contract\": \"s7.scenario-input/1\",", "")));
+        // a /1 document relabelled /2 lacks the pilots' spas: a mismatch, not an empty list
+        assertThrows(Exception.class,
               () -> S7ScenarioInput.parse(json.replace("s7.scenario-input/1", "s7.scenario-input/2")));
         // a missing pilot value is a contract mismatch, not a zero
         assertThrows(Exception.class, () -> S7ScenarioInput.parse(json.replace("\"edge\": 2,", "")));
@@ -117,6 +130,48 @@ class S7ScenarioInputTest {
         // unknown fields are fine (the manager may add optional ones within the same version)
         S7ScenarioInput extra = S7ScenarioInput.parse(json.replace("\"title\":", "\"venue\": \"x\", \"title\":"));
         assertEquals("cmsample0bout0000000001", extra.boutId());
+    }
+
+    @Test
+    void readsTheManagersVersion2DocumentWithSpas() throws Exception {
+        S7ScenarioInput input = S7ScenarioInput.read(SAMPLE_V2_INPUT);
+        assertEquals(S7ScenarioInput.CONTRACT, input.contract());
+        assertFalse(input.isV1());
+        S7ScenarioInput.Pilot kai = input.side("a").pilot();
+        // the /1 fields are unchanged
+        assertEquals(3, kai.gunnery());
+        assertEquals(2, kai.edge());
+        assertEquals(1, kai.woundPenalty());
+        assertEquals(List.of(new S7ScenarioInput.Spa("atow_combat_sense", 1, null),
+              new S7ScenarioInput.Spa("eagle_eyes", 1, null), new S7ScenarioInput.Spa("hot_dog", 1, null),
+              new S7ScenarioInput.Spa("human_tro", 1, "Mek"), new S7ScenarioInput.Spa("sniper", 1, null)), kai.spas());
+        assertEquals(List.of(new S7ScenarioInput.Spa("melee_master", 1, null),
+              new S7ScenarioInput.Spa("melee_specialist", 1, null)), input.side("b").pilot().spas());
+        assertEquals(Files.readString(SAMPLE_V2_MMS.toPath()), input.mms());
+        input.checkScenario(SAMPLE_V2_MMS);
+    }
+
+    @Test
+    void refusesMalformedSpas() throws Exception {
+        String json = Files.readString(SAMPLE_V2_INPUT.toPath());
+        String sniper = "\"id\": \"sniper\",\n            \"level\": 1,";
+        assertTrue(json.contains(sniper), "fixture layout");
+        assertThrows(IllegalArgumentException.class,
+              () -> S7ScenarioInput.parse(json.replace(sniper, "\"id\": \"Sniper!\",\n            \"level\": 1,")));
+        assertThrows(IllegalArgumentException.class,
+              () -> S7ScenarioInput.parse(json.replace(sniper, "\"id\": \"sniper\",\n            \"level\": 0,")));
+        assertThrows(IllegalArgumentException.class,
+              () -> S7ScenarioInput.parse(json.replace(sniper, "\"id\": \"hot_dog\",\n            \"level\": 1,")));
+        assertThrows(IllegalArgumentException.class,
+              () -> S7ScenarioInput.parse(json.replace("\"choice\": \"Mek\"", "\"choice\": \" \"")));
+        // a /2 pilot without the field is a contract mismatch
+        assertThrows(Exception.class, () -> S7ScenarioInput.parse(json.replaceFirst("\"spas\": \\[", "\"spaz\": [")));
+        // a pilot with no SPAs is fine
+        S7ScenarioInput none = S7ScenarioInput.parse(Files.readString(SAMPLE_INPUT.toPath())
+              .replace("s7.scenario-input/1", "s7.scenario-input/2")
+              .replace("\"hits\": 1\n", "\"hits\": 1,\n        \"spas\": []\n")
+              .replace("\"hits\": 0\n", "\"hits\": 0,\n        \"spas\": []\n"));
+        assertEquals(List.of(), none.side("a").pilot().spas());
     }
 
     @Test

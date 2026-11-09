@@ -76,7 +76,7 @@ victory banner (http(s) URLs only); the Solaris VII campaign manager does.
 
 The Solaris VII campaign manager (a separate program; the two only exchange JSON over HTTP) launches one gateway per
 bout through its local orchestrator. It writes the generated `scenario.mms` and, beside it, its
-`s7.scenario-input/1` document `scenario-input.json`, then runs its `MEGAMEK_SERVER_COMMAND`, e.g.
+`s7.scenario-input/2` document `scenario-input.json` (the gateway also loads `/1`), then runs its `MEGAMEK_SERVER_COMMAND`, e.g.
 
 ```bash
 /path/to/gateway-server/megamek-server.sh --scenario {scenario} -port {port} --ws-port-offset 6000 --bots --rounds 30
