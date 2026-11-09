@@ -58,7 +58,7 @@ import jakarta.annotation.Nullable;
  * as {@code s7.bout-result/1} ({@link S7BoutResult}).
  *
  * <p>Two versions load. {@code /2} ({@link #CONTRACT}) is {@code /1} plus each pilot's {@code spas}: the Special Pilot
- * Abilities (MegaMek pilot-option keys) the pilot's class features map to, applied to the crew at load. A
+ * Abilities (MegaMek pilot-option keys) the pilot's class features map to, applied by {@link S7PilotSpas}. A
  * {@code /1} document ({@link #CONTRACT_V1}) reads as one whose pilots have no SPAs. Every {@code /1} field means the
  * same in {@code /2}.</p>
  *

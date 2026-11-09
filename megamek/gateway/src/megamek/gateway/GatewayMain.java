@@ -244,13 +244,14 @@ public final class GatewayMain {
     }
 
     /**
-     * What the gateway sets on a freshly loaded game: a campaign bout's pilot line, and the round limit as the
-     * engine's game turn limit when no watcher will ask for victory.
+     * What the gateway sets on a freshly loaded game: a campaign bout's pilot line and SPAs, and the round limit as
+     * the engine's game turn limit when no watcher will ask for victory.
      */
     static Consumer<Game> prepareGame(S7ScenarioInput bout, boolean bots, int rounds) {
         return game -> {
             if (bout != null) {
                 S7PilotLine.apply(game, bout).forEach(line -> LOGGER.info("Pilot line: {}", line));
+                S7PilotSpas.apply(game, bout).forEach(line -> LOGGER.info("Pilot SPAs: {}", line));
             }
             if ((rounds > 0) && !(bots && ScenarioSeeder.hasWatcherSlot(game))) {
                 ScenarioSeeder.limitRounds(game, rounds);
