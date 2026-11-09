@@ -131,6 +131,21 @@ describe("guidance: your turn", () => {
     expect(turn("physical", "aim")).toContain("Enter or Done");
   });
 
+  it("minefields (0.9): laying them in their phase, clearing one while moving", () => {
+    expect(turn("deploy_minefields", "mine-pick")).toContain("choose a type and density in Orders, then click hexes");
+    expect(turn("deploy_minefields", "mine-pick")).toContain("Lay none skips");
+    expect(turn("deploy_minefields", "mines-placed")).toBe(
+      "Place the rest, or press Enter or Done to lay these minefields. Esc takes the last one back.",
+    );
+    expect(turn("movement", "clear-mine")).toContain("Clearing the minefield where");
+    // Minefield turns are the player's: no "your last unit" turn-order line (found live).
+    const turns = [{ playerId: 1, unitId: null }, { playerId: 2, unitId: null }];
+    const laying = guidanceFor(input({ ...frame("deploy_minefields", 1), turns, turnIndex: 0 }, 1, { mode: "minefields", step: "mine-pick" }));
+    expect(laying.detail).toBeUndefined();
+    // Someone else laying minefields.
+    expect(text(input(frame("deploy_minefields", 2), 1, { mode: "waiting" }))).toBe("Waiting for Blue Team to lay minefields…");
+  });
+
   it("phases without web orders say to pass; an order in flight says so", () => {
     expect(turn("targeting", "pass")).toBe(
       "Your turn in the targeting phase. The web client has no orders for it yet — press Enter or Done to pass.",
@@ -219,7 +234,7 @@ describe("guidance: victory and leaving", () => {
 
 describe("guidance: complete copy", () => {
   const phases = [...TURN_PHASES, "lounge", "initiative", "initiative_report", "movement_report", "firing_report", "physical_report", "end", "end_report", "victory"];
-  const steps: PlanStep[] = ["none", "sending", "no-actors", "pick-unit", "pick-hex", "placed", "pick-entry", "entry-placed", "pick-destination", "planning", "planned", "planned-illegal", "stepped", "stepped-illegal", "melee-target", "melee-planned", "melee-illegal", "pick-target", "aim", "aim-none", "held", "pass"];
+  const steps: PlanStep[] = ["none", "sending", "no-actors", "pick-unit", "pick-hex", "placed", "pick-entry", "entry-placed", "pick-destination", "planning", "planned", "planned-illegal", "stepped", "stepped-illegal", "melee-target", "melee-planned", "melee-illegal", "pick-target", "aim", "aim-none", "held", "mine-pick", "mines-placed", "clear-mine", "pass"];
   const modes: OrderMode[] = ["spectating", "waiting", "acknowledge", ...ACTING_MODES];
 
   it("every phase x mode x step x role has a non-empty message with no unfilled {var}", () => {

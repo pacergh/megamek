@@ -60,6 +60,23 @@ class EventExtractorTest {
     }
 
     @Test
+    void minefieldReportsAreEvents() {
+        // 0.9: as the engine words them (report-messages.properties 2150, 2151, 2250, 2255, 2163).
+        List<EventView> events = EventExtractor.extract(2, List.of(
+              line(2151, "A unit enters the Conventional minefield in hex 0708, needs 8+, rolls 9:"),
+              line(2150, unit(101, "Archer") + " <B>hits</B> a mine in hex 0708."),
+              line(6065, unit(101, "Archer") + " takes 5 damage to RL."),
+              line(2245, unit(301, "Foot Platoon") + " attempts to clear a(n) Conventional mine in hex 0405:"),
+              line(2250, unit(301, "Foot Platoon") + " needs 10, rolls 11: minefield cleared."),
+              line(2255, unit(302, "Jump Platoon") + " needs 10, rolls 4: minefield is accidentally detonated!"),
+              line(2163, unit(202, "Atlas") + " discovers a minefield in hex 1010 using an active probe.")));
+        assertEquals(List.of("mine", "mine-cleared", "mine-accident", "mine-found"),
+              events.stream().map(EventView::kind).toList());
+        assertEquals(List.of(101, 301, 302, 202), events.stream().map(EventView::unitId).toList());
+        assertEquals("Archer hits a mine in hex 0708.", events.getFirst().text());
+    }
+
+    @Test
     void rollsCountOnlyOnTheirOutcome() {
         assertEquals("startup", EventExtractor.kindOf(5050, "Archer needs 6, rolls 8 : successful!"));
         assertNull(EventExtractor.kindOf(5050, "Archer needs 6, rolls 3 : remains shut down."));

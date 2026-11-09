@@ -48,6 +48,7 @@ import megamek.common.Team;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.equipment.IArmorState;
+import megamek.common.equipment.Minefield;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
 import megamek.common.game.GameTurn;
@@ -72,6 +73,7 @@ import megamek.gateway.ViewModel.HexView;
 import megamek.gateway.ViewModel.InitiativeView;
 import megamek.gateway.ViewModel.LocationView;
 import megamek.gateway.ViewModel.LogEntry;
+import megamek.gateway.ViewModel.MinefieldView;
 import megamek.gateway.ViewModel.Movement;
 import megamek.gateway.ViewModel.Pilot;
 import megamek.gateway.ViewModel.PlayerView;
@@ -139,7 +141,37 @@ public final class ViewModelBuilder {
               turns(game),
               (game.getTurnIndex() >= 0) ? game.getTurnIndex() : null,
               initiative(game),
-              events(game, rounds));
+              events(game, rounds),
+              minefields(game));
+    }
+
+    /** Minefield types by the engine's index ({@code Minefield.TYPE_*}), as the wire spells them (0.9). */
+    static final List<String> MINE_TYPES = List.of("conventional", "command-detonated", "vibrabomb", "active", "emp",
+          "inferno", "tripwire", "pitfall");
+
+    static String mineType(int type) {
+        return ((type >= 0) && (type < MINE_TYPES.size())) ? MINE_TYPES.get(type) : "unknown";
+    }
+
+    /**
+     * The minefields in this game (0.9), by hex then type: all of them in the server's game, and in a seat's copy the
+     * ones the server told that player about. Null when there are none, so frames without mines stay as they were.
+     */
+    static @Nullable List<MinefieldView> minefields(Game game) {
+        List<MinefieldView> views = new ArrayList<>();
+        for (Coords c : java.util.Collections.list(game.getMinedCoords())) {
+            for (Minefield mf : game.getMinefields(c)) {
+                boolean weighted = (mf.getType() == Minefield.TYPE_VIBRABOMB) || (mf.getType() == Minefield.TYPE_EMP);
+                views.add(new MinefieldView(new Position(c.getX(), c.getY()), mineType(mf.getType()), mf.getDensity(),
+                      mf.getPlayerId(), weighted ? mf.getSetting() : null));
+            }
+        }
+        if (views.isEmpty()) {
+            return null;
+        }
+        views.sort(Comparator.comparingInt((MinefieldView v) -> v.pos().y()).thenComparingInt(v -> v.pos().x())
+              .thenComparingInt(v -> MINE_TYPES.indexOf(v.type())));
+        return views;
     }
 
     /** The current round's critical events, read from its reports. */

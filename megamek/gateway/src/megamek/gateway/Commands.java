@@ -94,11 +94,15 @@ public final class Commands {
      * Moves the unit along the path {@code planMove} would plan with the same arguments; {@code to} null = stand still.
      * Walk-on deployment (an undeployed unit entering in the movement phase): {@code deployAt} is the deployment hex
      * and {@code deployFacing} the facing it enters with; the path then starts with the engine's DEPLOY step, as the
-     * Java client's movement display builds it.
+     * Java client's movement display builds it. {@code clearMinefield} (0.9): instead of moving, spend the turn
+     * clearing the minefield of that type in the unit's hex (one of {@code moveEnvelope.clearable}) — the engine's
+     * CLEAR_MINEFIELD step, alone on the path, as the Java client's Clear button sends it (the other fields are
+     * ignored).
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Move(String type, String requestId, int unitId, Position to, Integer facing, String gear,
-          Position deployAt, Integer deployFacing, List<String> steps, String attack, Integer targetId) {}
+          Position deployAt, Integer deployFacing, List<String> steps, String attack, Integer targetId,
+          String clearMinefield) {}
 
     /**
      * To-hit numbers for every weapon of the unit against a target unit. {@code twist} / {@code flipArms} (0.8): as if
@@ -170,6 +174,29 @@ public final class Commands {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record DeployOptions(String type, String requestId, int unitId) {}
 
+    /** The seat's minefield allotment for the minefield deployment phase (0.9); answered with a {@link MineAllotment}. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record MineOptions(String type, String requestId) {}
+
+    /**
+     * Lays the seat's minefields (0.9): its turn in the minefield deployment phase. As the Java minefield display's
+     * Done, they go to the server in one packet (after the ground objects and fortifications packets, followed by the
+     * player's updated allotment), and that packet ends the turn; an empty list lays none. The server adds whatever
+     * minefields it is sent, so the gateway first checks them against what that display lets a player place — the
+     * allotment, one minefield of a type per hex, only conventional and inferno mines in water, a density the display
+     * offers, a vibrabomb setting of 10-200 tons — and refuses the whole order ({@code bad-request}) otherwise.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record LayMines(String type, String requestId, List<LaidMine> minefields) {}
+
+    /**
+     * One minefield to lay (0.9): its hex, its {@code type} (conventional, command-detonated, vibrabomb, active or
+     * inferno), {@code density} (one of {@code mineAllotment.densities}), a vibrabomb's {@code setting} (tons) and a
+     * sea mine's {@code depth} (0 = on the surface; conventional and inferno mines in water).
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record LaidMine(Position at, String type, Integer density, Integer setting, Integer depth) {}
+
     /** Deploys the unit at {@code at} with {@code facing}. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Deploy(String type, String requestId, int unitId, Position at, int facing) {}
@@ -189,7 +216,16 @@ public final class Commands {
      */
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record MoveEnvelope(String type, String requestId, int unitId, String gear, int maxMp,
-          List<ReachableHex> hexes, boolean canUnjam, List<String> stances) {}
+          List<ReachableHex> hexes, boolean canUnjam, List<String> stances, List<MineClearing> clearable) {}
+
+    /**
+     * A minefield the unit could clear where it stands (0.9), as the Java client's Clear button offers it (infantry in
+     * a hex with a minefield it knows of): the 2d6 roll that clears it ({@code clearOn} or more) and the roll that sets
+     * it off ({@code accidentOn} or less), the engine's numbers for the unit (mine engineers and battle armor
+     * mine-clearance manipulators do better).
+     */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record MineClearing(String type, int density, int clearOn, int accidentOn) {}
 
     /** {@code moveType}: the engine's movement type for the cheapest path there ("walk", "run", "jump", ...). */
     public record ReachableHex(int x, int y, int mp, String moveType, int facing) {}
@@ -253,6 +289,19 @@ public final class Commands {
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record DeployEnvelope(String type, String requestId, int unitId, List<Position> hexes) {}
+
+    /**
+     * The seat's minefield allotment (0.9): how many minefields of each type it may still lay (the player's counts, as
+     * the Java minefield display reads them; only the types the web client lays), the densities that display offers
+     * (30 down to 5), and the vibrabomb setting range in tons.
+     */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record MineAllotment(String type, String requestId, List<MineCount> mines, List<Integer> densities,
+          int minSetting, int maxSetting) {}
+
+    /** How many minefields of a type may be laid (0.9). */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record MineCount(String type, int count) {}
 
     /**
      * One weapon against the planned target: the engine's to-hit number (null when the shot is impossible or

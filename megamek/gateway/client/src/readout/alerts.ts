@@ -23,6 +23,11 @@ export const EVENT_STYLE: Readonly<Record<string, { title: string; tone: AlertTo
   motive: { title: "Motive damage", tone: "warn", ms: 6_000 },
   startup: { title: "Restarted", tone: "info", ms: 5_000 },
   conscious: { title: "Pilot conscious again", tone: "info", ms: 5_000 },
+  // 0.9 minefields
+  mine: { title: "Minefield hit", tone: "warn", ms: 8_000 },
+  "mine-accident": { title: "Minefield set off", tone: "warn", ms: 8_000 },
+  "mine-cleared": { title: "Minefield cleared", tone: "info", ms: 6_000 },
+  "mine-found": { title: "Minefield found", tone: "info", ms: 6_000 },
 };
 
 export function eventStyle(kind: string): { title: string; tone: AlertTone; ms: number } {

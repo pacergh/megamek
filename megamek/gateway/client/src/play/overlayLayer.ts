@@ -6,7 +6,8 @@
 import type { Layer } from "../boardCanvas";
 import { hexPath } from "../boardLayer";
 import { facingVector, hexCenter, hexTopLeft, type Point } from "../hex";
-import type { MovePlanFrame, Position, ReachableHex } from "../protocol";
+import { drawMineBadge } from "../mineLayer";
+import type { LaidMine, MovePlanFrame, Position, ReachableHex } from "../protocol";
 
 /** Fill per engine movement type of the cheapest path to a hex, as the Java client colours its envelope. */
 export const ENVELOPE_COLOURS: Readonly<Record<string, string>> = {
@@ -28,6 +29,8 @@ export class OverlayLayer implements Layer {
   private target: Position | null = null;
   /** Targets whose weapons are held until the unit fires (0.9): a dashed ring. */
   private held: Position[] = [];
+  /** Minefields placed in the minefield deployment phase and not yet laid (0.9): dashed badges. */
+  private plannedMines: LaidMine[] = [];
   private pick: Position | null = null;
   /** The forward arc of the firing unit's torso (0.8 attack plans), as the engine computed it. */
   private arc: Position[] = [];
@@ -62,6 +65,12 @@ export class OverlayLayer implements Layer {
     this.onChange();
   }
 
+  /** Minefields placed but not yet laid (0.9 minefield deployment). */
+  setPlannedMines(mines: readonly LaidMine[]): void {
+    this.plannedMines = [...mines];
+    this.onChange();
+  }
+
   /** A chosen hex (deployment hex, destination) without a plan yet. */
   setPick(at: Position | null): void {
     this.pick = at;
@@ -81,6 +90,7 @@ export class OverlayLayer implements Layer {
     this.plan = null;
     this.target = null;
     this.held = [];
+    this.plannedMines = [];
     this.pick = null;
     this.onChange();
   }
@@ -119,6 +129,16 @@ export class OverlayLayer implements Layer {
       ctx.restore();
     }
     if (this.target) strokeHex(ctx, this.target.x, this.target.y, "#ff5a4a", 4 * px);
+    if (this.plannedMines.length) {
+      const slots = new Map<string, number>();
+      for (const m of this.plannedMines) {
+        const key = `${m.at.x},${m.at.y}`;
+        const slot = slots.get(key) ?? 0;
+        slots.set(key, slot + 1);
+        strokeHex(ctx, m.at.x, m.at.y, "#ffd166", 2 * px);
+        drawMineBadge(ctx, m.at, slot, m.type, m.density ?? 0, "#ffd166", scale, true, 1);
+      }
+    }
   }
 }
 

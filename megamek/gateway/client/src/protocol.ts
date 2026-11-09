@@ -51,6 +51,24 @@ export interface StateFrame {
   initiative?: InitiativeView[];
   /** 0.8: the current round's critical events (crits, ammo explosions, shutdowns, pilot hits, units destroyed). */
   events?: EventView[];
+  /**
+   * 0.9: the minefields this view knows of — a seat's what the engine told its player (own, team's, revealed enemy
+   * ones), the spectator feed's all. Absent when there are none, and from older gateways.
+   */
+  minefields?: MinefieldView[];
+}
+
+/**
+ * ViewModel.MinefieldView (0.9). `type`: conventional, command-detonated, vibrabomb, active, emp, inferno, tripwire or
+ * pitfall; `density` the damage it does; `ownerId` the player who laid it; `setting` a vibrabomb's (or EMP mine's)
+ * weight setting in tons, else null.
+ */
+export interface MinefieldView {
+  pos: Position;
+  type: string;
+  density: number;
+  ownerId: number;
+  setting: number | null;
 }
 
 /** ViewModel.TurnView (0.8): a turn of the phase; `unitId` when the turn belongs to one unit. */
@@ -339,7 +357,8 @@ export type ServerFrame =
   | MovePlanFrame
   | AttackPlanFrame
   | PhysicalPlanFrame
-  | DeployEnvelopeFrame;
+  | DeployEnvelopeFrame
+  | MineAllotmentFrame;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Commands (protocol 0.4, Commands.java). Queries ask the engine's client-side code about the seat's game; commands
@@ -396,6 +415,8 @@ export interface MoveRequest {
   /** 0.8: "charge" or "dfa" (death from above, jump gear) at `targetId`: the path runs to it and ends with that step. */
   attack?: string;
   targetId?: number;
+  /** 0.9: spend the turn clearing the minefield of this type where the unit stands (one of `moveEnvelope.clearable`). */
+  clearMinefield?: string;
 }
 export interface PlanAttackRequest {
   type: "planAttack";
@@ -488,7 +509,39 @@ export type CommandRequest =
   | DeployOptionsRequest
   | DeployRequest
   | SetModeRequest
-  | SetAmmoRequest;
+  | SetAmmoRequest
+  | MineOptionsRequest
+  | LayMinesRequest;
+
+/** 0.9: the seat's minefield allotment for the minefield deployment phase (answered with `mineAllotment`). */
+export interface MineOptionsRequest {
+  type: "mineOptions";
+  requestId?: string;
+}
+
+/**
+ * 0.9: the seat's turn in the minefield deployment phase — lays these minefields (an empty list lays none), as the Java
+ * minefield display's Done. The gateway checks them against what that display allows and refuses the whole order
+ * otherwise; the server then places them.
+ */
+export interface LayMinesRequest {
+  type: "layMines";
+  requestId?: string;
+  minefields: LaidMine[];
+}
+
+/** Commands.LaidMine (0.9). */
+export interface LaidMine {
+  at: Position;
+  /** conventional, command-detonated, vibrabomb, active or inferno. */
+  type: string;
+  /** One of `mineAllotment.densities` (default: the highest). */
+  density?: number;
+  /** A vibrabomb's weight setting in tons (`minSetting`-`maxSetting`). */
+  setting?: number;
+  /** A sea mine's depth (0 = the surface). */
+  depth?: number;
+}
 
 /** 0.8: switch a weapon's mode, by name (one of the weapon's `modes` in an attack plan). */
 export interface SetModeRequest {
@@ -530,6 +583,34 @@ export interface MoveEnvelopeFrame {
   canUnjam: boolean;
   /** 0.8: the stance steps the Java client would offer where the path ends (go_prone, get_up, careful_stand, hull_down). */
   stances: string[];
+  /** 0.9: minefields the unit could clear where it stands (infantry in a mined hex), with the engine's odds. */
+  clearable: MineClearing[];
+}
+
+/** Commands.MineClearing (0.9): cleared on a 2d6 roll of `clearOn` or more, set off on `accidentOn` or less. */
+export interface MineClearing {
+  type: string;
+  density: number;
+  clearOn: number;
+  accidentOn: number;
+}
+
+/** Commands.MineAllotment (0.9): what the seat may lay this phase. */
+export interface MineAllotmentFrame {
+  type: "mineAllotment";
+  requestId: string | null;
+  /** Only the types with minefields left. */
+  mines: MineCount[];
+  /** The densities the Java display offers, highest first. */
+  densities: number[];
+  minSetting: number;
+  maxSetting: number;
+}
+
+/** Commands.MineCount (0.9). */
+export interface MineCount {
+  type: string;
+  count: number;
 }
 
 export interface ReachableHex {
@@ -725,7 +806,9 @@ export const RECORDS = {
     turnIndex: "number?",
     initiative: "InitiativeView[]?",
     events: "EventView[]?",
+    minefields: "MinefieldView[]?",
   } satisfies Descriptor<StateFrame>,
+  MinefieldView: { pos: "Position", type: "string", density: "number", ownerId: "number", setting: "number|null" } satisfies Descriptor<MinefieldView>,
   CritView: { kind: "string", location: "string|null", name: "string", hits: "number" } satisfies Descriptor<CritView>,
   EventView: {
     round: "number",
@@ -910,6 +993,7 @@ export const COMMAND_RECORDS = {
     steps: "string[]?",
     attack: "string?",
     targetId: "number?",
+    clearMinefield: "string?",
   } satisfies Descriptor<MoveRequest>,
   PlanAttack: {
     type: "string",
@@ -946,6 +1030,9 @@ export const COMMAND_RECORDS = {
   Pass: { type: "string", requestId: "string?", unitId: "number" } satisfies Descriptor<PassRequest>,
   DeployOptions: { type: "string", requestId: "string?", unitId: "number" } satisfies Descriptor<DeployOptionsRequest>,
   Deploy: { type: "string", requestId: "string?", unitId: "number", at: "Position", facing: "number" } satisfies Descriptor<DeployRequest>,
+  MineOptions: { type: "string", requestId: "string?" } satisfies Descriptor<MineOptionsRequest>,
+  LayMines: { type: "string", requestId: "string?", minefields: "LaidMine[]" } satisfies Descriptor<LayMinesRequest>,
+  LaidMine: { at: "Position", type: "string", density: "number?", setting: "number?", depth: "number?" } satisfies Descriptor<LaidMine>,
   SetMode: { type: "string", requestId: "string?", unitId: "number", weaponId: "number", mode: "string" } satisfies Descriptor<SetModeRequest>,
   SetAmmo: { type: "string", requestId: "string?", unitId: "number", weaponId: "number", ammoId: "number" } satisfies Descriptor<SetAmmoRequest>,
   AmmoChoice: { ammoId: "number", name: "string", shots: "number" } satisfies Descriptor<AmmoChoice>,
@@ -975,7 +1062,9 @@ export const COMMAND_RECORDS = {
     hexes: "ReachableHex[]",
     canUnjam: "boolean",
     stances: "string[]",
+    clearable: "MineClearing[]",
   } satisfies Descriptor<MoveEnvelopeFrame>,
+  MineClearing: { type: "string", density: "number", clearOn: "number", accidentOn: "number" } satisfies Descriptor<MineClearing>,
   ReachableHex: { x: "number", y: "number", mp: "number", moveType: "string", facing: "number" } satisfies Descriptor<ReachableHex>,
   MovePlan: {
     type: "string",
@@ -1036,6 +1125,15 @@ export const COMMAND_RECORDS = {
     damage: "number",
   } satisfies Descriptor<PhysicalOption>,
   DeployEnvelope: { type: "string", requestId: "string|null", unitId: "number", hexes: "Position[]" } satisfies Descriptor<DeployEnvelopeFrame>,
+  MineAllotment: {
+    type: "string",
+    requestId: "string|null",
+    mines: "MineCount[]",
+    densities: "number[]",
+    minSetting: "number",
+    maxSetting: "number",
+  } satisfies Descriptor<MineAllotmentFrame>,
+  MineCount: { type: "string", count: "number" } satisfies Descriptor<MineCount>,
   WeaponOption: {
     weaponId: "number",
     name: "string",

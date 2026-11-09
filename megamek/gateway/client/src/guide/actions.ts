@@ -76,7 +76,11 @@ function done(i: ActionInput): ActionState {
       if (i.step === "melee-target") return off("Click the enemy to attack (one that has finished moving).");
       if (i.step === "melee-illegal") return off("The engine says that attack can't be made — see Orders.");
       if (i.step === "stepped-illegal") return off("The engine can't take that step — Backspace takes it back.");
+      if (i.step === "clear-mine") return on("clear", `Spend ${unit}'s turn clearing the minefield where it stands (Enter).`);
       break;
+    case "minefields":
+      if (i.step === "mines-placed") return on(`lay ${i.chosen}`, `Lay the ${i.chosen} minefield${i.chosen === 1 ? "" : "s"} you placed (Enter).`);
+      return off("Click a hex to place a minefield first — or Lay none in Orders.");
     case "firing":
       if (i.step === "aim") return on(`fire ${i.chosen}`, `Fire ${i.chosen} weapon${i.chosen === 1 ? "" : "s"} (Enter).`);
       if (i.step === "held") return on(`fire ${i.chosen}`, `Fire the ${i.chosen} held weapon${i.chosen === 1 ? "" : "s"} at their targets (Enter).`);

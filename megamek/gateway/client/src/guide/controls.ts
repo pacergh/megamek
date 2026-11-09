@@ -33,7 +33,7 @@ export const GROUPS: readonly { group: ControlGroup; title: string; purpose?: st
     group: "deployment",
     title: "Deployment",
     purpose:
-      "Put your units on the map in your deployment zone. In most bouts there is no separate phase: units walk on during the first movement turn, with the same controls.",
+      "Put your units on the map in your deployment zone. In most bouts there is no separate phase: units walk on during the first movement turn, with the same controls. When the bout gives you minefields, you lay them first, in a phase of their own.",
   },
   {
     group: "movement",
@@ -125,6 +125,25 @@ export const CONTROLS = [
     does: "Put it there. Walking on, you can instead click a coloured hex to move on in.",
   },
   { id: "deploy-undo", groups: ["deployment"], sameKeys: "cancel", mouse: "**Undo** or **Clear**", does: "Pick another hex." },
+  {
+    id: "mine-type",
+    groups: ["deployment"],
+    mouse: "A minefield type in **Orders** (with how many are left), and **Density**",
+    does: "Choose what to lay next: the type and its density (the damage it does, 5–30); a vibrabomb also gets the weight that sets it off.",
+  },
+  {
+    id: "mine-place",
+    groups: ["deployment"],
+    mouse: "Click a hex",
+    does: "Place a minefield there; click it again to take it back. Your minefields show as badges in your colour; an opponent's only once it is found or set off.",
+  },
+  {
+    id: "mine-confirm",
+    groups: ["deployment"],
+    sameKeys: "confirm",
+    mouse: "**Done** or **Lay**",
+    does: "Lay the placed minefields (the server places them; any you don't place are lost). **Lay none** skips; [Esc] takes the last one back.",
+  },
   { id: "move-confirm", groups: ["movement"], sameKeys: "confirm", mouse: "**Done** or **Move**", does: "Send the move." },
   { id: "move-still", groups: ["movement"], mouse: "**Stand still**", does: "End the unit's movement without moving." },
   {
@@ -144,6 +163,12 @@ export const CONTROLS = [
     groups: ["movement"],
     mouse: "**Unjam**",
     does: "Spend the turn clearing a jammed autocannon (offered when one is jammed); the attempt is rolled after firing.",
+  },
+  {
+    id: "clear-mine",
+    groups: ["movement"],
+    mouse: "**Clear … minefield**",
+    does: "Infantry in a mined hex: spend the turn clearing the minefield. Orders shows the roll that clears it and the roll that sets it off; Enter goes ahead.",
   },
   { id: "move-undo", groups: ["movement"], sameKeys: "cancel", mouse: "**Undo** or **Clear**", does: "Drop the planned path." },
 
@@ -215,7 +240,13 @@ export const CONTROLS = [
   { id: "zoom-fit", groups: ["board"], keys: ["0"], mouse: "double-click or **⤢**", does: "Fit the whole map." },
   { id: "fire-lines", groups: ["board", "firing"], keys: ["F"], mouse: "**Fire**", does: "Show or hide fire lines and hit flashes." },
   { id: "unit-info", groups: ["board"], mouse: "Click any unit, or a row in **Units**", does: "Show its armour, heat, pilot and this round's attacks." },
-  { id: "hex-info", groups: ["board"], mouse: "Hover a hex", does: "Show its number, level, terrain and who is there (bottom left)." },
+  { id: "hex-info", groups: ["board"], mouse: "Hover a hex", does: "Show its number, level, terrain, any minefield you know of, and who is there (bottom left)." },
+  {
+    id: "mines",
+    groups: ["board"],
+    mouse: "Small badges in a hex",
+    does: "Minefields you know of: the type's letter (C conventional, D command-detonated, V vibrabomb, A active, I inferno, …) in the owner's colour, with the density.",
+  },
 
   // Watching & replay
   { id: "replay-slider", groups: ["replay"], mouse: "The replay slider (top)", does: "Look back through this game; the live game carries on." },
@@ -278,6 +309,7 @@ export function keysOf(control: ControlDef): readonly string[] {
 /** The help section a phase belongs to (the one the help panel opens at). */
 export function groupForPhase(phase: string | null): ControlGroup {
   if (phase === "deployment" || phase === "movement" || phase === "firing" || phase === "physical") return phase;
+  if (phase === "deploy_minefields") return "deployment";
   if (phase === null || phase === "lounge") return "anytime";
   if (phase === "victory") return "game";
   return phase.endsWith("_report") || phase === "initiative" || phase === "end" ? "reports" : "anytime";

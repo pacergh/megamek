@@ -286,7 +286,7 @@ public final class GameBridge implements AutoCloseable {
     static ViewModel.State withSeq(ViewModel.State s, long seq, long boardRevision) {
         return new ViewModel.State(s.type(), s.schemaVersion(), seq, s.gameId(), s.phase(), s.round(),
               s.activePlayerId(), s.activePlayer(), boardRevision, s.boards(), s.players(), s.units(), s.attacks(),
-              s.victory(), s.log(), s.turns(), s.turnIndex(), s.initiative(), s.events());
+              s.victory(), s.log(), s.turns(), s.turnIndex(), s.initiative(), s.events(), s.minefields());
     }
 
     @Override

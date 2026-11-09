@@ -731,3 +731,62 @@ Java client would send, validated by the server.
   says "secondary target"; the held weapon can't fire again; the roles name the Marauder primary; both ahead, the one
   held first is primary; a side target held first loses primary to the target ahead (its numbers take the
   secondary-arc modifier); and fired as one declaration, **the server resolved every shot at the previewed number**.
+
+### M2 — minefields
+- **See them:** `State.minefields: MinefieldView[]` (`pos`, `type`, `density`, `ownerId`, `setting`) — absent when the
+  game has none, so a frame without mines is byte-for-byte as before; the client reads `?? []` (an older frame renders,
+  tested). **Visibility is the engine's:** a seat's frame is built from its client's game, which holds only the
+  minefields the server sent that player (`SENDING_MINEFIELDS` on connect = its team's; `REVEAL_MINEFIELD` when one is
+  found or set off); the spectator feed, omniscient like the rest of it, lists all. Types are the engine's eight
+  (`conventional`, `command-detonated`, `vibrabomb`, `active`, `emp`, `inferno`, `tripwire`, `pitfall`).
+- Board: `mineLayer.ts` draws a badge per minefield in the hex's lower left (owner colour, the type's letter, the
+  density beside it close up), over the units so a unit standing in one can't hide it; the badge grows when zoomed out
+  (found live: at the fit zoom 9-px badges were specks). Hover a hex: "Minefield: Vibrabomb 30, ≥50 t (Red Team)".
+  Minefields carry no board id in the engine (keyed by hex), so they're drawn on the first board.
+- **Effects** are the engine's: `EventExtractor` adds `mine` (2150 hit, 2155 inferno, 2160 vibrabomb, 2560 EMP,
+  2580/2581 tripwire/pitfall), `mine-cleared` (2158, 2250, 2251, 2252), `mine-accident` (2255) and `mine-found` (2120,
+  2163) to B4's events, so they pop up as alerts ("Minefield hit" orange, "Minefield cleared" blue).
+- **Lay:** the `deploy_minefields` phase (it wasn't a turn phase in the client at all: a seat got "Done when you have
+  read it", which the server's turn would ignore). New order mode `minefields`; `mineOptions` → `mineAllotment` (the
+  player's counts as `DeployMinefieldDisplay.beginMyTurn` reads them, the density dialog's 30…5, the vibrabomb dialog's
+  10–200 t); `layMines {minefields: LaidMine[]}` sends exactly what that display's Done sends — ground objects,
+  fortifications, minefields (the turn-ender), player info — after adding each minefield to the seat's game and
+  counting the allotment down, as the display does. `pass` (and a conceded seat's play-out) in this phase lays none.
+- **Finding: the server does not validate laid minefields.** `TWGameManager.receiveDeployMinefields` adds whatever
+  the packet holds; the limits live in the Java display. So the gateway applies the display's own limits before
+  sending — the allotment per type, one minefield of a type per hex, only conventional/inferno in water (and a depth
+  within the hex's), a density the dialog offers, a vibrabomb setting of 10–200 — and refuses the whole order
+  (`bad-request`) otherwise. This is the one place the gateway checks rather than forwards: a browser can't send what
+  a Java client's display wouldn't. Laid types: the five the brief lists; EMP, tripwire and pitfall are shown but not
+  laid (the Java display's tripwire/pitfall placement check reads inverted — not mirrored).
+- Client: type buttons with counts ("Conventional ×2"), a Density menu, a vibrabomb "sets off at ≥ t" field; click a
+  hex to place (dashed yellow badge + outline), click again to take back, ✕ in the list, Esc takes the last one back;
+  **Lay N** / Enter / Done, **Lay none**. Plan steps `mine-pick` / `mines-placed`, sentences, Done meaning ("Done · lay
+  2"), registry lines `mine-type`, `mine-place`, `mine-confirm`, help opens at Deployment in this phase.
+- **Clear:** `moveEnvelope.clearable: MineClearing[]` — as `MovementDisplay` enables Clear (infantry in a hex with a
+  minefield it knows of), with that dialog's numbers per unit (10+/5-, mine engineers 9+/3-, BA mine-clearance
+  manipulators 6+/2-). `move {clearMinefield: type}` sends a fresh path with only the `CLEAR_MINEFIELD` step on that
+  minefield, as the Clear button does; the engine resolves it after the firing phase. Client: a **Clear … minefield**
+  button → plan step `clear-mine` with the odds → Enter / Done ("Done · clear"); registry line `clear-mine`.
+- **Seeded scenarios:** MMS v2 has no minefields (`ScenarioV2`: "TODO minefields"; only v1 has per-faction
+  allotments). `ScenarioMinefields` reads an optional top-level `minefields:` block the engine's loader ignores —
+  per faction `toLay: {type: n}` and `laid: [{type, at, density, setting}]` — and seeds the game before the server
+  has it, as the server's own minefield deployment would (owner's team knows of them, vibrabombs listed). The S7
+  scenario contract (`s7.scenario-input/1`) has no minefields; arena bouts can use this block once the manager writes it.
+- Found live (by hand on the dev gateway): the actor picker said "None of your units can act right now" in the mine
+  phase, the turn-order line said "Your last unit to lay minefields", and the header showed round "-1" before the
+  first initiative — all fixed (no picker / no unit count in this phase; round shown as "–" until round 1).
+- Live tests (`MinefieldLiveTest`, `GatewayTestMinefield.mms`): each side sees only its own seeded minefield, the
+  spectator both; the allotment; six refused orders (over the allotment, a bad setting, a taken hex, a type not
+  allotted, a density not offered, off the map) send nothing; a valid order places both minefields on the server
+  (with the vibrabomb in its list) and spends the allotment, Red sees them, Blue doesn't. With every d6 a six (a
+  test RNG): the platoon is offered its minefield at 10+/5- (the Rifleman nothing; a 'Mek's clear is `bad-request`),
+  the clear step reaches the server, the Rifleman steps into Blue's minefield — a `mine` event for it, and the
+  minefield is revealed to Red — and after the firing phase a `mine-cleared` event and the minefield is gone.
+  Gotcha: an RNG that returns `max-1` for every range stalled the server (some "pick until different" loop); only
+  d6 rolls are fixed now.
+- **A6 test flake found and fixed (pre-existing):** `PlayActionsLiveTest.goingProneAndStandingUp…` failed in about a
+  third of full runs ("the server never saw: unit … has moved"). With a diagnostic on timeout, the server showed the
+  stand-up played (2 MP charged) but the piloting roll failed: the unit stayed prone and the engine gave it the turn
+  again (`SpecificEntityTurn`) to try once more, so it was never "done". The test now accepts the charged MP, done, or
+  the phase having moved on. Not an M2 change; the gateway's handling was right.

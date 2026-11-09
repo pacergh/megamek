@@ -162,6 +162,7 @@ describe("Java wire-contract test (ViewModelBuilderTest.jsonMatchesTheDocumented
     "root.turns": "TurnView",
     "root.crits": "CritView",
     "root.events": "EventView",
+    "root.minefields": "MinefieldView",
     "root.initiative": "InitiativeView",
     "root.move": "Movement",
     "root.pilot": "Pilot",

@@ -42,7 +42,7 @@ describe("HelpPanel", () => {
   it("lists each phase's controls in the order you use them", () => {
     const panel = mount();
     const ids = (g: string) => [...panel.el.querySelectorAll(`[data-group="${g}"] li`)].map((li) => li.getAttribute("data-control"));
-    expect(ids("deployment")).toEqual(["deploy-hex", "rotate-right", "rotate-left", "deploy-confirm", "deploy-undo"]);
+    expect(ids("deployment")).toEqual(["deploy-hex", "rotate-right", "rotate-left", "deploy-confirm", "deploy-undo", "mine-type", "mine-place", "mine-confirm"]);
     expect(ids("movement")).toEqual([
       "move-envelope",
       "move-gear",
@@ -58,6 +58,7 @@ describe("HelpPanel", () => {
       "stance",
       "charge",
       "unjam",
+      "clear-mine",
       "move-undo",
     ]);
     expect(ids("firing")).toEqual([

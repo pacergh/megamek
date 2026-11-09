@@ -47,6 +47,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.SharedUtility;
 import megamek.common.CalledShot;
+import megamek.common.Hex;
+import megamek.common.Player;
+import megamek.common.equipment.ICarryable;
+import megamek.common.equipment.Minefield;
+import megamek.common.units.ConvInfantry;
+import megamek.common.units.Infantry;
+import megamek.common.units.Terrains;
 import megamek.common.LosEffects;
 import megamek.common.ManeuverType;
 import megamek.common.ToHitData;
@@ -95,6 +102,12 @@ import megamek.gateway.Commands.Deploy;
 import megamek.gateway.Commands.DeployEnvelope;
 import megamek.gateway.Commands.DeployOptions;
 import megamek.gateway.Commands.Done;
+import megamek.gateway.Commands.LaidMine;
+import megamek.gateway.Commands.LayMines;
+import megamek.gateway.Commands.MineAllotment;
+import megamek.gateway.Commands.MineClearing;
+import megamek.gateway.Commands.MineCount;
+import megamek.gateway.Commands.MineOptions;
 import megamek.gateway.Commands.Fire;
 import megamek.gateway.Commands.Move;
 import megamek.gateway.Commands.MoveEnvelope;
@@ -133,7 +146,8 @@ final class CommandHandler {
 
     /** Request types this handler understands; anything else is not a command. */
     static final List<String> TYPES = List.of("done", "moveOptions", "planMove", "move", "planAttack", "fire",
-          "planPhysical", "physical", "pass", "deployOptions", "deploy", "setMode", "setAmmo");
+          "planPhysical", "physical", "pass", "deployOptions", "deploy", "setMode", "setAmmo", "mineOptions",
+          "layMines");
 
     /** The physical attacks offered, as the Java client's physical display offers them for a 'Mek. */
     static final List<String> PHYSICAL_ATTACKS = List.of("punch-left", "punch-right", "kick-left", "kick-right",
@@ -170,6 +184,8 @@ final class CommandHandler {
                     case "deploy" -> deploy(parse(request, Deploy.class));
                     case "setMode" -> setMode(parse(request, SetMode.class));
                     case "setAmmo" -> setAmmo(parse(request, SetAmmo.class));
+                    case "mineOptions" -> mineOptions(parse(request, MineOptions.class));
+                    case "layMines" -> layMines(parse(request, LayMines.class));
                     default -> reject(requestId, type, "unknown-request", "Unknown request '" + type + "'");
                 }
             } catch (BadRequest e) {
@@ -226,6 +242,11 @@ final class CommandHandler {
 
     private void move(Move request) throws BadRequest {
         Entity entity = unit(request.unitId());
+        if (request.clearMinefield() != null) {
+            clearMinefield(entity, request.clearMinefield());
+            sent(request.requestId(), "move");
+            return;
+        }
         try (Placement ignored = place(entity, request.deployAt(), request.deployFacing())) {
             MovePath path = plan(entity, request.to(), request.facing(), request.gear(), request.deployAt() != null,
                   request.steps(), request.attack(), request.targetId());
@@ -531,7 +552,177 @@ final class CommandHandler {
         if (phase.isPremovement() || phase.isPreFiring()) {
             return () -> client.sendPrePhaseData(id);
         }
+        if (phase.isDeployMinefields()) {
+            // 0.9: the Java minefield display's Done with nothing placed.
+            Runnable lay = minefieldTurn(client, game, new Vector<>());
+            return lay;
+        }
         return null;
+    }
+
+    /**
+     * What the Java minefield display's Done sends (built on the client thread, safe to run on any): the ground objects
+     * and fortifications packets first (the server drops them once the minefield packet has ended the turn), then the
+     * minefields, then the player's updated allotment.
+     */
+    static Runnable minefieldTurn(SeatClient client, Game game, Vector<Minefield> minefields) {
+        Map<Coords, List<ICarryable>> groundObjects = new java.util.HashMap<>(game.getGroundObjects());
+        return () -> {
+            client.sendDeployGroundObjects(groundObjects);
+            client.sendDeployFortifications(new Vector<>());
+            client.sendDeployMinefields(minefields);
+            client.sendPlayerInfo();
+        };
+    }
+
+    // -----------------------------------------------------------------------------------------------------------------
+    // Minefields (0.9)
+    // -----------------------------------------------------------------------------------------------------------------
+
+    /** The minefield types the web client lays, as the Java minefield display's buttons offer them. */
+    static final List<String> LAYABLE = List.of("conventional", "command-detonated", "vibrabomb", "active", "inferno");
+
+    /** The densities the Java display's density dialog offers, highest first. */
+    static final List<Integer> DENSITIES = List.of(30, 25, 20, 15, 10, 5);
+
+    /** The vibrabomb setting the Java display's setting dialog accepts, in tons. */
+    static final int MIN_SETTING = 10;
+    static final int MAX_SETTING = 200;
+
+    private void mineOptions(MineOptions request) {
+        Player player = client.getLocalPlayer();
+        List<MineCount> mines = new ArrayList<>();
+        for (String type : LAYABLE) {
+            int count = (player == null) ? 0 : player.getMinefieldCount(ViewModelBuilder.MINE_TYPES.indexOf(type));
+            if (count > 0) {
+                mines.add(new MineCount(type, count));
+            }
+        }
+        send(new MineAllotment("mineAllotment", request.requestId(), mines, DENSITIES, MIN_SETTING, MAX_SETTING));
+    }
+
+    /**
+     * As the Java minefield display: each minefield is created and added to the seat's game, the player's allotment
+     * counted down, and Done sends them (see {@link #minefieldTurn}). The server adds whatever it is sent, so the
+     * display's own limits are checked first and a minefield it wouldn't let a player place refuses the whole order.
+     */
+    private void layMines(LayMines request) throws BadRequest {
+        Player player = client.getLocalPlayer();
+        if (player == null) {
+            throw new BadRequest("bad-request", "No player for this seat");
+        }
+        if (!game().getPhase().isDeployMinefields()) {
+            throw new BadRequest("bad-request", "Minefields are laid in the minefield deployment phase, not the "
+                  + game().getPhase());
+        }
+        List<LaidMine> laid = (request.minefields() == null) ? List.of() : request.minefields();
+        Vector<Minefield> minefields = new Vector<>();
+        java.util.Map<Integer, Integer> left = new java.util.HashMap<>();
+        for (LaidMine mine : laid) {
+            minefields.add(minefield(player, mine, left, minefields));
+        }
+        for (Minefield mf : minefields) {
+            mf.setWeaponDelivered(false);
+            game().addMinefield(mf);
+            player.setMinefieldCount(mf.getType(), player.getMinefieldCount(mf.getType()) - 1);
+        }
+        minefieldTurn(client, game(), minefields).run();
+        sent(request.requestId(), "layMines");
+    }
+
+    /** One minefield as DeployMinefieldDisplay.deployMinefield creates it, after the checks that display makes. */
+    private Minefield minefield(Player player, LaidMine mine, java.util.Map<Integer, Integer> left,
+          List<Minefield> earlier) throws BadRequest {
+        if ((mine.at() == null) || (mine.type() == null)) {
+            throw new BadRequest("bad-request", "A minefield needs a hex and a type");
+        }
+        if (!LAYABLE.contains(mine.type())) {
+            throw new BadRequest("bad-request", "Unknown minefield type '" + mine.type() + "'; one of " + LAYABLE);
+        }
+        int type = ViewModelBuilder.MINE_TYPES.indexOf(mine.type());
+        Coords coords = new Coords(mine.at().x(), mine.at().y());
+        Board board = game().getBoard(0);
+        if ((board == null) || !board.contains(coords)) {
+            throw new BadRequest("bad-request", "Hex " + coords.getBoardNum() + " is not on the map");
+        }
+        int remaining = left.computeIfAbsent(type, player::getMinefieldCount);
+        if (remaining <= 0) {
+            throw new BadRequest("bad-request", "No " + mine.type() + " minefields left to lay");
+        }
+        left.put(type, remaining - 1);
+        // As the display: one minefield of a type per hex.
+        boolean taken = game().getMinefields(coords).stream().anyMatch(mf -> mf.getType() == type)
+              || earlier.stream().anyMatch(mf -> (mf.getType() == type) && mf.getCoords().equals(coords));
+        if (taken) {
+            throw new BadRequest("bad-request", "Hex " + coords.getBoardNum() + " already has a " + mine.type()
+                  + " minefield");
+        }
+        Hex hex = board.getHex(coords);
+        boolean sea = (hex != null) && hex.containsTerrain(Terrains.WATER);
+        if (sea && (type != Minefield.TYPE_CONVENTIONAL) && (type != Minefield.TYPE_INFERNO)) {
+            throw new BadRequest("bad-request", "Only conventional and inferno minefields can be laid in water");
+        }
+        int density = (mine.density() == null) ? DENSITIES.getFirst() : mine.density();
+        if (!DENSITIES.contains(density)) {
+            throw new BadRequest("bad-request", "Density must be one of " + DENSITIES);
+        }
+        int depth = (mine.depth() == null) ? 0 : mine.depth();
+        if (sea && ((depth < 0) || (depth > hex.depth()))) {
+            throw new BadRequest("bad-request", "A sea mine's depth must be 0-" + hex.depth());
+        }
+        return switch (type) {
+            case Minefield.TYPE_VIBRABOMB -> {
+                int setting = (mine.setting() == null) ? -1 : mine.setting();
+                if ((setting < MIN_SETTING) || (setting > MAX_SETTING)) {
+                    throw new BadRequest("bad-request", "A vibrabomb needs a setting of " + MIN_SETTING + "-"
+                          + MAX_SETTING + " tons");
+                }
+                yield Minefield.createMinefield(coords, player.getId(), type, density, setting);
+            }
+            case Minefield.TYPE_ACTIVE -> Minefield.createMinefield(coords, player.getId(), type, density);
+            default -> Minefield.createMinefield(coords, player.getId(), type, density, sea, sea ? depth : 0);
+        };
+    }
+
+    /**
+     * The minefields the unit could clear where it stands, as MovementDisplay enables its Clear button (infantry, in a
+     * hex with a minefield it knows of) and words its dialog: the clear and accident numbers for the unit.
+     */
+    List<MineClearing> clearable(Entity entity) {
+        List<MineClearing> clearable = new ArrayList<>();
+        if (!(entity instanceof Infantry) || (entity.getPosition() == null)
+              || !game().containsMinefield(entity.getPosition())) {
+            return clearable;
+        }
+        int clear = Minefield.CLEAR_NUMBER_INFANTRY;
+        int boom = Minefield.CLEAR_NUMBER_INFANTRY_ACCIDENT;
+        if ((entity instanceof ConvInfantry inf) && inf.hasSpecialization(ConvInfantry.MINE_ENGINEERS)) {
+            clear = Minefield.CLEAR_NUMBER_INF_ENG;
+            boom = Minefield.CLEAR_NUMBER_INF_ENG_ACCIDENT;
+        }
+        if ((entity instanceof BattleArmor ba) && ba.getLeftManipulatorName()
+              .equals(BattleArmor.MANIPULATOR_TYPE_STRINGS[BattleArmor.MANIPULATOR_BASIC_MINE_CLEARANCE])) {
+            clear = Minefield.CLEAR_NUMBER_BA_SWEEPER;
+            boom = Minefield.CLEAR_NUMBER_BA_SWEEPER_ACCIDENT;
+        }
+        for (Minefield mf : game().getMinefields(entity.getPosition())) {
+            clearable.add(new MineClearing(ViewModelBuilder.mineType(mf.getType()), mf.getDensity(), clear, boom));
+        }
+        return clearable;
+    }
+
+    /** As MovementDisplay's Clear button: a fresh path with only the CLEAR_MINEFIELD step on that minefield, sent. */
+    private void clearMinefield(Entity entity, String type) throws BadRequest {
+        if (clearable(entity).stream().noneMatch(c -> c.type().equals(type))) {
+            throw new BadRequest("bad-request", entity.getShortName() + " has no " + type
+                  + " minefield to clear where it stands");
+        }
+        Minefield minefield = game().getMinefields(entity.getPosition()).stream()
+              .filter(mf -> ViewModelBuilder.mineType(mf.getType()).equals(type)).findFirst().orElseThrow();
+        MovePath path = new MovePath(game(), entity);
+        path.addStep(MoveStepType.CLEAR_MINEFIELD, minefield);
+        path.clipToPossible();
+        client.moveEntity(entity.getId(), path);
     }
 
     private static PunchAttackAction punch(Entity entity, Entity target, int arm) {
@@ -593,7 +784,7 @@ final class CommandHandler {
         // As MovementDisplay.updateRACButton: a jammed autocannon, walking or backing up (the server checks the MP).
         boolean canUnjam = entity.canUnjamRAC() && !"jump".equals(gear);
         send(new MoveEnvelope("moveEnvelope", request.requestId(), entity.getId(), gear, maxMp, hexes, canUnjam,
-              stances(game(), entity, start)));
+              stances(game(), entity, start), clearable(entity)));
     }
 
     /**

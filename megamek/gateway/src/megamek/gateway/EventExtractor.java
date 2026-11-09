@@ -47,7 +47,7 @@ import megamek.gateway.ViewModel.EventView;
 /**
  * Reads the current round's critical events from the engine's own reports, by message id (protocol 0.8): critical
  * hits, limbs and sections lost, ammunition explosions, heat shutdowns and restarts, pilot damage, consciousness and
- * death, units destroyed, and vehicle crew/turret/motive damage. Like {@link AttackExtractor}, nothing is decided
+ * death, units destroyed, and vehicle crew/turret/motive damage; and (0.9) minefields hit, cleared or found. Like {@link AttackExtractor}, nothing is decided
  * here: every event is a report the engine wrote.
  *
  * <p>Several of these reports carry no unit markup (the critical-hit chain, "LIMB BLOWN OFF", "EXPLODES"), and a
@@ -81,7 +81,21 @@ final class EventExtractor {
           entry(6470, "motive"),        // minor / moderate / heavy motive damage, immobile
           entry(6471, "motive"),
           entry(6472, "motive"),
-          entry(6473, "motive"));
+          entry(6473, "motive"),
+          // 0.9 minefields: a unit hits one, one is cleared (or blows up while being cleared), one is found
+          entry(2150, "mine"),          // X hits a mine in hex H
+          entry(2155, "mine"),          // X hits an inferno mine
+          entry(2160, "mine"),          // X is hit by a vibrabomb attack
+          entry(2560, "mine"),          // X hits an EMP mine
+          entry(2580, "mine"),          // X has stepped on a tripwire
+          entry(2581, "mine"),          // X has stepped on a pitfall
+          entry(2158, "mine-cleared"),  // X uses a minesweeper to clear a minefield
+          entry(2250, "mine-cleared"),  // needs N, rolls R: minefield cleared
+          entry(2252, "mine-cleared"),  // minefield in hex H cleared (by weapon fire)
+          entry(2251, "mine-cleared"),  // minefield in hex H has its density reduced
+          entry(2255, "mine-accident"), // needs N, rolls R: minefield is accidentally detonated
+          entry(2120, "mine-found"),    // X discovers a minefield
+          entry(2163, "mine-found"));   // X discovers a minefield in hex H using an active probe
 
     /** Rolls that are an event only on one outcome, recognised by the branch the engine rendered. */
     private static final int SHUTDOWN_ROLL = 5060;

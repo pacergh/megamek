@@ -611,7 +611,23 @@ class PlayActionsLiveTest {
         assertFalse(getUp.get("rolls").isEmpty(), "standing up needs a piloting roll: " + getUp);
         JsonNode stand = again.request("{\"type\":\"move\",\"unitId\":" + id + ",\"steps\":[\"get_up\"]}");
         assertTrue(stand.get("sent").asBoolean(), stand.toString());
-        // The roll decides whether it stands or falls; either way the engine has played the unit's move.
-        awaitServer(g -> g.getEntity(id).isDone(), "unit " + id + " has moved");
+        // The roll decides whether it stands or falls. Standing, the unit's move is over (done; or, if it moved last,
+        // the phase has moved on). Failing, it stays prone and the engine hands it the turn again to try once more
+        // (a SpecificEntityTurn) — found when this test failed one run in a few; either way the engine has played the
+        // attempt and charged its 2 MP.
+        int moveRound = again.state.get("round").asInt();
+        try {
+            awaitServer(g -> g.getEntity(id).isDone() || !g.getPhase().isMovement()
+                  || (g.getCurrentRound() > moveRound) || (g.getEntity(id).mpUsed >= 2), "unit " + id + " tried to stand");
+        } catch (AssertionError e) {
+            String[] server = new String[1];
+            harness.server.runUnderServerLock(() -> {
+                megamek.common.game.Game g = serverGame();
+                Entity u = g.getEntity(id);
+                server[0] = g.getPhase() + " round " + g.getCurrentRound() + " turn " + g.getTurn() + " unit prone "
+                      + u.isProne() + " done " + u.isDone() + " pos " + u.getPosition() + " mp " + u.mpUsed;
+            });
+            throw new AssertionError(e.getMessage() + " — server: " + server[0] + "; plan " + getUp, e);
+        }
     }
 }

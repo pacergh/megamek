@@ -9,6 +9,8 @@
 //              numbers then count the held attacks (secondary-target modifier) and Fire sends them all.
 //   physical   select a unit -> click an adjacent enemy -> punch/kick/push options (engine) -> Attack; or No attack.
 //   deployment select an undeployed unit -> pick a legal hex -> rotate -> Deploy.
+//   minefields (0.9) the minefield deployment phase: pick a type and density -> click hexes -> Lay (one packet, as the
+//              Java display's Done). In movement, infantry in a mined hex can spend the turn clearing it.
 //   other turn phases: Pass. Report phases: Done.
 //
 // Orders go to the server through the gateway; the server validates them. If the server does not accept an order
@@ -16,10 +18,14 @@
 import { playerColour } from "../colours";
 import { h, replace } from "../dom";
 import { hexLabel } from "../hex";
+import { mineName } from "../mineLayer";
 import type {
   AttackPlanFrame,
   CommandRequest,
   DeclaredFire,
+  LaidMine,
+  MineAllotmentFrame,
+  MineClearing,
   DeployEnvelopeFrame,
   Gear,
   MoveEnvelopeFrame,
@@ -98,6 +104,14 @@ export class PlayController {
   private called: string | null = null;
   /** Firing (0.9): weapons held at earlier targets this turn; they fire with the current target's in one declaration. */
   private held: Held[] = [];
+  /** Minefield deployment (0.9): the seat's allotment, the type, density and setting to lay next, what is placed. */
+  private allotment: MineAllotmentFrame | null = null;
+  private mineType: string | null = null;
+  private mineDensity = 30;
+  private mineSetting = 50;
+  private planted: LaidMine[] = [];
+  /** Movement (0.9): the minefield the unit would clear where it stands, waiting for the go-ahead. */
+  private clearing: MineClearing | null = null;
   private busy = false;
   private pending: Pending | null = null;
   private readonly hoverPlans = new Latest();
@@ -116,11 +130,13 @@ export class PlayController {
     if (!ACTING_MODES.has(mode)) return "none";
     if (this.busy) return "sending";
     if (mode === "pass") return this.orders.actors.length ? "pass" : "no-actors";
+    if (mode === "minefields") return this.planted.length ? "mines-placed" : "mine-pick";
     const unit = this.unit(this.actor);
     if (!unit) return this.orders.actors.length ? "pick-unit" : "no-actors";
     if (mode === "deployment") return this.deployAt ? "placed" : "pick-hex";
     if (mode === "movement") {
       if (!unit.deployed && !this.deployAt) return "pick-entry";
+      if (this.clearing) return "clear-mine";
       if (this.melee) {
         if (!this.meleeTarget) return "melee-target";
         if (!this.plan) return "planning";
@@ -142,6 +158,7 @@ export class PlayController {
 
   /** Weapons that Fire would declare: ticked in the firing table plus those held at other targets (Done's label). */
   get chosenCount(): number {
+    if (this.orders.mode === "minefields") return this.planted.length;
     if (this.orders.mode !== "firing") return this.chosenPhysical ? 1 : 0;
     return (this.attackPlan ? this.chosenWeapons.size : 0) + this.held.reduce((n, h) => n + h.weaponIds.length, 0);
   }
@@ -153,7 +170,9 @@ export class PlayController {
 
   /** Esc / Undo has a plan to drop (nothing has been sent for it yet). */
   get canUndo(): boolean {
-    return Boolean(this.destination || this.steps.length || this.melee || this.attackPlan || this.physicalPlan || this.deployAt || this.held.length);
+    return Boolean(
+      this.destination || this.steps.length || this.melee || this.attackPlan || this.physicalPlan || this.deployAt || this.held.length || this.planted.length || this.clearing,
+    );
   }
 
   /** The seat changed (joined, left, resumed). */
@@ -174,6 +193,8 @@ export class PlayController {
       this.reset();
       // One unit to give orders to: select it straight away.
       if (this.orders.actors.length === 1) void this.selectActor(this.orders.actors[0]!);
+      // The minefield phase: ask what this player may lay.
+      if (this.orders.mode === "minefields") void this.loadAllotment();
     } else if (this.actor !== null && !this.orders.actors.includes(this.actor)) {
       // The unit finished its turn (or the server took it away): start over.
       this.reset();
@@ -203,6 +224,10 @@ export class PlayController {
     this.aimAt = null;
     this.called = null;
     this.held = [];
+    this.allotment = null;
+    this.mineType = null;
+    this.planted = [];
+    this.clearing = null;
     this.hoverPlans.reset();
     this.host.overlay.clear();
   }
@@ -226,6 +251,7 @@ export class PlayController {
   click(hex: Position | null, unitsThere: readonly UnitView[]): boolean {
     const mode = this.orders.mode;
     if (!ACTING_MODES.has(mode) || !hex) return false;
+    if (mode === "minefields") return this.mineClick(hex);
     const mineThere = unitsThere.find((u) => this.orders.actors.includes(u.id));
     const enemyThere = unitsThere.find((u) => u.ownerId !== this.playerId && !u.destroyed && !u.removed);
     if (mineThere && mineThere.id !== this.actor && !(mode === "movement" && this.actor !== null && this.envelope)) {
@@ -283,7 +309,11 @@ export class PlayController {
   /** Enter: carry out the planned order (a walk-on unit with only an entry hex enters there and stops). */
   confirm(): void {
     // A hover preview is not a plan: only a clicked destination moves (else Enter would send "stand still").
-    if (this.orders.mode === "movement" && this.melee) {
+    if (this.orders.mode === "movement" && this.clearing) {
+      void this.clearMine();
+    } else if (this.orders.mode === "minefields") {
+      if (this.planted.length) void this.layMines(this.planted);
+    } else if (this.orders.mode === "movement" && this.melee) {
       if (this.plan?.legal && this.plan.attack?.toHit != null) void this.move();
     } else if (this.orders.mode === "movement" && this.destination && this.plan?.legal) void this.move();
     else if (this.orders.mode === "movement" && !this.destination && this.steps.length && this.plan?.legal) void this.move();
@@ -333,6 +363,90 @@ export class PlayController {
       ...(h.aimAt !== null ? { aimAt: h.aimAt } : {}),
       ...(h.called !== null ? { called: h.called } : {}),
     }));
+  }
+
+  // -------------------------------------------------------------------------------------------------------------
+  // Minefields (0.9)
+  // -------------------------------------------------------------------------------------------------------------
+
+  private async loadAllotment(): Promise<void> {
+    const key = this.turnKey;
+    const reply = await this.request<MineAllotmentFrame>({ type: "mineOptions" });
+    if (!reply || reply.type !== "mineAllotment" || this.turnKey !== key) return;
+    this.allotment = reply;
+    this.mineType = reply.mines.find((m) => m.count > 0)?.type ?? null;
+    this.mineDensity = reply.densities[0] ?? 30;
+    this.mineSetting = Math.min(Math.max(this.mineSetting, reply.minSetting), reply.maxSetting);
+    this.render();
+  }
+
+  /** Minefields of a type still to place: the allotment less those placed. */
+  minesLeft(type: string): number {
+    const count = this.allotment?.mines.find((m) => m.type === type)?.count ?? 0;
+    return count - this.planted.filter((m) => m.type === type).length;
+  }
+
+  /** The minefields placed and not yet sent (0.9), in the order placed. */
+  get plantedMines(): readonly LaidMine[] {
+    return this.planted;
+  }
+
+  /** The type (and density, setting) the next click lays. */
+  setMineType(type: string): void {
+    this.mineType = type;
+    this.render();
+  }
+
+  private mineClick(hex: Position): boolean {
+    if (!this.allotment || this.busy) return true;
+    const type = this.mineType;
+    // Clicking a hex that has one of this type placed takes it back.
+    const again = this.planted.findIndex((m) => m.at.x === hex.x && m.at.y === hex.y && m.type === type);
+    if (again >= 0) {
+      this.planted = this.planted.filter((_, i) => i !== again);
+    } else if (!type) {
+      this.host.toast("Choose a minefield type in Orders first.");
+      return true;
+    } else if (this.minesLeft(type) <= 0) {
+      this.host.toast(`No ${mineName(type).toLowerCase()} minefields left to place.`);
+      return true;
+    } else {
+      this.planted = [...this.planted, { at: hex, type, density: this.mineDensity, ...(type === "vibrabomb" ? { setting: this.mineSetting } : {}) }];
+      if (this.minesLeft(type) <= 0) this.mineType = this.allotment.mines.find((m) => this.minesLeft(m.type) > 0)?.type ?? type;
+    }
+    this.showPlanted();
+    this.render();
+    return true;
+  }
+
+  private showPlanted(): void {
+    this.host.overlay.setPlannedMines(this.planted);
+  }
+
+  /** Lays these minefields (none: skip), as the Java minefield display's Done. The gateway refuses what it wouldn't. */
+  private layMines(minefields: readonly LaidMine[]): Promise<void> {
+    return this.send({ type: "layMines", minefields: [...minefields] }, null);
+  }
+
+  /** A minefield the unit could clear where it stands (0.9 envelopes list them): the odds first, Enter goes ahead. */
+  startClear(clearing: MineClearing | null): void {
+    if (this.orders.mode !== "movement" || this.actor === null) return;
+    this.clearing = clearing;
+    this.destination = null;
+    this.steps = [];
+    this.melee = null;
+    this.facing = null;
+    this.plan = null;
+    this.host.overlay.setPlan(null);
+    this.render();
+  }
+
+  /** As the Java client's Clear button: the unit spends its movement clearing the minefield (the engine's step). */
+  private clearMine(): Promise<void> {
+    const id = this.actor;
+    const clearing = this.clearing;
+    if (id === null || !clearing) return Promise.resolve();
+    return this.send({ type: "move", unitId: id, clearMinefield: clearing.type }, id);
   }
 
   /** Charge / DFA (0.8 gateways): the next enemy clicked is the target; the engine plans the path and the odds. */
@@ -423,6 +537,13 @@ export class PlayController {
 
   /** Esc: drop the current plan (keep the unit selected). Splitting fire, it takes back one target at a time. */
   cancel(): boolean {
+    if (this.orders.mode === "minefields") {
+      if (!this.planted.length) return false;
+      this.planted = this.planted.slice(0, -1);
+      this.showPlanted();
+      this.render();
+      return true;
+    }
     if (this.orders.mode === "firing" && this.held.length) {
       if (this.attackPlan || this.targetUnit) this.dropTarget();
       else this.held = this.held.slice(0, -1);
@@ -827,7 +948,8 @@ export class PlayController {
     this.headline.textContent = this.orders.headline;
     this.section.classList.toggle("my-turn", ACTING_MODES.has(mode) || mode === "acknowledge");
     const parts: (Node | null)[] = [];
-    if (ACTING_MODES.has(mode)) parts.push(this.actorPicker());
+    // The minefield phase is the player's, not a unit's: no unit to pick.
+    if (ACTING_MODES.has(mode) && mode !== "minefields") parts.push(this.actorPicker());
     if (mode === "acknowledge") {
       parts.push(this.button("Done", "Tell the server you are done with this phase (Enter)", () => void this.done(), true));
     } else if (mode === "waiting") {
@@ -840,6 +962,8 @@ export class PlayController {
       parts.push(...this.physicalPanel());
     } else if (mode === "deployment") {
       parts.push(...this.deploymentPanel());
+    } else if (mode === "minefields") {
+      parts.push(...this.minefieldsPanel());
     } else if (mode === "pass") {
       parts.push(
         h("p", { class: "hint" }, `The web client has no orders for the ${state.phase.replace(/_/g, " ")} phase yet; pass to continue.`),
@@ -943,6 +1067,24 @@ export class PlayController {
           : null,
       ),
     );
+    // Clearing a minefield (0.9 envelopes list what infantry can clear where it stands).
+    if (this.clearing) {
+      const c = this.clearing;
+      lines.push(
+        h(
+          "div",
+          { class: "plan" },
+          `Clear the ${mineName(c.type).toLowerCase()} minefield here (density ${c.density}): cleared on ${c.clearOn}+, set off on ${c.accidentOn} or less.`,
+        ),
+        h(
+          "div",
+          { class: "actions" },
+          this.button("Clear!", "Spend this unit's turn clearing the minefield (Enter)", () => void this.clearMine(), true),
+          this.button("Cancel", "Back to moving (Esc)", () => void this.cancel()),
+        ),
+      );
+      return lines;
+    }
     if (this.melee) {
       const attack = plan?.attack;
       const name = this.melee === "charge" ? "Charge" : "Death from above";
@@ -1028,6 +1170,91 @@ export class PlayController {
         this.envelope?.canUnjam
           ? this.button("Unjam", "Spend the turn clearing the jammed autocannon (the unit stops where the path ends)", () => void this.unjam())
           : null,
+        ...(this.envelope?.clearable ?? []).map((c) =>
+          this.button(
+            `Clear ${mineName(c.type).toLowerCase()} minefield`,
+            `Spend the turn clearing the ${mineName(c.type).toLowerCase()} minefield where the unit stands`,
+            () => this.startClear(c),
+          ),
+        ),
+      ),
+    );
+    return lines;
+  }
+
+  /** The minefield deployment phase (0.9): types with how many are left, density, the placed minefields, Lay. */
+  private minefieldsPanel(): (Node | null)[] {
+    const a = this.allotment;
+    if (!a) return [h("p", { class: "hint" }, "Asking the server which minefields you can lay…")];
+    const lines: (Node | null)[] = [];
+    if (!a.mines.length) {
+      lines.push(h("p", { class: "hint" }, "You have no minefields left to lay — Lay none to go on."));
+    } else {
+      lines.push(
+        h(
+          "div",
+          { class: "torso mine-types" },
+          h("span", { class: "k" }, "Lay"),
+          ...a.mines.map((m) => {
+            const left = this.minesLeft(m.type);
+            const b = this.button(`${mineName(m.type)} ×${left}`, `Place ${mineName(m.type).toLowerCase()} minefields (${left} left)`, () => this.setMineType(m.type), false, left <= 0);
+            b.classList.toggle("on", this.mineType === m.type);
+            b.setAttribute("aria-pressed", String(this.mineType === m.type));
+            return b;
+          }),
+        ),
+      );
+      const density = h("select", { class: "setting", "aria-label": "Minefield density", title: "The damage the minefield does" }) as HTMLSelectElement;
+      for (const d of a.densities) density.append(h("option", { value: String(d) }, String(d)));
+      density.value = String(this.mineDensity);
+      density.addEventListener("change", () => {
+        this.mineDensity = Number(density.value);
+        this.render();
+      });
+      const row: (Node | null)[] = [h("span", { class: "k" }, "Density"), density];
+      if (this.mineType === "vibrabomb") {
+        const setting = h("input", {
+          type: "number",
+          class: "setting",
+          min: String(a.minSetting),
+          max: String(a.maxSetting),
+          step: "5",
+          "aria-label": "Vibrabomb setting in tons",
+          title: `The weight (tons, ${a.minSetting}–${a.maxSetting}) that sets the vibrabomb off`,
+        }) as HTMLInputElement;
+        setting.value = String(this.mineSetting);
+        setting.addEventListener("change", () => {
+          const v = Math.round(Number(setting.value));
+          this.mineSetting = Math.min(Math.max(Number.isFinite(v) ? v : a.minSetting, a.minSetting), a.maxSetting);
+          this.render();
+        });
+        row.push(h("span", { class: "k" }, "Sets off at ≥ t"), setting);
+      }
+      lines.push(h("div", { class: "torso" }, ...row));
+      if (!this.planted.length) lines.push(h("p", { class: "hint" }, "Click a hex to place a minefield there; click it again to take it back."));
+    }
+    for (const m of this.planted) {
+      lines.push(
+        h(
+          "div",
+          { class: "held" },
+          h("span", { class: "k" }, "Mine"),
+          `${hexLabel(m.at.x, m.at.y)} · ${mineName(m.type)} ${m.density ?? ""}${m.setting !== undefined ? `, ≥${m.setting} t` : ""}`,
+          this.button("✕", "Take this minefield back", () => {
+            this.planted = this.planted.filter((x) => x !== m);
+            this.showPlanted();
+            this.render();
+          }),
+        ),
+      );
+    }
+    const n = this.planted.length;
+    lines.push(
+      h(
+        "div",
+        { class: "actions" },
+        this.button(n ? `Lay ${n}` : "Lay", "Lay the placed minefields (Enter)", () => void this.layMines(this.planted), true, !n),
+        this.button("Lay none", "Lay no minefields (any not placed are lost)", () => void this.layMines([])),
       ),
     );
     return lines;

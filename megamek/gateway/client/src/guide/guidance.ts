@@ -51,6 +51,8 @@ export const GUIDE_TEXT = {
       "melee-target": "Charge or death from above with {unit}: click an enemy that has finished moving. [Esc] goes back to moving.",
       "melee-planned": "The engine's odds and damage are in Orders — [Enter] or **Done** moves and declares the attack. [Esc] cancels.",
       "melee-illegal": "The engine says that attack can't be made (the reason is in Orders) — click another enemy, or [Esc].",
+      "clear-mine":
+        "Clearing the minefield where {unit} stands — the odds are in Orders. [Enter] or **Done** spends the turn on it; [Esc] goes back to moving.",
     },
     firing: {
       "pick-unit": "Firing — choose a unit to fire: click it on the board or its button in **Orders**.",
@@ -65,6 +67,13 @@ export const GUIDE_TEXT = {
       "pick-target": "Physical attack with {unit} — click an adjacent enemy to punch, kick or push it. Not attacking? **No attack**.",
       aim: "Choose the attack, then [Enter] or **Done**. [Esc] picks another target.",
       "aim-none": "No physical attack can reach that target — [Esc] to pick another, or **No attack**.",
+    },
+    minefields: {
+      "pick-unit":
+        "Lay your minefields — choose a type and density in **Orders**, then click hexes to place them (click one again to take it back). Opponents don't see them until one is found or set off. **Lay none** skips.",
+      "mine-pick":
+        "Lay your minefields — choose a type and density in **Orders**, then click hexes to place them (click one again to take it back). Opponents don't see them until one is found or set off. **Lay none** skips.",
+      "mines-placed": "Place the rest, or press [Enter] or **Done** to lay these minefields. [Esc] takes the last one back.",
     },
     pass: "Your turn in the {phase} phase. The web client has no orders for it yet — press [Enter] or **Done** to pass.",
     sending: "Order sent — waiting for the server to carry it out…",
@@ -95,6 +104,7 @@ export const GUIDE_TEXT = {
 
 /** What the acting player is doing, for "Waiting for X to …"; other turn phases read "finish the <phase>". */
 export const PHASE_ACTION: Readonly<Record<string, string>> = {
+  deploy_minefields: "lay minefields",
   deployment: "deploy",
   movement: "move",
   firing: "fire",
@@ -157,7 +167,11 @@ function orderDetail(input: GuideInput, tone: Tone): Segment[] | null {
   if (!outlook) return null;
   const action = PHASE_ACTION[state.phase] ?? `act in the ${phaseName(state.phase)}`;
   const o = GUIDE_TEXT.order;
-  if (outlook.current) return parse(outlook.mineLeft > 1 ? o.unitsLeft : o.lastUnit, { n: String(outlook.mineLeft), action });
+  // Minefield turns are the player's, not a unit's: nothing to count while laying them.
+  if (outlook.current) {
+    if (state.phase === "deploy_minefields") return null;
+    return parse(outlook.mineLeft > 1 ? o.unitsLeft : o.lastUnit, { n: String(outlook.mineLeft), action });
+  }
   if (outlook.mineLeft === 0) return parse(o.noMore);
   if (outlook.next) return parse(o.youNext, { action });
   if (outlook.after) return parse(o.youAfter, { action, player: outlook.after.name });
@@ -217,7 +231,7 @@ function guidanceLine(input: GuideInput): Guidance {
     if (input.step === "sending") return g("act", "Your turn", turn.sending);
     if (input.step === "no-actors") return g("act", "Your turn", turn.noActors);
     if (mode === "pass") return g("act", "Your turn", turn.pass, turnVars);
-    const byStep: Readonly<Record<string, string>> = turn[mode as "deployment" | "movement" | "firing" | "physical"];
+    const byStep: Readonly<Record<string, string>> = turn[mode as "deployment" | "movement" | "firing" | "physical" | "minefields"];
     const template = byStep[input.step] ?? byStep["pick-unit"]!;
     return g("act", "Your turn", template, turnVars);
   }

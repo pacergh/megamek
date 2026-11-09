@@ -8,10 +8,10 @@ import type { CommandRequest, ServerFrame } from "../protocol";
 /** Reply frames, by the request type they answer. */
 export type ReplyFrame = Extract<
   ServerFrame,
-  { type: "ack" | "moveEnvelope" | "movePlan" | "attackPlan" | "physicalPlan" | "deployEnvelope" }
+  { type: "ack" | "moveEnvelope" | "movePlan" | "attackPlan" | "physicalPlan" | "deployEnvelope" | "mineAllotment" }
 >;
 
-const REPLY_TYPES = new Set(["ack", "moveEnvelope", "movePlan", "attackPlan", "physicalPlan", "deployEnvelope"]);
+const REPLY_TYPES = new Set(["ack", "moveEnvelope", "movePlan", "attackPlan", "physicalPlan", "deployEnvelope", "mineAllotment"]);
 
 export function isReply(frame: ServerFrame): frame is ReplyFrame {
   return REPLY_TYPES.has(frame.type);

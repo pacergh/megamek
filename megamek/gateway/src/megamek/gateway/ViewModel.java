@@ -54,14 +54,25 @@ public final class ViewModel {
      * 0.8: {@code turns} is the engine's turn list for the current phase, in order (turns already played stay in it),
      * and {@code turnIndex} the turn being played (absent before the first); in report phases the list is the last
      * turn phase's. {@code initiative}: each team's roll this round, ranked. {@code events}: the current round's
-     * critical events.
+     * critical events. {@code minefields} (0.9): the minefields this view knows of (absent when none).
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record State(String type, int schemaVersion, long seq, String gameId, String phase, int round,
           Integer activePlayerId, String activePlayer, long boardRevision, List<BoardSummary> boards,
           List<PlayerView> players, List<UnitView> units, List<AttackView> attacks, VictoryView victory,
           List<LogEntry> log, List<TurnView> turns, Integer turnIndex, List<InitiativeView> initiative,
-          List<EventView> events) {}
+          List<EventView> events, List<MinefieldView> minefields) {}
+
+    /**
+     * A minefield (0.9), as this view knows it. The engine decides who knows what: a seat sees the minefields the
+     * server told its player about (its own and its team's, and enemy ones once revealed — by a detonation, a probe,
+     * being seen laid); the spectator feed, like the rest of it, sees all. {@code type} is {@code conventional},
+     * {@code command-detonated}, {@code vibrabomb}, {@code active}, {@code emp}, {@code inferno}, {@code tripwire} or
+     * {@code pitfall}; {@code density} the damage it does; {@code ownerId} the player who laid it; {@code setting} a
+     * vibrabomb's or EMP mine's weight setting in tons (null for other types).
+     */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record MinefieldView(Position pos, String type, int density, int ownerId, Integer setting) {}
 
     /**
      * One turn of the phase (0.8): whose it is and, for a turn that belongs to one unit (individual initiative, a
@@ -131,7 +142,8 @@ public final class ViewModel {
      * A critical event of the current round (0.8), read from the engine's reports (see {@link EventExtractor}):
      * {@code kind} is {@code crit}, {@code limb}, {@code section}, {@code ammo}, {@code shutdown}, {@code startup},
      * {@code pilot-hit}, {@code unconscious}, {@code conscious}, {@code pilot-killed}, {@code destroyed}, {@code crew},
-     * {@code turret} or {@code motive}; {@code text} is the report line; {@code unitId} the unit it is about (null
+     * {@code turret} or {@code motive}, and (0.9) {@code mine} (a unit hits a minefield), {@code mine-cleared},
+     * {@code mine-accident} (set off while being cleared) or {@code mine-found}; {@code text} is the report line; {@code unitId} the unit it is about (null
      * when the report does not say).
      */
     @JsonInclude(JsonInclude.Include.ALWAYS)

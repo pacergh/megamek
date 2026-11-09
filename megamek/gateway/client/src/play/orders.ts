@@ -14,10 +14,12 @@ export type OrderMode =
   | "movement"
   | "firing"
   | "physical"
+  /** 0.9: the minefield deployment phase — this player lays its minefields (no unit acts). */
+  | "minefields"
   | "pass";
 
 /** Modes in which it is this seat's turn to give one of its units an order. */
-export const ACTING_MODES: ReadonlySet<OrderMode> = new Set<OrderMode>(["movement", "firing", "physical", "deployment", "pass"]);
+export const ACTING_MODES: ReadonlySet<OrderMode> = new Set<OrderMode>(["movement", "firing", "physical", "deployment", "minefields", "pass"]);
 
 /**
  * How far the seat has got with the order it is giving: the controller's own planning state (which unit, which hex,
@@ -46,10 +48,16 @@ export type PlanStep =
   | "aim-none"
   /** Firing (0.9): weapons are held at one or more targets; another may be picked, or Fire sends them. */
   | "held"
+  /** Minefield deployment (0.9): nothing placed yet / some minefields placed, not sent. */
+  | "mine-pick"
+  | "mines-placed"
+  /** Movement (0.9): clearing the minefield where the unit stands, waiting for the go-ahead. */
+  | "clear-mine"
   | "pass";
 
 /** Phases played in turns, one player (or unit) at a time; the rest end when every player is done. */
 export const TURN_PHASES = new Set([
+  "deploy_minefields",
   "deployment",
   "movement",
   "firing",
@@ -98,6 +106,7 @@ export function ordersFor(state: StateFrame | null, playerId: number | null): Or
   const phase = state.phase;
   if (TURN_PHASES.has(phase)) {
     if (state.activePlayerId === playerId) {
+      if (phase === "deploy_minefields") return { mode: "minefields", headline: "Your turn — lay minefields", actors: [] };
       const mode: OrderMode =
         phase === "deployment" || phase === "movement" || phase === "firing" || phase === "physical" ? phase : "pass";
       return { mode, headline: `Your turn — ${phaseName(phase)}`, actors: actorsFor(mode, state, playerId) };

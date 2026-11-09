@@ -100,6 +100,14 @@ describe("ordersFor", () => {
     expect(after.headline).toContain("waiting for Blue");
   });
 
+  it("the minefield deployment phase (0.9): my turn lays minefields, no unit acts; theirs is waited for", () => {
+    const mine = ordersFor(state("deploy_minefields", 1, players, units), 1);
+    expect(mine).toEqual({ mode: "minefields", headline: "Your turn — lay minefields", actors: [] });
+    const theirs = ordersFor(state("deploy_minefields", 2, players, units), 1);
+    expect(theirs.mode).toBe("waiting");
+    expect(theirs.headline).toBe("deploy minefields — waiting for Blue");
+  });
+
   it("walk-on units can move; deployment lists only undeployed units", () => {
     const walkOn = unit(104, 1, { pos: null, deployed: false });
     const s = state("movement", 1, players, [...units, walkOn]);

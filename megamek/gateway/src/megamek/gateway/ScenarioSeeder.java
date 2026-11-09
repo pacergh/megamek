@@ -83,6 +83,8 @@ public final class ScenarioSeeder {
             throw new IllegalArgumentException("Only Total Warfare scenarios are supported: " + scenarioFile);
         }
         game = totalWarfareGame;
+        // 0.9: MMS v2 has no minefields yet; the gateway reads its own minefields: block (see ScenarioMinefields).
+        ScenarioMinefields.seed(scenarioFile, game);
         if (prepare != null) {
             prepare.accept(game);
         }

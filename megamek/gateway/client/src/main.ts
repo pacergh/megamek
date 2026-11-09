@@ -24,6 +24,7 @@ import type { BoardFrame, BoardView, StateFrame, UnitView } from "./protocol";
 import { describeTerrain } from "./terrain";
 import { ART_CREDITS_PATH, ART_LICENSE, ART_LICENSE_URL, IconCache, gatewayHttpBase } from "./unitArt";
 import { UnitLayer } from "./unitLayer";
+import { MineLayer, describeMines } from "./mineLayer";
 import { UnitPanel } from "./unitPanel";
 import { locationReadout } from "./readout/locations";
 import { initiativeSummary } from "./readout/turns";
@@ -162,9 +163,11 @@ const board = new BoardCanvas(canvas, {
     const hovered = hex ? units.unitsInHex(hex.x, hex.y) : [];
     const here = hovered.map((u) => u.name);
     showHoverCard(hovered[0]);
+    // 0.9: the minefields this view knows of in the hex.
+    const mined = hex ? describeMines(mines.at(hex.x, hex.y), latest?.players ?? []) : "";
     info.textContent =
       data && hex
-        ? `${hexLabel(hex.x, hex.y)}  (${hex.x},${hex.y})  level ${data.elevation}  ${describeTerrain(data)}${here.length ? "  ·  " + here.join(", ") : ""}`
+        ? `${hexLabel(hex.x, hex.y)}  (${hex.x},${hex.y})  level ${data.elevation}  ${describeTerrain(data)}${mined ? "  ·  " + mined : ""}${here.length ? "  ·  " + here.join(", ") : ""}`
         : "–";
   },
   click(hex, at) {
@@ -185,6 +188,9 @@ const attacks = new AttackLayer(() => board.requestDraw());
 board.addLayer(attacks);
 const units = new UnitLayer(() => board.requestDraw());
 board.addLayer(units);
+// Minefields over the units, in the hex's lower left: a unit standing in one shouldn't hide it.
+const mines = new MineLayer(() => board.requestDraw());
+board.addLayer(mines);
 
 let sendRequest: (request: import("./protocol").ClientRequest) => boolean = () => false;
 const requests = new Requests((r) => sendRequest(r));
@@ -226,7 +232,8 @@ function render(state: StateFrame, replay = false): void {
   replayBanner.hidden = !replay;
   replayBanner.textContent = replay ? `Replay · ${ReplayBuffer.label(state)} — L or Live to return` : "";
   phase.v.textContent = state.phase.replace(/_/g, " ");
-  round.v.textContent = String(state.round);
+  // Before the first initiative (the minefield phase) the engine's round is 0 or -1: show none.
+  round.v.textContent = state.round > 0 ? String(state.round) : "–";
   // The engine leaves the last turn set through report phases; only show who acts while a turn phase runs.
   const turnPhase = TURN_PHASES.has(state.phase);
   const actingId = turnPhase ? state.activePlayerId : undefined;
@@ -239,7 +246,7 @@ function render(state: StateFrame, replay = false): void {
   const mySeat = seatPanel.current;
   if (!replay) play.update(state);
   const myTurn = mySeat !== null && ACTING_MODES.has(play.mode);
-  document.title = `${myTurn ? "▶ " : ""}${state.phase.replace(/_/g, " ")} · R${state.round} — MegaMek ${mySeat ? mySeat.playerName : "Spectator"}`;
+  document.title = `${myTurn ? "▶ " : ""}${state.phase.replace(/_/g, " ")}${state.round > 0 ? ` · R${state.round}` : ""} — MegaMek ${mySeat ? mySeat.playerName : "Spectator"}`;
   if (!replay) seatPanel.update(state);
   brand.textContent = mySeat ? `MegaMek · ${mySeat.playerName}` : "MegaMek Spectator";
 
@@ -262,6 +269,8 @@ function render(state: StateFrame, replay = false): void {
   attacks.update(state.gameId, state.attacks, state.units, shownBoardId, performance.now());
   units.tweenMs = tweenFor(playback.effectiveStep);
   units.update(state.units, state.players, shownBoardId, actingId, performance.now());
+  // The engine keys minefields by hex only (no board), so they are shown on the first board.
+  mines.update(shownBoardId === (state.boards[0]?.id ?? 0) ? state.minefields : undefined, state.players);
   unitPanel.update(state);
   playersPanel.update(state);
   logPanel.update(state);

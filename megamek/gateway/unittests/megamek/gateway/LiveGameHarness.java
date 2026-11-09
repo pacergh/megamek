@@ -286,8 +286,8 @@ final class LiveGameHarness implements AutoCloseable {
     }
 
     static boolean isTurnPhaseName(String phase) {
-        return List.of("deployment", "movement", "firing", "physical", "targeting", "offboard", "pre_firing",
-              "premovement").contains(phase);
+        return List.of("deploy_minefields", "deployment", "movement", "firing", "physical", "targeting", "offboard",
+              "pre_firing", "premovement").contains(phase);
     }
 
 }

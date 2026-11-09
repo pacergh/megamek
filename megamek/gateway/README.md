@@ -167,11 +167,17 @@ binds the keys, and `client/test/playerGuide.test.ts` fails if a key bound there
 
 ### Deployment
 Put your units on the map in your deployment zone. In most bouts there is no separate phase: units walk on during the
-first movement turn, with the same controls.
+first movement turn, with the same controls. When the bout gives you minefields, you lay them first, in a phase of
+their own.
 - Click a highlighted (blue, outlined) hex to place the unit there, facing the middle of the map.
 - `R` turns it clockwise, `Shift+R` anticlockwise (or **↻** / **↺**).
 - `Enter` or **Done** (**Deploy**, or **Enter only** when walking on) puts it there; walking on, you can instead click
   a coloured hex to move on in. `Esc` / **Undo** picks another hex.
+- **Minefields** (when the bout gives you some, before the first initiative): choose a type in **Orders** (each button
+  says how many are left) and a **Density** (the damage it does, 5–30; a vibrabomb also gets the weight in tons that
+  sets it off), then click hexes to place them — click one again to take it back. `Enter`, **Done** or **Lay** lays
+  them all (any you don't place are lost); **Lay none** skips; `Esc` takes the last one back. Opponents don't see your
+  minefields until one is found or set off.
 
 ### Movement
 Players take turns moving one unit at a time; the side that lost initiative moves first. How far and how you move
@@ -187,6 +193,9 @@ changes to-hit numbers for and against you, and the heat you build.
 - **Go prone**, **Stand up** (or **Careful stand**), **Hull down** are steps of the move, offered when the rules allow
   them where the path ends; Orders shows the MP and any piloting roll (standing up needs one; a failure is a fall).
 - With a jammed autocannon, **Unjam** spends the turn clearing it (the attempt is rolled after firing).
+- Infantry standing in a minefield can **Clear** it instead of moving: Orders shows the roll that clears it and the
+  roll that sets it off, and `Enter` spends the turn on it. A unit that moves into a minefield may set it off; the
+  engine rolls, and a hit pops up as an alert.
 - **Charge** (or **DFA** — death from above — for a unit with jump jets), then click an enemy that has already moved:
   the engine plans the path, shows the odds and the damage dealt and taken; `Enter` moves and declares the attack.
 
@@ -225,7 +234,9 @@ then press **Done** (`Enter`); the game moves on when every player has.
 ### The board
 - Drag (two fingers on a trackpad) to pan; wheel, pinch, `+` (or `=`) and `-` to zoom; `0` or double-click to fit.
 - Click any unit (or a row in **Units**) for its armour, heat, pilot and this round's attacks; hover a hex for its
-  number, level, terrain and who is there.
+  number, level, terrain, any minefield you know of, and who is there.
+- **Minefields** you know of are small badges in the hex, in the owner's colour: the type's letter (C conventional,
+  D command-detonated, V vibrabomb, A active, I inferno, …) and the density.
 
 ### Watching & replay
 - The replay slider in the header looks back through this game while the live game carries on; `←` / `→` step through
@@ -264,7 +275,13 @@ aimed and called shots, `setMode`, `setAmmo`, club); see `WEBCLIENT-PLAY-REPORT.
 0.9: `planAttack` / `fire` take `declared` — weapons held at other targets this turn, which the gateway adds to the
 seat's game (`game.addAction`, as the Java firing display does) so the engine's to-hit carries the secondary-target
 modifier; `attackPlan.targets` gives each target's role (primary, or the secondary modifier). `fire` sends the
-attacks at forward-arc targets first, as the Java client's Done does.
+attacks at forward-arc targets first, as the Java client's Done does. Also 0.9, minefields: `state.minefields`
+(`pos`, `type`, `density`, `ownerId`, `setting`; a seat gets the ones the engine told its player about, the spectator
+feed all; absent when there are none); `mineOptions` → `mineAllotment` and `layMines` for the minefield deployment
+phase (the gateway applies the Java minefield display's limits first, since the server adds whatever it is sent);
+`moveEnvelope.clearable` and `move.clearMinefield` for infantry clearing a minefield; minefield events (`mine`,
+`mine-cleared`, `mine-accident`, `mine-found`). A scenario may carry a gateway-read `minefields:` block (MMS v2 has
+none yet) — see `ScenarioMinefields.java`.
 See `ViewModel.java` for the shapes and `docs/sample-board-frame.json` / `docs/sample-state-frame.json` for real
 captured frames.
 

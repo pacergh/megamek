@@ -6,7 +6,7 @@ import { actionStates } from "../src/guide/actions";
 import { PlayController } from "../src/play/controller";
 import { OverlayLayer } from "../src/play/overlayLayer";
 import { Requests, type ReplyFrame } from "../src/play/requests";
-import type { CommandRequest, PlayerView, StateFrame, TargetRole, UnitView } from "../src/protocol";
+import type { CommandRequest, MineClearing, PlayerView, StateFrame, TargetRole, UnitView } from "../src/protocol";
 
 const players: PlayerView[] = [
   { id: 1, name: "Red", team: 1, colour: "red", bot: false, observer: false, ghost: false, done: false },
@@ -146,7 +146,7 @@ describe("PlayController steps and Done", () => {
     ];
     play.update(state("movement", [unit(10, 1)]));
     expect(last().type).toBe("moveOptions");
-    await reply({ type: "moveEnvelope", canUnjam: false, stances: [] as string[], unitId: 10, gear: "walk", maxMp: 6, hexes: envelope });
+    await reply({ type: "moveEnvelope", canUnjam: false, stances: [] as string[], clearable: [] as MineClearing[], unitId: 10, gear: "walk", maxMp: 6, hexes: envelope });
     expect(play.step).toBe("pick-destination");
 
     const plan = { type: "movePlan" as const, unitId: 10, gear: "walk", mpUsed: 1, moveType: "walk", end: { x: 5, y: 6 }, facing: 3, steps: [], maxMp: 6, rolls: [] as string[], attack: null };
@@ -167,7 +167,7 @@ describe("PlayController steps and Done", () => {
 
     // Clicking the previewed hex uses the previewed path straight away; turning re-plans.
     play.cancel();
-    await reply({ type: "moveEnvelope", canUnjam: false, stances: [] as string[], unitId: 10, gear: "walk", maxMp: 6, hexes: envelope });
+    await reply({ type: "moveEnvelope", canUnjam: false, stances: [] as string[], clearable: [] as MineClearing[], unitId: 10, gear: "walk", maxMp: 6, hexes: envelope });
     play.hover({ x: 5, y: 6 });
     await reply({ ...plan, legal: true });
     play.click({ x: 5, y: 6 }, []);
@@ -181,7 +181,7 @@ describe("PlayController steps and Done", () => {
 
   it("movement step by step (A1): steps, a leg from their end, undo, and Enter moves", async () => {
     play.update(state("movement", [unit(10, 1)]));
-    await reply({ type: "moveEnvelope", canUnjam: false, stances: [] as string[], unitId: 10, gear: "walk", maxMp: 6, hexes: [{ x: 5, y: 7, mp: 2, moveType: "walk", facing: 3 }] });
+    await reply({ type: "moveEnvelope", canUnjam: false, stances: [] as string[], clearable: [] as MineClearing[], unitId: 10, gear: "walk", maxMp: 6, hexes: [{ x: 5, y: 7, mp: 2, moveType: "walk", facing: 3 }] });
     const stepPlan = (steps: string[], legal = true) => ({
       type: "movePlan" as const,
       unitId: 10,
@@ -202,7 +202,7 @@ describe("PlayController steps and Done", () => {
     expect(last()).not.toHaveProperty("to");
     await reply(stepPlan(["forwards"]));
     expect(last()).toMatchObject({ type: "moveOptions", steps: ["forwards"] }); // the envelope from the step's end
-    await reply({ type: "moveEnvelope", canUnjam: false, stances: [] as string[], unitId: 10, gear: "walk", maxMp: 6, hexes: [{ x: 5, y: 8, mp: 3, moveType: "walk", facing: 3 }] });
+    await reply({ type: "moveEnvelope", canUnjam: false, stances: [] as string[], clearable: [] as MineClearing[], unitId: 10, gear: "walk", maxMp: 6, hexes: [{ x: 5, y: 8, mp: 3, moveType: "walk", facing: 3 }] });
     expect(play.step).toBe("stepped");
     expect(done()).toMatchObject({ enabled: true, hint: "move" });
     expect(play.section.querySelector(".plan")!.textContent).toContain("1 of 6 MP · 5 left");
@@ -242,7 +242,7 @@ describe("PlayController steps and Done", () => {
   it("charge and death from above (A5): pick the attack, click an enemy, the engine's odds, then Enter", async () => {
     const enemy = unit(20, 2, { pos: { x: 5, y: 8 }, done: true });
     play.update(state("movement", [unit(10, 1, { move: { walk: 4, run: 6, jump: 4 } }), enemy]));
-    await reply({ type: "moveEnvelope", canUnjam: false, stances: [] as string[], unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
+    await reply({ type: "moveEnvelope", canUnjam: false, stances: [] as string[], clearable: [] as MineClearing[], unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
     const button = (label: string) => [...play.section.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label)!;
     expect(button("DFA")).toBeDefined(); // the unit has jump jets
     button("Charge").click();
@@ -286,7 +286,7 @@ describe("PlayController steps and Done", () => {
 
   it("stance (A6): the envelope's stances are buttons; standing up starts the path afresh", async () => {
     play.update(state("movement", [unit(10, 1)]));
-    await reply({ type: "moveEnvelope", canUnjam: false, stances: ["go_prone", "hull_down"], unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
+    await reply({ type: "moveEnvelope", canUnjam: false, stances: ["go_prone", "hull_down"], clearable: [] as MineClearing[], unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
     const button = (label: string) => [...play.section.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label);
     expect(button("Go prone")).toBeDefined();
     expect(button("Hull down")).toBeDefined();
@@ -294,7 +294,7 @@ describe("PlayController steps and Done", () => {
     play.addStep("forwards");
     expect(last()).toMatchObject({ type: "planMove", steps: ["forwards"] });
     await reply({ type: "movePlan", unitId: 10, gear: "walk", legal: true, mpUsed: 1, moveType: "walk", end: { x: 5, y: 6 }, facing: 0, steps: [], maxMp: 6, rolls: [], attack: null });
-    await reply({ type: "moveEnvelope", canUnjam: false, stances: ["get_up", "hull_down"], unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
+    await reply({ type: "moveEnvelope", canUnjam: false, stances: ["get_up", "hull_down"], clearable: [] as MineClearing[], unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
     button("Stand up")!.click();
     expect(last()).toMatchObject({ type: "planMove", steps: ["get_up"] }); // as the Java client's Get Up: a new path
     await reply({
@@ -325,7 +325,7 @@ describe("PlayController steps and Done", () => {
     expect(play.step).toBe("entry-placed");
     expect(done()).toMatchObject({ enabled: true, hint: "enter" });
     expect(last().type).toBe("moveOptions"); // the envelope from the entry hex
-    await reply({ type: "moveEnvelope", canUnjam: false, stances: [] as string[], unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
+    await reply({ type: "moveEnvelope", canUnjam: false, stances: [] as string[], clearable: [] as MineClearing[], unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
     expect(enter()).toMatchObject({ type: "move", unitId: 10, deployAt: { x: 7, y: 0 } });
     expect(last()).not.toHaveProperty("to");
   });
@@ -562,7 +562,7 @@ describe("PlayController steps and Done", () => {
 
   it("unjam (A4): offered when the envelope says so; sends the path with the unjam step", async () => {
     play.update(state("movement", [unit(10, 1)]));
-    await reply({ type: "moveEnvelope", canUnjam: true, stances: [] as string[], unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
+    await reply({ type: "moveEnvelope", canUnjam: true, stances: [] as string[], clearable: [] as MineClearing[], unitId: 10, gear: "walk", maxMp: 6, hexes: [] });
     const unjam = [...play.section.querySelectorAll<HTMLButtonElement>(".actions button")].find((b) => b.textContent === "Unjam")!;
     expect(unjam).toBeDefined();
     unjam.click();
@@ -705,6 +705,95 @@ describe("PlayController steps and Done", () => {
     expect(play.step).toBe("held");
     expect(enter()).toMatchObject({ type: "fire", unitId: 10, weaponIds: [], declared: [{ targetId: 20, weaponIds: [1] }] });
     expect(last()).not.toHaveProperty("targetId");
+  });
+
+  it("minefields (M2, 0.9): the allotment, place and take back, density and setting, then Lay sends them", async () => {
+    play.update(state("deploy_minefields", [unit(10, 1)]));
+    expect(play.mode).toBe("minefields");
+    expect(last()).toMatchObject({ type: "mineOptions" });
+    expect(play.step).toBe("mine-pick");
+    await reply({
+      type: "mineAllotment",
+      mines: [
+        { type: "conventional", count: 2 },
+        { type: "vibrabomb", count: 1 },
+      ],
+      densities: [30, 25, 20, 15, 10, 5],
+      minSetting: 10,
+      maxSetting: 200,
+    });
+    const labels = () => [...play.section.querySelectorAll(".mine-types button")].map((b) => b.textContent);
+    expect(labels()).toEqual(["Conventional ×2", "Vibrabomb ×1"]);
+    // The phase is the player's: no unit picker (found live: it said "None of your units can act right now").
+    expect(play.section.textContent).not.toContain("None of your units");
+    expect(done().enabled).toBe(false);
+    expect(enter()).toBeNull();
+
+    // Place one at the highest density, one at 20; the type's count goes down, then the next type is picked.
+    expect(play.click({ x: 3, y: 3 }, [])).toBe(true);
+    const density = play.section.querySelector<HTMLSelectElement>('select[aria-label="Minefield density"]')!;
+    density.value = "20";
+    density.dispatchEvent(new Event("change"));
+    play.click({ x: 4, y: 4 }, []);
+    expect(play.plantedMines).toEqual([
+      { at: { x: 3, y: 3 }, type: "conventional", density: 30 },
+      { at: { x: 4, y: 4 }, type: "conventional", density: 20 },
+    ]);
+    expect(labels()).toEqual(["Conventional ×0", "Vibrabomb ×1"]);
+    expect(play.step).toBe("mines-placed");
+    expect(done()).toMatchObject({ enabled: true, hint: "lay 2" });
+
+    // A vibrabomb takes the weight that sets it off; clicking its hex again takes it back.
+    const setting = play.section.querySelector<HTMLInputElement>('input[aria-label="Vibrabomb setting in tons"]')!;
+    setting.value = "80";
+    setting.dispatchEvent(new Event("change"));
+    play.click({ x: 3, y: 3 }, []);
+    expect(play.plantedMines.at(-1)).toEqual({ at: { x: 3, y: 3 }, type: "vibrabomb", density: 20, setting: 80 });
+    play.click({ x: 3, y: 3 }, []);
+    expect(play.plantedMines).toHaveLength(2);
+    // None left of a type: a toast, nothing placed.
+    play.setMineType("conventional");
+    play.click({ x: 6, y: 6 }, []);
+    expect(play.plantedMines).toHaveLength(2);
+    // Esc takes the last one back.
+    expect(play.cancel()).toBe(true);
+    expect(play.plantedMines).toHaveLength(1);
+
+    expect(enter()).toEqual({ type: "layMines", requestId: last().requestId, minefields: [{ at: { x: 3, y: 3 }, type: "conventional", density: 30 }] });
+    await reply({ type: "ack", command: "layMines", sent: true, code: null, message: null });
+    // Lay none skips the phase with an empty order.
+    [...play.section.querySelectorAll<HTMLButtonElement>(".actions button")].find((b) => b.textContent === "Lay none")!.click();
+    expect(last()).toMatchObject({ type: "layMines", minefields: [] });
+  });
+
+  it("clearing a minefield (M2, 0.9): offered by the envelope with its odds; Enter sends the clear step", async () => {
+    play.update(state("movement", [unit(10, 1, { unitType: "Infantry" })]));
+    expect(last().type).toBe("moveOptions");
+    const envelope = {
+      type: "moveEnvelope" as const,
+      canUnjam: false,
+      stances: [] as string[],
+      clearable: [{ type: "conventional", density: 20, clearOn: 10, accidentOn: 5 }],
+      unitId: 10,
+      gear: "walk",
+      maxMp: 1,
+      hexes: [],
+    };
+    await reply(envelope);
+    const clear = () => [...play.section.querySelectorAll<HTMLButtonElement>(".actions button")].find((b) => b.textContent === "Clear conventional minefield");
+    clear()!.click();
+    expect(play.step).toBe("clear-mine");
+    expect(play.section.querySelector(".plan")!.textContent).toBe(
+      "Clear the conventional minefield here (density 20): cleared on 10+, set off on 5 or less.",
+    );
+    expect(done()).toMatchObject({ enabled: true, hint: "clear" });
+    // Esc goes back to moving.
+    expect(play.cancel()).toBe(true);
+    expect(play.step).not.toBe("clear-mine");
+    await reply(envelope);
+    clear()!.click();
+    expect(enter()).toMatchObject({ type: "move", unitId: 10, clearMinefield: "conventional" });
+    expect(last()).not.toHaveProperty("to");
   });
 
   it("report phases: Done is Enter, and a pass phase passes", async () => {

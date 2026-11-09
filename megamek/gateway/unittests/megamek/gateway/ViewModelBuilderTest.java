@@ -49,6 +49,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import megamek.common.CriticalSlot;
 import megamek.common.Player;
 import megamek.common.Report;
+import megamek.common.board.Coords;
+import megamek.common.equipment.Minefield;
 import megamek.common.equipment.WeaponMounted;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
@@ -56,6 +58,7 @@ import megamek.common.interfaces.IEntityRemovalConditions;
 import megamek.common.units.Entity;
 import megamek.common.units.Mek;
 import megamek.gateway.ViewModel.HexView;
+import megamek.gateway.ViewModel.MinefieldView;
 import megamek.gateway.ViewModel.State;
 import megamek.gateway.ViewModel.UnitView;
 import org.junit.jupiter.api.BeforeEach;
@@ -410,11 +413,13 @@ class ViewModelBuilderTest {
         game.getTeams().forEach(team -> team.getInitiative().addRoll(0, ""));
         game.getEntity(101).getWeaponList().getFirst().setHit(true);
         game.addReports(criticalHit(game.getEntity(202), "Engine"));
+        game.addMinefield(Minefield.createMinefield(new Coords(3, 4), 0, Minefield.TYPE_CONVENTIONAL, 20));
         JsonNode root = new ObjectMapper().readTree(ViewModelBuilder.buildJson(game, 7));
         JsonNode boardFrame = new ObjectMapper().readTree(Frames.toJson(ViewModelBuilder.buildBoards(game, 1)));
         assertEquals(Set.of("type", "schemaVersion", "seq", "gameId", "phase", "round", "activePlayerId",
               "activePlayer", "boardRevision", "boards", "players", "units", "attacks", "victory", "log", "turns",
-              "turnIndex", "initiative", "events"), fieldNames(root));
+              "turnIndex", "initiative", "events", "minefields"), fieldNames(root));
+        assertEquals(Set.of("pos", "type", "density", "ownerId", "setting"), fieldNames(root.get("minefields").get(0)));
         assertEquals(Set.of("round", "index", "kind", "unitId", "text"), fieldNames(root.get("events").get(0)));
         assertEquals(Set.of("playerId", "unitId"), fieldNames(root.get("turns").get(0)));
         assertEquals(Set.of("teamId", "playerIds", "unitId", "rolls", "text", "rank"),
@@ -447,6 +452,27 @@ class ViewModelBuilderTest {
         assertEquals(Set.of("id", "name", "width", "height", "hexes"), fieldNames(boardFrame.get("boards").get(0)));
         assertEquals(Set.of("x", "y", "elevation", "terrain"),
               fieldNames(boardFrame.get("boards").get(0).get("hexes").get(0)));
+    }
+
+    @Test
+    void minefieldsAreListedByHexWithTheirTypeDensityOwnerAndSetting() {
+        // No minefields: the field is left out, so a frame without mines is as before 0.9.
+        assertNull(ViewModelBuilder.build(game, 1).minefields());
+        game.addMinefield(Minefield.createMinefield(new Coords(6, 2), 1, Minefield.TYPE_VIBRABOMB, 15, 60));
+        game.addMinefield(Minefield.createMinefield(new Coords(6, 2), 0, Minefield.TYPE_CONVENTIONAL, 30));
+        game.addMinefield(Minefield.createMinefield(new Coords(2, 1), 0, Minefield.TYPE_INFERNO, 10));
+        game.addMinefield(Minefield.createMinefield(new Coords(9, 9), 1, Minefield.TYPE_COMMAND_DETONATED, 25));
+        game.addMinefield(Minefield.createMinefield(new Coords(9, 9), 1, Minefield.TYPE_ACTIVE, 5));
+        List<MinefieldView> mines = ViewModelBuilder.build(game, 1).minefields();
+        assertEquals(List.of("inferno", "conventional", "vibrabomb", "command-detonated", "active"),
+              mines.stream().map(MinefieldView::type).toList());
+        assertEquals(new ViewModel.Position(6, 2), mines.get(1).pos());
+        assertEquals(List.of(10, 30, 15, 25, 5), mines.stream().map(MinefieldView::density).toList());
+        assertEquals(List.of(0, 0, 1, 1, 1), mines.stream().map(MinefieldView::ownerId).toList());
+        // Only a vibrabomb (or EMP mine) has a weight setting.
+        assertEquals(60, mines.get(2).setting());
+        assertNull(mines.get(1).setting());
+        assertEquals("unknown", ViewModelBuilder.mineType(99));
     }
 
     private static Set<String> fieldNames(JsonNode node) {

@@ -62,6 +62,17 @@ describe("Done", () => {
       title: "Fire 3 weapons (Enter).",
     });
     expect(actionStates(seat({ mode: "firing", phase: "firing", step: "aim", chosen: 1 })).done.title).toBe("Fire 1 weapon (Enter).");
+    // M2 (0.9): laying minefields once one is placed; clearing a minefield once its odds are on show.
+    expect(actionStates(seat({ mode: "minefields", phase: "deploy_minefields", step: "mine-pick" })).done.enabled).toBe(false);
+    expect(actionStates(seat({ mode: "minefields", phase: "deploy_minefields", step: "mines-placed", chosen: 2 })).done).toMatchObject({
+      enabled: true,
+      hint: "lay 2",
+      title: "Lay the 2 minefields you placed (Enter).",
+    });
+    expect(actionStates(seat({ mode: "movement", phase: "movement", step: "clear-mine", unit: "Foot Platoon" })).done).toMatchObject({
+      enabled: true,
+      hint: "clear",
+    });
     // M1 (0.9): held weapons fire with Done even with no current target picked.
     expect(actionStates(seat({ mode: "firing", phase: "firing", step: "held", chosen: 4 })).done).toMatchObject({
       enabled: true,
