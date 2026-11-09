@@ -136,9 +136,10 @@ describe("Commands.java request types", () => {
     const handler = read("src/megamek/gateway/CommandHandler.java");
     const types = /TYPES = List\.of\(([^)]*)\)/.exec(handler)?.[1] ?? "";
     const listed = [...types.matchAll(/"(\w+)"/g)].map((m) => m[1]!).sort();
-    // Request records are the NON_NULL ones (absent fields are optional); replies are ALWAYS.
+    // Request records are the NON_NULL ones with a `type` (absent fields are optional); replies are ALWAYS. A NON_NULL
+    // record without a `type` is part of a request (0.9 DeclaredFire), not a request of its own.
     const requests = parseRecords(commandsJava)
-      .filter((r) => r.include === "NON_NULL")
+      .filter((r) => r.include === "NON_NULL" && r.components[0]?.name === "type")
       .map((r) => r.name[0]!.toLowerCase() + r.name.slice(1))
       .sort();
     expect(requests.length).toBeGreaterThan(0);

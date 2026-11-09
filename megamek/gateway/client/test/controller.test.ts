@@ -6,7 +6,7 @@ import { actionStates } from "../src/guide/actions";
 import { PlayController } from "../src/play/controller";
 import { OverlayLayer } from "../src/play/overlayLayer";
 import { Requests, type ReplyFrame } from "../src/play/requests";
-import type { CommandRequest, PlayerView, StateFrame, UnitView } from "../src/protocol";
+import type { CommandRequest, PlayerView, StateFrame, TargetRole, UnitView } from "../src/protocol";
 
 const players: PlayerView[] = [
   { id: 1, name: "Red", team: 1, colour: "red", bot: false, observer: false, ghost: false, done: false },
@@ -356,6 +356,7 @@ describe("PlayController steps and Done", () => {
       aimAt: null,
       calls: [] as string[],
       called: null,
+      targets: [] as TargetRole[],
     });
     expect(play.step).toBe("aim");
     // No twist or flip possible: no torso row.
@@ -400,6 +401,7 @@ describe("PlayController steps and Done", () => {
       aimAt: null,
       calls: [] as string[],
       called: null,
+      targets: [] as TargetRole[],
     });
     await reply(plan(0));
     const button = (label: string) => [...play.section.querySelectorAll<HTMLButtonElement>(".torso button")].find((b) => b.textContent === label)!;
@@ -446,6 +448,7 @@ describe("PlayController steps and Done", () => {
       aimAt: extra.aimAt ?? null,
       calls: ["high", "low", "left", "right"],
       called: extra.called ?? null,
+      targets: [] as TargetRole[],
     });
     await reply(plan());
     expect(play.section.querySelector(".aim")!.textContent).toContain("the target can't move");
@@ -480,6 +483,7 @@ describe("PlayController steps and Done", () => {
       aimAt: null,
       calls: ["high", "low", "left", "right"],
       called,
+      targets: [] as TargetRole[],
     });
     await reply(plan(null));
     expect(play.section.querySelector(".aim")).toBeNull();
@@ -532,6 +536,7 @@ describe("PlayController steps and Done", () => {
       aimAt: null,
       calls: [] as string[],
       called: null,
+      targets: [] as TargetRole[],
     });
     await reply(plan(rac));
     const [modeMenu, ammoMenu] = [...play.section.querySelectorAll<HTMLSelectElement>("select.setting")];
@@ -585,6 +590,7 @@ describe("PlayController steps and Done", () => {
       aimAt: null,
       calls: [] as string[],
       called: null,
+      targets: [] as TargetRole[],
     });
     await reply(plan(false));
     [...play.section.querySelectorAll<HTMLButtonElement>(".torso button")].find((b) => b.textContent === "Flip arms")!.click();
@@ -592,6 +598,113 @@ describe("PlayController steps and Done", () => {
     expect(last()).not.toHaveProperty("twist");
     await reply(plan(true));
     expect(enter()).toMatchObject({ type: "fire", weaponIds: [1], flipArms: true });
+  });
+
+  it("split fire (M1, 0.9): hold a target, the next plan counts it, the engine's roles show, Fire sends all", async () => {
+    const front = unit(20, 2, { name: "Marauder", pos: { x: 5, y: 8 } });
+    const side = unit(30, 2, { name: "Shadow Hawk", pos: { x: 2, y: 5 } });
+    play.update(state("firing", [unit(10, 1, { heat: 0, heatCapacity: 10 }), front, side]));
+    const weapon = (weaponId: number, extra: Record<string, unknown> = {}) => ({
+      weaponId,
+      name: `Laser ${weaponId}`,
+      location: "RA",
+      toHit: 6,
+      toHitText: "6",
+      reason: "",
+      canFire: true,
+      shotsLeft: null,
+      heat: 3,
+      aimable: false,
+      modes: [] as string[],
+      mode: null,
+      ammo: [],
+      ammoId: null,
+      jammed: false,
+      ...extra,
+    });
+    const plan = (targetId: number, weapons: ReturnType<typeof weapon>[], targets: TargetRole[]) => ({
+      type: "attackPlan" as const,
+      unitId: 10,
+      targetId,
+      range: 3,
+      weapons,
+      secondaryFacing: 0,
+      twists: [] as number[],
+      canFlipArms: false,
+      armsFlipped: false,
+      arc: [],
+      aimMode: "none",
+      aimable: [] as string[],
+      aimAt: null,
+      calls: [] as string[],
+      called: null,
+      targets,
+    });
+    const primary = (targetId: number): TargetRole => ({ targetId, primary: true, modifier: 0, reason: null });
+    const secondary = (targetId: number, modifier: number): TargetRole => ({ targetId, primary: false, modifier, reason: "secondary target modifier" });
+    const text = (selector: string) => [...play.section.querySelectorAll(selector)].map((e) => e.textContent);
+
+    play.click({ x: 5, y: 8 }, [front]);
+    expect(last()).not.toHaveProperty("declared");
+    await reply(plan(20, [weapon(1), weapon(2), weapon(3)], [primary(20)]));
+    // One target: no role shown. Untick the third weapon, then hold the other two for the Marauder.
+    expect(play.section.querySelector(".role")).toBeNull();
+    const third = play.section.querySelectorAll<HTMLInputElement>("table.weapons input")[2]!;
+    third.checked = false;
+    third.dispatchEvent(new Event("change"));
+    play.holdTarget();
+    expect(play.step).toBe("held");
+    expect(play.heldTargets).toEqual([20]);
+    expect(text(".held")[0]).toContain("Marauder — 2 weapons");
+    expect(done()).toMatchObject({ enabled: true, hint: "fire 2" });
+
+    // The second target's plan counts the held attacks: the engine says the Marauder is primary, this one +1.
+    play.click({ x: 2, y: 5 }, [side]);
+    expect(last()).toMatchObject({ type: "planAttack", targetId: 30, declared: [{ targetId: 20, weaponIds: [1, 2] }] });
+    await reply(plan(30, [weapon(1, { canFire: false }), weapon(2, { canFire: false }), weapon(3, { toHit: 7, toHitText: "7" })], [primary(20), secondary(30, 1)]));
+    expect(text(".plan")[0]).toContain("secondary target +1");
+    expect(text(".held")[0]).toContain("primary target");
+    expect(play.chosenCount).toBe(3);
+    expect(done()).toMatchObject({ enabled: true, hint: "fire 3" });
+    // The heat projection counts the held weapons too.
+    expect(play.section.querySelector(".heat-text")!.textContent).toContain("+ 9 planned");
+    expect(text(".actions button")).toContain("Fire 3");
+
+    // Esc takes back the current target first, keeping the held one; clicking a held target brings it back ticked.
+    expect(play.cancel()).toBe(true);
+    expect(play.step).toBe("held");
+    play.click({ x: 5, y: 8 }, [front]);
+    expect(last()).toMatchObject({ type: "planAttack", targetId: 20 });
+    expect(last()).not.toHaveProperty("declared");
+    await reply(plan(20, [weapon(1), weapon(2), weapon(3)], [primary(20)]));
+    expect(play.heldTargets).toEqual([]);
+    expect(play.chosenCount).toBe(2);
+    play.holdTarget();
+    play.click({ x: 2, y: 5 }, [side]);
+    await reply(plan(30, [weapon(1, { canFire: false }), weapon(2, { canFire: false }), weapon(3, { toHit: 7, toHitText: "7" })], [primary(20), secondary(30, 1)]));
+
+    // Fire sends everything in one declaration.
+    expect(enter()).toMatchObject({ type: "fire", unitId: 10, targetId: 30, weaponIds: [3], declared: [{ targetId: 20, weaponIds: [1, 2] }] });
+  });
+
+  it("split fire: held weapons alone fire with Done; an older gateway (no roles) offers no + Target", async () => {
+    const enemy = unit(20, 2, { pos: { x: 5, y: 8 } });
+    play.update(state("firing", [unit(10, 1), enemy]));
+    const weapon = { weaponId: 1, name: "Laser", location: "RA", toHit: 6, toHitText: "6", reason: "", canFire: true, shotsLeft: null, heat: 3, aimable: false, modes: [] as string[], mode: null, ammo: [], ammoId: null, jammed: false };
+    const base = { type: "attackPlan" as const, unitId: 10, targetId: 20, range: 3, weapons: [weapon], secondaryFacing: 0, twists: [] as number[], canFlipArms: false, armsFlipped: false, arc: [], aimMode: "none", aimable: [] as string[], aimAt: null, calls: [] as string[], called: null };
+    play.click({ x: 5, y: 8 }, [enemy]);
+    // A 0.8 gateway's plan has no `targets`: holding would send a field it refuses, so it isn't offered.
+    await reply(base as unknown as Parameters<typeof reply>[0]);
+    expect([...play.section.querySelectorAll(".actions button")].map((b) => b.textContent)).not.toContain("+ Target");
+    play.holdTarget();
+    expect(play.heldTargets).toEqual([]);
+
+    play.click({ x: 5, y: 8 }, [enemy]);
+    await reply({ ...base, targets: [{ targetId: 20, primary: true, modifier: 0, reason: null }] });
+    play.holdTarget();
+    expect(play.step).toBe("held");
+    expect(enter()).toMatchObject({ type: "fire", unitId: 10, weaponIds: [], declared: [{ targetId: 20, weaponIds: [1] }] });
+    expect(last()).not.toHaveProperty("targetId");
   });
 
   it("report phases: Done is Enter, and a pass phase passes", async () => {

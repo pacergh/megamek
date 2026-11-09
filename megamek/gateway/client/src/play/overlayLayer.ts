@@ -26,6 +26,8 @@ export class OverlayLayer implements Layer {
   private deployHexes: Position[] = [];
   private plan: MovePlanFrame | null = null;
   private target: Position | null = null;
+  /** Targets whose weapons are held until the unit fires (0.9): a dashed ring. */
+  private held: Position[] = [];
   private pick: Position | null = null;
   /** The forward arc of the firing unit's torso (0.8 attack plans), as the engine computed it. */
   private arc: Position[] = [];
@@ -54,6 +56,12 @@ export class OverlayLayer implements Layer {
     this.onChange();
   }
 
+  /** Targets the firing unit has weapons held at (0.9 split fire). */
+  setHeld(at: readonly Position[]): void {
+    this.held = [...at];
+    this.onChange();
+  }
+
   /** A chosen hex (deployment hex, destination) without a plan yet. */
   setPick(at: Position | null): void {
     this.pick = at;
@@ -72,6 +80,7 @@ export class OverlayLayer implements Layer {
     this.deployHexes = [];
     this.plan = null;
     this.target = null;
+    this.held = [];
     this.pick = null;
     this.onChange();
   }
@@ -103,6 +112,12 @@ export class OverlayLayer implements Layer {
     }
     if (this.pick) strokeHex(ctx, this.pick.x, this.pick.y, "#9fd0ff", 3 * px);
     if (this.plan) drawPlan(ctx, this.plan, px);
+    if (this.held.length) {
+      ctx.save();
+      ctx.setLineDash([10 * px, 6 * px]);
+      for (const h of this.held) strokeHex(ctx, h.x, h.y, "#ff9a3c", 3 * px);
+      ctx.restore();
+    }
     if (this.target) strokeHex(ctx, this.target.x, this.target.y, "#ff5a4a", 4 * px);
   }
 }

@@ -5,6 +5,8 @@
 //              rotate the final facing -> Move; or Stand still. Undeployed units first pick a deployment hex
 //              (walk-on: the path starts with the engine's DEPLOY step).
 //   firing     select a unit -> click an enemy -> per-weapon to-hit (engine) -> tick weapons -> Fire; or No attack.
+//              Splitting fire (0.9): T holds the ticked weapons for this target, click another enemy; the engine's
+//              numbers then count the held attacks (secondary-target modifier) and Fire sends them all.
 //   physical   select a unit -> click an adjacent enemy -> punch/kick/push options (engine) -> Attack; or No attack.
 //   deployment select an undeployed unit -> pick a legal hex -> rotate -> Deploy.
 //   other turn phases: Pass. Report phases: Done.
@@ -17,6 +19,7 @@ import { hexLabel } from "../hex";
 import type {
   AttackPlanFrame,
   CommandRequest,
+  DeclaredFire,
   DeployEnvelopeFrame,
   Gear,
   MoveEnvelopeFrame,
@@ -43,6 +46,15 @@ export interface ControllerHost {
   toast(text: string): void;
   /** The orders or the plan changed (the guidance strip and the Done button follow). */
   changed?(): void;
+}
+
+/** Weapons held at a target until the unit fires (0.9), and what the plan said about them when they were held. */
+interface Held {
+  targetId: number;
+  weaponIds: number[];
+  aimAt: string | null;
+  called: string | null;
+  heat: number;
 }
 
 interface Pending {
@@ -84,6 +96,8 @@ export class PlayController {
   /** Firing (0.8): an aimed shot at a target location, or a called shot — one or the other, as the engine allows. */
   private aimAt: string | null = null;
   private called: string | null = null;
+  /** Firing (0.9): weapons held at earlier targets this turn; they fire with the current target's in one declaration. */
+  private held: Held[] = [];
   private busy = false;
   private pending: Pending | null = null;
   private readonly hoverPlans = new Latest();
@@ -116,6 +130,7 @@ export class PlayController {
       if (!this.destination) return unit.deployed ? "pick-destination" : "entry-placed";
       return !this.plan ? "planning" : this.plan.legal ? "planned" : "planned-illegal";
     }
+    if (mode === "firing" && this.held.length && !(this.attackPlan && this.chosenWeapons.size)) return "held";
     if (!(mode === "firing" ? this.attackPlan : this.physicalPlan)) return "pick-target";
     return (mode === "firing" ? this.chosenWeapons.size > 0 : this.chosenPhysical !== null) ? "aim" : "aim-none";
   }
@@ -125,14 +140,20 @@ export class PlayController {
     return this.unit(this.actor) ?? null;
   }
 
-  /** Weapons ticked in the firing table (for the Done button's label). */
+  /** Weapons that Fire would declare: ticked in the firing table plus those held at other targets (Done's label). */
   get chosenCount(): number {
-    return this.orders.mode === "firing" ? this.chosenWeapons.size : this.chosenPhysical ? 1 : 0;
+    if (this.orders.mode !== "firing") return this.chosenPhysical ? 1 : 0;
+    return (this.attackPlan ? this.chosenWeapons.size : 0) + this.held.reduce((n, h) => n + h.weaponIds.length, 0);
+  }
+
+  /** The targets whose weapons are held (0.9), in the order they were held. */
+  get heldTargets(): readonly number[] {
+    return this.held.map((h) => h.targetId);
   }
 
   /** Esc / Undo has a plan to drop (nothing has been sent for it yet). */
   get canUndo(): boolean {
-    return Boolean(this.destination || this.steps.length || this.melee || this.attackPlan || this.physicalPlan || this.deployAt);
+    return Boolean(this.destination || this.steps.length || this.melee || this.attackPlan || this.physicalPlan || this.deployAt || this.held.length);
   }
 
   /** The seat changed (joined, left, resumed). */
@@ -181,6 +202,7 @@ export class PlayController {
     this.targetUnit = null;
     this.aimAt = null;
     this.called = null;
+    this.held = [];
     this.hoverPlans.reset();
     this.host.overlay.clear();
   }
@@ -266,11 +288,51 @@ export class PlayController {
     } else if (this.orders.mode === "movement" && this.destination && this.plan?.legal) void this.move();
     else if (this.orders.mode === "movement" && !this.destination && this.steps.length && this.plan?.legal) void this.move();
     else if (this.orders.mode === "movement" && this.deployAt && !this.destination && !this.steps.length) void this.move();
-    else if (this.orders.mode === "firing" && this.attackPlan && this.chosenWeapons.size) void this.fire();
+    else if (this.orders.mode === "firing" && ((this.attackPlan && this.chosenWeapons.size) || this.held.length)) void this.fire();
     else if (this.orders.mode === "physical" && this.physicalPlan && this.chosenPhysical) void this.physical();
     else if (this.orders.mode === "deployment" && this.deployAt) void this.deploy();
     else if (this.orders.mode === "pass") void this.pass();
     else if (this.orders.mode === "acknowledge") void this.done();
+  }
+
+  /**
+   * T / + Target (0.9 gateways): hold the ticked weapons for this target and pick another, as the Java firing display
+   * queues each declared attack. The next target's numbers count the held attacks (the engine's secondary-target
+   * modifier); Fire sends them all.
+   */
+  holdTarget(): void {
+    const plan = this.attackPlan;
+    // Only a 0.9 gateway takes held attacks (its plans carry each target's role).
+    if (this.orders.mode !== "firing" || !plan || plan.targets === undefined || !this.chosenWeapons.size || this.busy) return;
+    const heat = plan.weapons.filter((w) => this.chosenWeapons.has(w.weaponId)).reduce((sum, w) => sum + (w.heat ?? 0), 0);
+    this.held = [...this.held, { targetId: plan.targetId, weaponIds: [...this.chosenWeapons], aimAt: this.aimAt, called: this.called, heat }];
+    this.dropTarget();
+    this.showHeld();
+    this.render();
+  }
+
+  /** Drops the current target's plan (its numbers, ticks, aim and call), keeping the held ones. */
+  private dropTarget(): void {
+    this.attackPlan = null;
+    this.targetUnit = null;
+    this.chosenWeapons.clear();
+    this.aimAt = null;
+    this.called = null;
+    this.host.overlay.setTarget(null);
+  }
+
+  /** Rings the held targets on the board. */
+  private showHeld(): void {
+    this.host.overlay.setHeld(this.held.map((h) => this.unit(h.targetId)?.pos).filter((p): p is Position => !!p));
+  }
+
+  private declared(): DeclaredFire[] {
+    return this.held.map((h) => ({
+      targetId: h.targetId,
+      weaponIds: h.weaponIds,
+      ...(h.aimAt !== null ? { aimAt: h.aimAt } : {}),
+      ...(h.called !== null ? { called: h.called } : {}),
+    }));
   }
 
   /** Charge / DFA (0.8 gateways): the next enemy clicked is the target; the engine plans the path and the odds. */
@@ -359,8 +421,16 @@ export class PlayController {
     return true;
   }
 
-  /** Esc: drop the current plan (keep the unit selected). */
+  /** Esc: drop the current plan (keep the unit selected). Splitting fire, it takes back one target at a time. */
   cancel(): boolean {
+    if (this.orders.mode === "firing" && this.held.length) {
+      if (this.attackPlan || this.targetUnit) this.dropTarget();
+      else this.held = this.held.slice(0, -1);
+      this.showHeld();
+      if (!this.held.length) this.host.overlay.setArc([]);
+      this.render();
+      return true;
+    }
     if (this.canUndo) {
       const actor = this.actor;
       this.reset();
@@ -457,8 +527,22 @@ export class PlayController {
     const id = this.actor;
     if (id === null || !enemy.pos) return;
     this.host.overlay.setTarget(enemy.pos);
+    if (this.orders.mode === "firing" && this.targetUnit && this.targetUnit.id !== enemy.id) {
+      // Another target: the one on show is dropped unless it was held.
+      this.aimAt = null;
+      this.called = null;
+    }
     this.targetUnit = enemy;
     if (this.orders.mode === "firing") {
+      // A held target clicked again comes back to the table with its weapons ticked, to change or hold again.
+      const again = this.held.find((h) => h.targetId === enemy.id);
+      if (again) {
+        this.held = this.held.filter((h) => h !== again);
+        this.aimAt = again.aimAt;
+        this.called = again.called;
+        this.showHeld();
+      }
+      const declared = this.declared();
       const plan = await this.request<AttackPlanFrame>({
         type: "planAttack",
         unitId: id,
@@ -467,11 +551,13 @@ export class PlayController {
         ...(this.flipArms ? { flipArms: true } : {}),
         ...(this.aimAt !== null ? { aimAt: this.aimAt } : {}),
         ...(this.called !== null ? { called: this.called } : {}),
+        ...(declared.length ? { declared } : {}),
       });
-      if (!plan || plan.type !== "attackPlan" || this.actor !== id) return;
+      if (!plan || plan.type !== "attackPlan" || this.actor !== id || this.targetUnit?.id !== enemy.id) return;
       this.attackPlan = plan;
       this.host.overlay.setArc(plan.arc ?? []);
-      this.chosenWeapons = new Set(plan.weapons.filter((w) => w.canFire && w.toHit !== null).map((w) => w.weaponId));
+      const usable = plan.weapons.filter((w) => w.canFire && w.toHit !== null).map((w) => w.weaponId);
+      this.chosenWeapons = new Set(again ? usable.filter((w) => again.weaponIds.includes(w)) : usable);
     } else {
       const plan = await this.request<PhysicalPlanFrame>({ type: "planPhysical", unitId: id, targetId: enemy.id });
       if (!plan || plan.type !== "physicalPlan" || this.actor !== id) return;
@@ -579,19 +665,21 @@ export class PlayController {
   private fire(): Promise<void> {
     const id = this.actor;
     const plan = this.attackPlan;
-    if (id === null || !plan) return Promise.resolve();
+    if (id === null || (!plan && !this.held.length)) return Promise.resolve();
     const unit = this.unit(id);
     const twist = this.twist !== null && this.twist !== unit?.secondaryFacing ? this.twist : null;
+    const current = plan && this.chosenWeapons.size > 0;
+    const declared = this.declared();
     return this.send(
       {
         type: "fire",
         unitId: id,
-        targetId: plan.targetId,
-        weaponIds: [...this.chosenWeapons],
+        ...(current ? { targetId: plan.targetId, weaponIds: [...this.chosenWeapons] } : { weaponIds: [] }),
         ...(twist !== null ? { twist } : {}),
         ...(this.flipArms ? { flipArms: true } : {}),
-        ...(this.aimAt !== null ? { aimAt: this.aimAt } : {}),
-        ...(this.called !== null ? { called: this.called } : {}),
+        ...(current && this.aimAt !== null ? { aimAt: this.aimAt } : {}),
+        ...(current && this.called !== null ? { called: this.called } : {}),
+        ...(declared.length ? { declared } : {}),
       },
       id,
     );
@@ -950,11 +1038,28 @@ export class PlayController {
     if (!unit) return [h("p", { class: "hint" }, "Select one of your units.")];
     const plan = this.attackPlan;
     const lines: (Node | null)[] = [];
+    lines.push(...this.heldRows());
     if (!plan) {
-      lines.push(h("p", { class: "hint" }, `Click an enemy unit to see ${unit.name}'s weapons against it.`));
+      lines.push(
+        h(
+          "p",
+          { class: "hint" },
+          this.held.length
+            ? "Click another enemy to split your fire, or Fire to declare what is held."
+            : `Click an enemy unit to see ${unit.name}'s weapons against it.`,
+        ),
+      );
     } else {
       const target = this.unit(plan.targetId);
-      lines.push(h("div", { class: "plan" }, `Target: ${target?.name ?? `#${plan.targetId}`} · range ${plan.range}`));
+      const role = this.roleText(plan.targetId);
+      lines.push(
+        h(
+          "div",
+          { class: "plan" },
+          `Target: ${target?.name ?? `#${plan.targetId}`} · range ${plan.range}`,
+          role ? h("span", { class: `role${role.primary ? " primary" : ""}`, title: role.title }, ` · ${role.text}`) : null,
+        ),
+      );
       const torso = this.torsoRow(unit, plan);
       if (torso) lines.push(torso);
       lines.push(...this.aimRows(plan));
@@ -993,26 +1098,73 @@ export class PlayController {
         );
       }
       lines.push(table);
-      // What the ticked weapons would do to the unit's heat (0.8 gateways send each weapon's heat).
+      // What the ticked (and held) weapons would do to the unit's heat (0.8 gateways send each weapon's heat).
       const planned = plan.weapons.filter((w) => this.chosenWeapons.has(w.weaponId)).reduce((sum, w) => sum + (w.heat ?? 0), 0);
-      const gauge = heatGauge(unit, planned);
+      const gauge = heatGauge(unit, planned + this.held.reduce((sum, held) => sum + held.heat, 0));
       if (gauge) lines.push(gauge);
     }
+    const count = this.chosenCount;
     lines.push(
       h(
         "div",
         { class: "actions" },
         this.button(
-          this.chosenWeapons.size ? `Fire ${this.chosenWeapons.size}` : "Fire",
-          "Declare these weapon attacks (Enter)",
+          count ? `Fire ${count}` : "Fire",
+          this.held.length ? "Declare the held and ticked weapon attacks together (Enter)" : "Declare these weapon attacks (Enter)",
           () => void this.fire(),
           true,
-          !(plan && this.chosenWeapons.size),
+          !count,
         ),
+        // Split fire (0.9 gateways answer with each target's role).
+        plan && plan.targets !== undefined
+          ? this.button(
+              "+ Target",
+              "Hold the ticked weapons for this target and pick another enemy to fire at too (T)",
+              () => this.holdTarget(),
+              false,
+              !this.chosenWeapons.size,
+            )
+          : null,
         this.button("No attack", "End this unit's firing without attacking", () => void this.send({ type: "fire", unitId: unit.id, weaponIds: [] }, unit.id)),
       ),
     );
     return lines;
+  }
+
+  /**
+   * A target's role among this turn's targets, as the engine judged it in the latest plan (only shown once there is
+   * more than one target): the primary, or a secondary one with its to-hit modifier.
+   */
+  private roleText(targetId: number): { text: string; title: string; primary: boolean } | null {
+    const targets = this.attackPlan?.targets ?? [];
+    if (targets.length < 2) return null;
+    const role = targets.find((t) => t.targetId === targetId);
+    if (!role) return null;
+    if (role.primary) return { text: "primary target", title: "No secondary-target modifier (the engine's primary target)", primary: true };
+    if (role.modifier === null) return { text: "can't be a secondary target", title: role.reason ?? "", primary: false };
+    return { text: `secondary target +${role.modifier}`, title: role.reason ?? "secondary target modifier", primary: false };
+  }
+
+  /** The targets whose weapons are held (0.9): name, weapon count, the engine's role; ✕ drops one. */
+  private heldRows(): Node[] {
+    return this.held.map((held) => {
+      const target = this.unit(held.targetId);
+      const role = this.roleText(held.targetId);
+      const n = held.weaponIds.length;
+      return h(
+        "div",
+        { class: "held" },
+        h("span", { class: "k" }, "Held"),
+        `${target?.name ?? `#${held.targetId}`} — ${n} weapon${n === 1 ? "" : "s"}${held.aimAt ? ` aimed at ${held.aimAt}` : ""}${held.called ? ` called ${held.called}` : ""}`,
+        role ? h("span", { class: `role${role.primary ? " primary" : ""}`, title: role.title }, ` · ${role.text}`) : null,
+        this.button("✕", `Don't fire at ${target?.name ?? "this target"}`, () => {
+          this.held = this.held.filter((x) => x !== held);
+          this.showHeld();
+          if (this.targetUnit) void this.target(this.targetUnit);
+          else this.render();
+        }),
+      );
+    });
   }
 
   /**

@@ -119,9 +119,14 @@ describe("guidance: your turn", () => {
   it("firing and physical: pick a target, choose, commit, undo", () => {
     expect(turn("firing", "pick-target")).toContain("click an enemy to see your to-hit numbers");
     expect(turn("firing", "aim")).toBe(
-      "Tick the weapons to fire, then Enter or Done. Twist the torso to bring others to bear; Esc picks another target.",
+      "Tick the weapons to fire, then Enter or Done — or T to hold them and fire at another enemy too. Twist the torso to bring others to bear; Esc picks another target.",
     );
     expect(turn("firing", "aim-none")).toContain("No attack");
+    // M1 (0.9): weapons held at a target; another may be added, or Done fires them all.
+    const held = turn("firing", "held");
+    expect(held).toContain("click another enemy to split your fire");
+    expect(held).toContain("secondary targets are harder to hit");
+    expect(held).toContain("Enter / Done to fire everything held");
     expect(turn("physical", "pick-target")).toContain("adjacent enemy to punch, kick or push");
     expect(turn("physical", "aim")).toContain("Enter or Done");
   });
@@ -214,7 +219,7 @@ describe("guidance: victory and leaving", () => {
 
 describe("guidance: complete copy", () => {
   const phases = [...TURN_PHASES, "lounge", "initiative", "initiative_report", "movement_report", "firing_report", "physical_report", "end", "end_report", "victory"];
-  const steps: PlanStep[] = ["none", "sending", "no-actors", "pick-unit", "pick-hex", "placed", "pick-entry", "entry-placed", "pick-destination", "planning", "planned", "planned-illegal", "stepped", "stepped-illegal", "melee-target", "melee-planned", "melee-illegal", "pick-target", "aim", "aim-none", "pass"];
+  const steps: PlanStep[] = ["none", "sending", "no-actors", "pick-unit", "pick-hex", "placed", "pick-entry", "entry-placed", "pick-destination", "planning", "planned", "planned-illegal", "stepped", "stepped-illegal", "melee-target", "melee-planned", "melee-illegal", "pick-target", "aim", "aim-none", "held", "pass"];
   const modes: OrderMode[] = ["spectating", "waiting", "acknowledge", ...ACTING_MODES];
 
   it("every phase x mode x step x role has a non-empty message with no unfilled {var}", () => {

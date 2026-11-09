@@ -44,6 +44,8 @@ export type PlanStep =
   | "pick-target"
   | "aim"
   | "aim-none"
+  /** Firing (0.9): weapons are held at one or more targets; another may be picked, or Fire sends them. */
+  | "held"
   | "pass";
 
 /** Phases played in turns, one player (or unit) at a time; the rest end when every player is done. */

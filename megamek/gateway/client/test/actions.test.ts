@@ -62,6 +62,12 @@ describe("Done", () => {
       title: "Fire 3 weapons (Enter).",
     });
     expect(actionStates(seat({ mode: "firing", phase: "firing", step: "aim", chosen: 1 })).done.title).toBe("Fire 1 weapon (Enter).");
+    // M1 (0.9): held weapons fire with Done even with no current target picked.
+    expect(actionStates(seat({ mode: "firing", phase: "firing", step: "held", chosen: 4 })).done).toMatchObject({
+      enabled: true,
+      hint: "fire 4",
+      title: "Fire the 4 held weapons at their targets (Enter).",
+    });
     expect(actionStates(seat({ mode: "physical", phase: "physical", step: "aim" })).done).toMatchObject({ enabled: true, hint: "attack" });
     expect(actionStates(seat({ mode: "physical", phase: "physical", step: "pick-target" })).done.enabled).toBe(false);
   });

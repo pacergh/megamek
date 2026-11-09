@@ -44,7 +44,8 @@ export const GROUPS: readonly { group: ControlGroup; title: string; purpose?: st
   {
     group: "firing",
     title: "Firing",
-    purpose: "Each unit declares its weapon attacks. All fire is resolved together at the end of the phase, so the order doesn't matter.",
+    purpose:
+      "Each unit declares its weapon attacks. All fire is resolved together at the end of the phase, so the order doesn't matter. A unit can split its fire between targets: the first in its forward arc is the primary, the others are harder to hit.",
   },
   {
     group: "physical",
@@ -179,7 +180,14 @@ export const CONTROLS = [
     mouse: "**High**, **Low**, **Left**, **Right**",
     does: "Call the shot (TacOps option): +3 to-hit, and it steers where the hit lands.",
   },
-  { id: "fire-confirm", groups: ["firing"], sameKeys: "confirm", mouse: "**Done** or **Fire**", does: "Declare the attack." },
+  {
+    id: "fire-hold",
+    groups: ["firing"],
+    keys: ["T"],
+    mouse: "**+ Target**",
+    does: "Hold the ticked weapons for this target and click another enemy to fire at it too. The engine's numbers then show which target is primary and the secondary-target modifier on the others; click a held target to change it.",
+  },
+  { id: "fire-confirm", groups: ["firing"], sameKeys: "confirm", mouse: "**Done** or **Fire**", does: "Declare the attack (with any held weapons)." },
   {
     id: "physical-target",
     groups: ["physical"],

@@ -192,7 +192,8 @@ changes to-hit numbers for and against you, and the heat you build.
 
 ### Firing
 Each unit declares its weapon attacks. All fire is resolved together at the end of the phase, so the order doesn't
-matter.
+matter. A unit can split its fire between targets: the first in its forward arc is the primary, the others are harder
+to hit.
 - Click an enemy unit to see your to-hit number for every weapon (hover a row for the modifiers). Usable weapons
   start ticked; untick what shouldn't fire.
 - **↶ Twist** / **Twist ↷** turns the torso a hexside for the attack (or **Flip arms** to fire the arm weapons
@@ -202,7 +203,13 @@ matter.
 - **Aimed shots:** when the target can't move (or your targeting computer is set to aim) the target's paper doll
   appears; click a location to aim there (weapons that can aim get a ✓). **Called shots** (TacOps option): **High**,
   **Low**, **Left**, **Right** — +3 to-hit. Aiming and calling don't mix, as in the engine.
-- `Enter`, **Done** or **Fire** declares the attack; **No attack** holds fire; `Esc` / **Undo** picks another target.
+- **Split fire:** `T` (**+ Target**) holds the ticked weapons for this target; click another enemy and tick what fires
+  at it. The engine's numbers count the held attacks: Orders marks the **primary target** (the first one in the
+  forward arc) and the **secondary target +N** on the others (+1 under the core rules; Total Warfare makes it +2
+  outside the forward arc), and held targets get a dashed ring. Click a held target to change it, ✕ to drop it; `Esc`
+  takes the last one back.
+- `Enter`, **Done** or **Fire** declares the attack (everything held too); **No attack** holds fire; `Esc` / **Undo**
+  picks another target.
 - `F` (or **Fire** on the board) shows or hides fire lines and hit flashes.
 
 ### Physical attacks
@@ -236,7 +243,7 @@ then press **Done** (`Enter`); the game moves on when every player has.
 touch-optimised yet: taps work as clicks, and there are no gestures for turning (use **↺** / **↻**). A mouse and
 keyboard play best.
 
-## Protocol (`mm-spectator/0.7`)
+## Protocol (`mm-spectator/0.9`)
 
 Server → client frames: `hello` (on connect), `board` (every map with its hexes; on connect and whenever a map
 changes), `state` (full snapshot without hexes; names its `boardRevision`), `joined` / `left` (seat changes),
@@ -251,6 +258,13 @@ queries `moveOptions` → `moveEnvelope`, `planMove` → `movePlan`, `planAttack
 `done`, `move` (incl. walk-on `deployAt`), `fire`, `physical`, `pass`, `deploy` → `ack {sent}`.
 Commands become the same packets a Java client sends; the server validates them (an illegal move is refused or
 clipped by the server, never by the gateway).
+0.8 added the battlefield readout (`units[].locations`, `heatCapacity`, `heatBuildup`, `crits`, `hullDown`;
+`state.turns`, `turnIndex`, `initiative`, `events`) and player actions (`steps`, charge/DFA `attack`, twist/flip,
+aimed and called shots, `setMode`, `setAmmo`, club); see `WEBCLIENT-PLAY-REPORT.md` in the fork root.
+0.9: `planAttack` / `fire` take `declared` — weapons held at other targets this turn, which the gateway adds to the
+seat's game (`game.addAction`, as the Java firing display does) so the engine's to-hit carries the secondary-target
+modifier; `attackPlan.targets` gives each target's role (primary, or the secondary modifier). `fire` sends the
+attacks at forward-arc targets first, as the Java client's Done does.
 See `ViewModel.java` for the shapes and `docs/sample-board-frame.json` / `docs/sample-state-frame.json` for real
 captured frames.
 

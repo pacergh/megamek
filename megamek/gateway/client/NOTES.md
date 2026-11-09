@@ -691,3 +691,43 @@ Java client would send, validated by the server.
   piloting roll, and the engine plays the move (stand or fall is the dice's). The contract samples were re-captured:
   this capture has a Marauder ammo explosion (crit, ammo, pilot hit, destroyed, limb, sections) and its ejected
   pilot; the client tests now follow whatever the capture holds instead of pinning one capture's numbers.
+
+## Minefields + secondary-target to-hit (branch `feature/web-client-mines`, protocol `mm-spectator/0.9`)
+
+### M1 — secondary-target to-hit (split fire)
+- **Why a contract change after all:** the brief expected none, but the web client could only fire at *one* target per
+  turn (`fire` sent everything at once and ended the turn), so there were never "already declared attacks" for the
+  preview to count. The fix needed the Java firing display's queue: hold weapons at a target, pick another, then
+  send them all. Protocol bumped to `0.9` here (one bump for the run).
+- **Stateless queue:** the browser holds the declared attacks and sends them with every `planAttack` and with `fire`
+  (`declared: DeclaredFire[]` — `targetId`, `weaponIds`, `aimAt?`, `called?`), the same way twist and aim already
+  travel. The gateway keeps no per-seat staging, so nothing can go stale across server updates or reconnects.
+- **planAttack** adds the declared attacks to the seat's game with `game.addAction`, in the order `fire` will send
+  them, and marks their weapons as fired this round (both as `FiringDisplay.fire` does), computes the weapons' to-hit
+  as before, then takes them out again. The engine's `Compute.getSecondaryTargetMod` does the rest: the secondary
+  modifier and the choice of primary target (the first target in the forward arc; a target ahead beats one to the side
+  even when it was declared second). A preview leaves the seat's game exactly as it was (tested).
+- **`attackPlan.targets: TargetRole[]`** (`targetId`, `primary`, `modifier`, `reason`): every target of the
+  declaration with the engine's role, from `getSecondaryTargetMod` with all the declared attacks plus one at the
+  planned target in the game (the modifier depends only on the targets, so one stand-in attack is enough; it is not
+  in the game while the weapons' numbers are computed, so solo-attack checks are unaffected).
+- **fire** sends the declared attacks with the current target's, ordered as `FiringDisplay.ready` does: attacks at
+  targets in the forward arc (of the torso facing fired with) first, then the others, each in declaration order.
+- **The modifier is the rules module's**, not a constant: this fork's core module makes a secondary target +1 in the
+  forward arc *and* outside it (`CoreRulesTarget.getSecondaryArcModifier()` = 1); Total Warfare makes it +2 outside.
+  Found by the live test, which now reads it from `Game.rulesManager`; the UI copy names no number.
+- Client: **T** / **+ Target** holds the ticked weapons (with their aim or call) and drops the current target; the
+  held targets get a dashed orange ring and a "Held · Marauder — 2 weapons · primary target" row with ✕; the target
+  line says "· primary target" or "· secondary target +1" once there are two targets; Fire / Done sends everything
+  ("Fire 3" counts held weapons; the heat projection too). Clicking a held target brings it back to the table with its
+  weapons ticked. Esc takes back the current target first, then the last held one. New `PlanStep` `held`, its
+  sentence, its Done meaning ("Done · fire N") and the `fire-hold` registry line (README player guide updated).
+- **Older gateways:** a 0.8 `attackPlan` has no `targets`, and a 0.8 gateway would refuse `declared` (strict
+  deserialization), so **+ Target** / T is only offered when the plan carries `targets` (tested).
+- Contract test: request records are the NON_NULL ones *with a `type`*; `DeclaredFire` is a NON_NULL record nested in
+  requests, not a request of its own.
+- Live tests (`SplitFireLiveTest`, new scenario `GatewayTestSplitFire.mms`: Rifleman facing south, Marauder and
+  Shadow Hawk ahead, Wolverine to its right): with a weapon held at the Marauder every Shadow Hawk number is +1 and
+  says "secondary target"; the held weapon can't fire again; the roles name the Marauder primary; both ahead, the one
+  held first is primary; a side target held first loses primary to the target ahead (its numbers take the
+  secondary-arc modifier); and fired as one declaration, **the server resolved every shot at the previewed number**.

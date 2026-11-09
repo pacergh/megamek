@@ -574,6 +574,7 @@ const keyHandlers: Record<KeyAction, (e: KeyboardEvent) => void> = {
   },
   "rotate-right": () => play.rotate(1),
   "rotate-left": () => play.rotate(-1),
+  "fire-hold": () => play.holdTarget(),
   "zoom-in": () => board.zoomBy(1.25),
   "zoom-out": () => board.zoomBy(0.8),
   "zoom-fit": () => board.fit(),

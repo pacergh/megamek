@@ -68,6 +68,7 @@ describe("HelpPanel", () => {
       "weapon-ammo",
       "aim-shot",
       "called-shot",
+      "fire-hold",
       "fire-confirm",
       "fire-none",
       "fire-undo",

@@ -409,6 +409,12 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .orders-body .torso { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 6px; }
 .orders-body .torso .k { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: #9aa5b1; margin-right: 2px; }
 
+/* M1 (0.9): split fire — held targets and each target's role */
+.orders-body .held { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 2px 0; font-size: 12px; color: #ffc48a; }
+.orders-body .held .k { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: #ff9a3c; margin-right: 2px; }
+.orders-body .role { color: #f5b27a; }
+.orders-body .role.primary { color: #8fd18f; }
+
 /* A3: aimed and called shots */
 .orders-body .aim { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0; font-size: 12px; color: #c9d1d9; }
 .orders-body .aim .k { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: #9aa5b1; }

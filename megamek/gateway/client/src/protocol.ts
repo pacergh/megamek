@@ -7,7 +7,7 @@
 // Coordinates are MegaMek-native and 0-based (the Java client shows x=3,y=11 as hex "0412").
 
 /** Protocol identifier the gateway sends in its hello frame (Frames.PROTOCOL). */
-export const PROTOCOL = "mm-spectator/0.8";
+export const PROTOCOL = "mm-spectator/0.9";
 
 /** The `state` schema version this client was written against (ViewModelBuilder.SCHEMA_VERSION). */
 export const SCHEMA_VERSION = 2;
@@ -410,6 +410,18 @@ export interface PlanAttackRequest {
   aimAt?: string;
   /** 0.8: a called shot: "high", "low", "left" or "right" (TacOps option; see `attackPlan.calls`). */
   called?: string;
+  /**
+   * 0.9: weapons already declared at other targets this turn (held until the unit fires). The engine's numbers then
+   * carry the secondary-target modifier and pick the primary target as it will when resolving.
+   */
+  declared?: DeclaredFire[];
+}
+/** Commands.DeclaredFire (0.9): weapons held at one target until the unit fires (the Java firing display's queue). */
+export interface DeclaredFire {
+  targetId: number;
+  weaponIds: number[];
+  aimAt?: string;
+  called?: string;
 }
 export interface FireRequest {
   type: "fire";
@@ -426,6 +438,8 @@ export interface FireRequest {
   aimAt?: string;
   /** 0.8: a called shot for each fired weapon (sent before the attack, as the Java client does). */
   called?: string;
+  /** 0.9: weapons held at other targets, fired in the same declaration (forward-arc targets first, as the engine expects). */
+  declared?: DeclaredFire[];
 }
 export interface PlanPhysicalRequest {
   type: "planPhysical";
@@ -604,6 +618,21 @@ export interface AttackPlanFrame {
   /** 0.8: the called shots allowed against this target (empty when the option is off). */
   calls: string[];
   called: string | null;
+  /** 0.9: every target of this turn's declaration (the declared ones and this one), with the engine's role for each. */
+  targets: TargetRole[];
+}
+
+/**
+ * Commands.TargetRole (0.9): `primary` when the engine gives the target no secondary-target modifier; otherwise
+ * `modifier` (the rules module's: +1 in the forward arc, +1 core / +2 Total Warfare outside it; null when it can't be a
+ * secondary target at all)
+ * and the engine's `reason`.
+ */
+export interface TargetRole {
+  targetId: number;
+  primary: boolean;
+  modifier: number | null;
+  reason: string | null;
 }
 
 export interface WeaponOption {
@@ -891,6 +920,7 @@ export const COMMAND_RECORDS = {
     flipArms: "boolean?",
     aimAt: "string?",
     called: "string?",
+    declared: "DeclaredFire[]?",
   } satisfies Descriptor<PlanAttackRequest>,
   Fire: {
     type: "string",
@@ -902,7 +932,9 @@ export const COMMAND_RECORDS = {
     flipArms: "boolean?",
     aimAt: "string?",
     called: "string?",
+    declared: "DeclaredFire[]?",
   } satisfies Descriptor<FireRequest>,
+  DeclaredFire: { targetId: "number", weaponIds: "number[]", aimAt: "string?", called: "string?" } satisfies Descriptor<DeclaredFire>,
   PlanPhysical: { type: "string", requestId: "string?", unitId: "number", targetId: "number" } satisfies Descriptor<PlanPhysicalRequest>,
   Physical: {
     type: "string",
@@ -986,7 +1018,9 @@ export const COMMAND_RECORDS = {
     aimAt: "string|null",
     calls: "string[]",
     called: "string|null",
+    targets: "TargetRole[]",
   } satisfies Descriptor<AttackPlanFrame>,
+  TargetRole: { targetId: "number", primary: "boolean", modifier: "number|null", reason: "string|null" } satisfies Descriptor<TargetRole>,
   PhysicalPlan: {
     type: "string",
     requestId: "string|null",

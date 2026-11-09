@@ -108,16 +108,28 @@ public final class Commands {
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record PlanAttack(String type, String requestId, int unitId, int targetId, Integer twist,
-          Boolean flipArms, String aimAt, String called) {}
+          Boolean flipArms, String aimAt, String called, List<DeclaredFire> declared) {}
 
     /**
      * Declares weapon fire at a target unit; an empty {@code weaponIds} (or null target) declares no attack, ending the
      * unit's firing turn. {@code twist}: the torso/turret facing to fire from (null = unchanged). {@code flipArms}
-     * (0.8): flip the arms to fire backwards (a {@code FlipArmsAction}).
+     * (0.8): flip the arms to fire backwards (a {@code FlipArmsAction}). {@code declared} (0.9): weapons held at other
+     * targets this turn, fired with these in one declaration — as the Java client's Done sends its queued attacks,
+     * those at targets in the forward arc first.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Fire(String type, String requestId, int unitId, Integer targetId, List<Integer> weaponIds,
-          Integer twist, Boolean flipArms, String aimAt, String called) {}
+          Integer twist, Boolean flipArms, String aimAt, String called, List<DeclaredFire> declared) {}
+
+    /**
+     * Weapons a browser has already declared at another target this turn and holds until the unit fires (0.9): the
+     * Java firing display's queue of attacks. In {@code planAttack} the gateway adds them to the seat's game, as that
+     * display does with {@code game.addAction}, so the engine's to-hit carries the secondary-target modifier and picks
+     * the primary target as it will when resolving; in {@code fire} they are sent with the rest. {@code aimAt} and
+     * {@code called} as in {@link Fire}.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record DeclaredFire(int targetId, List<Integer> weaponIds, String aimAt, String called) {}
 
     /** Physical attack options (punches, kicks, push) of the unit against an adjacent target unit. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -211,13 +223,26 @@ public final class Commands {
      * {@code none}, {@code immobile} (the target can't move) or {@code targeting-computer}; {@code aimable} the
      * locations the Java client offers to aim at; {@code aimAt} the one these numbers are for (null = not aimed).
      * Called shots (0.8): {@code calls} the calls allowed against this target (empty when the option is off),
-     * {@code called} the one these numbers are for.
+     * {@code called} the one these numbers are for. {@code targets} (0.9): every target of the unit's declaration —
+     * the {@code declared} ones and this one — in the order {@code fire} sends them, with the role the engine gives
+     * each (see {@link TargetRole}).
      */
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record AttackPlan(String type, String requestId, int unitId, int targetId, int range,
           List<WeaponOption> weapons, int secondaryFacing, List<Integer> twists, boolean canFlipArms,
           boolean armsFlipped, List<Position> arc, String aimMode, List<String> aimable, String aimAt,
-          List<String> calls, String called) {}
+          List<String> calls, String called, List<TargetRole> targets) {}
+
+    /**
+     * A target's role among the unit's targets this turn (0.9), from the engine's {@code Compute.getSecondaryTargetMod}
+     * with every declared attack in the game: {@code primary} when it takes no secondary-target modifier (the first
+     * target in the forward arc, or the only one); otherwise {@code modifier} is that modifier (the rules module's: +1
+     * in the forward arc; outside it +1 under the core rules, +2 under Total Warfare), or null when the engine forbids
+     * the target as a secondary one;
+     * {@code reason} is the engine's description (null for the primary).
+     */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record TargetRole(int targetId, boolean primary, Integer modifier, String reason) {}
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record PhysicalPlan(String type, String requestId, int unitId, int targetId, List<PhysicalOption> options) {}

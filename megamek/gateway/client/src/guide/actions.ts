@@ -79,6 +79,7 @@ function done(i: ActionInput): ActionState {
       break;
     case "firing":
       if (i.step === "aim") return on(`fire ${i.chosen}`, `Fire ${i.chosen} weapon${i.chosen === 1 ? "" : "s"} (Enter).`);
+      if (i.step === "held") return on(`fire ${i.chosen}`, `Fire the ${i.chosen} held weapon${i.chosen === 1 ? "" : "s"} at their targets (Enter).`);
       if (i.step === "aim-none") return off("Tick at least one weapon — or No attack in Orders.");
       if (i.step === "pick-target") return off("Click an enemy to pick a target first — or No attack in Orders.");
       break;

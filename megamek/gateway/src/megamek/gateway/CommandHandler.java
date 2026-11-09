@@ -79,6 +79,7 @@ import megamek.common.options.OptionsConstants;
 import megamek.common.pathfinder.ShortestPathFinder;
 import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Entity;
+import megamek.common.units.Targetable;
 import megamek.common.units.EntityMovementMode;
 import megamek.common.units.EntityMovementType;
 import megamek.common.battleArmor.BattleArmor;
@@ -89,6 +90,7 @@ import megamek.common.units.Tank;
 import megamek.common.units.QuadVee;
 import megamek.gateway.Commands.Ack;
 import megamek.gateway.Commands.AttackPlan;
+import megamek.gateway.Commands.DeclaredFire;
 import megamek.gateway.Commands.Deploy;
 import megamek.gateway.Commands.DeployEnvelope;
 import megamek.gateway.Commands.DeployOptions;
@@ -110,6 +112,7 @@ import megamek.gateway.Commands.PlannedStep;
 import megamek.gateway.Commands.ReachableHex;
 import megamek.gateway.Commands.SetAmmo;
 import megamek.gateway.Commands.SetMode;
+import megamek.gateway.Commands.TargetRole;
 import megamek.gateway.Commands.AmmoChoice;
 import megamek.gateway.Commands.WeaponOption;
 import megamek.gateway.ViewModel.Position;
@@ -282,34 +285,103 @@ final class CommandHandler {
         if (request.flipArms() != null) {
             actions.add(new FlipArmsAction(entity.getId(), request.flipArms()));
         }
+        List<WeaponAttackAction> attacks = new ArrayList<>();
+        // 0.9: the weapons held at other targets this turn go out in the same declaration, as the Java client's Done
+        // sends its whole queue.
+        for (DeclaredFire held : declared(request.declared())) {
+            attacks.addAll(weaponAttacks(entity, unit(held.targetId()), held.weaponIds(), held.aimAt(), held.called(),
+                  true));
+        }
         List<Integer> weaponIds = (request.weaponIds() == null) ? List.of() : request.weaponIds();
         if (!weaponIds.isEmpty()) {
             if (request.targetId() == null) {
                 throw new BadRequest("bad-request", "fire with weapons needs a targetId");
             }
-            Entity target = unit(request.targetId());
-            AimingMode mode = aimingMode(entity, target);
-            int aimAt = location(target, request.aimAt());
-            int call = calledShot(request.called());
-            for (int weaponId : weaponIds) {
-                WeaponAttackAction attack = weaponAttack(entity, target, weaponId);
-                // As FiringDisplay.fire: the aimed location goes on each weapon that can aim in this mode.
-                if ((aimAt != Entity.LOC_NONE) && !mode.isNone()
-                      && (entity.getEquipment(weaponId) instanceof WeaponMounted weapon)
-                      && Compute.allowAimedShotWith(weapon, mode)) {
-                    attack.setAimedLocation(aimAt);
-                    attack.setAimingMode(mode);
-                }
-                // As FiringDisplay.applyCalledShot: a called shot is the weapon's own setting, sent before the attack.
-                if ((call != CalledShot.CALLED_NONE) && (entity.getEquipment(weaponId) instanceof WeaponMounted weapon)) {
-                    weapon.getCalledShot().setCall(call);
-                    client.sendCalledShotChange(entity.getId(), weaponId, call);
-                }
-                actions.add(attack);
-            }
+            attacks.addAll(weaponAttacks(entity, unit(request.targetId()), weaponIds, request.aimAt(),
+                  request.called(), true));
         }
+        // The arcs are judged from the torso facing the attack is made with.
+        int facing = ((request.twist() != null) && (request.twist() >= 0) && (request.twist() <= 5))
+              ? request.twist() : entity.getSecondaryFacing();
+        actions.addAll(sendOrder(entity, attacks, facing));
         client.sendAttackData(entity.getId(), actions);
         sent(request.requestId(), "fire");
+    }
+
+    private static List<DeclaredFire> declared(@Nullable List<DeclaredFire> declared) {
+        return (declared == null) ? List.of() : declared;
+    }
+
+    /**
+     * The weapon attacks at one target as FiringDisplay.fire builds them: the weapon's linked ammo, the aimed location
+     * on each weapon that can aim in this mode. With {@code send}, a called shot is set on each weapon and sent before
+     * the attack, as FiringDisplay.applyCalledShot does (it is the weapon's own setting); a preview leaves calls alone.
+     */
+    private List<WeaponAttackAction> weaponAttacks(Entity entity, Entity target, @Nullable List<Integer> weaponIds,
+          @Nullable String aimAtName, @Nullable String called, boolean send) throws BadRequest {
+        List<WeaponAttackAction> attacks = new ArrayList<>();
+        AimingMode mode = aimingMode(entity, target);
+        int aimAt = location(target, aimAtName);
+        int call = calledShot(called);
+        for (int weaponId : (weaponIds == null) ? List.<Integer>of() : weaponIds) {
+            WeaponAttackAction attack = weaponAttack(entity, target, weaponId);
+            if ((aimAt != Entity.LOC_NONE) && !mode.isNone()
+                  && (entity.getEquipment(weaponId) instanceof WeaponMounted weapon)
+                  && Compute.allowAimedShotWith(weapon, mode)) {
+                attack.setAimedLocation(aimAt);
+                attack.setAimingMode(mode);
+            }
+            if (send && (call != CalledShot.CALLED_NONE)
+                  && (entity.getEquipment(weaponId) instanceof WeaponMounted weapon)) {
+                weapon.getCalledShot().setCall(call);
+                client.sendCalledShotChange(entity.getId(), weaponId, call);
+            }
+            attacks.add(attack);
+        }
+        return attacks;
+    }
+
+    /**
+     * As FiringDisplay.ready orders the queued attacks before sending them: those at targets in the attacker's forward
+     * arc (from torso facing {@code facing}) first, then the rest, each in the order declared.
+     */
+    private List<WeaponAttackAction> sendOrder(Entity entity, List<WeaponAttackAction> attacks, int facing) {
+        List<WeaponAttackAction> front = new ArrayList<>();
+        List<WeaponAttackAction> others = new ArrayList<>();
+        Entity attacker = entity.getAttackingEntity();
+        for (WeaponAttackAction attack : attacks) {
+            Targetable target = attack.getTarget(game());
+            boolean inFront = (target != null) && (attacker.getPosition() != null)
+                  && ComputeArc.isInArc(attacker.getPosition(), facing, target, attacker.getForwardArc());
+            (inFront ? front : others).add(attack);
+        }
+        front.addAll(others);
+        return front;
+    }
+
+    /**
+     * As FiringDisplay.fire queues each declared attack: into the seat's game with {@code game.addAction} (the engine's
+     * to-hit reads the game's actions for secondary targets) and its weapon marked as fired this round; both undone
+     * afterwards.
+     */
+    private Placement queue(Entity entity, List<WeaponAttackAction> attacks) {
+        List<WeaponMounted> marked = new ArrayList<>();
+        for (WeaponAttackAction attack : attacks) {
+            game().addAction(attack);
+            if ((entity.getEquipment(attack.getWeaponId()) instanceof WeaponMounted weapon)
+                  && !weapon.isUsedThisRound()) {
+                weapon.setUsedThisRound(true);
+                marked.add(weapon);
+            }
+        }
+        return () -> {
+            for (WeaponAttackAction attack : attacks) {
+                game().removeAction(attack);
+            }
+            for (WeaponMounted weapon : marked) {
+                weapon.setUsedThisRound(false);
+            }
+        };
     }
 
     /**
@@ -752,9 +824,55 @@ final class CommandHandler {
             }
         }
         boolean canFlip = !attacker.getAlreadyTwisted() && attacker.canFlipArms();
-        try (Placement ignored = aim(attacker, request.twist(), request.flipArms())) {
-            planAttack(request, attacker, target, twists, canFlip);
+        List<WeaponAttackAction> declared = new ArrayList<>();
+        for (DeclaredFire held : declared(request.declared())) {
+            declared.addAll(weaponAttacks(attacker, unit(held.targetId()), held.weaponIds(), held.aimAt(),
+                  held.called(), false));
         }
+        try (Placement ignored = aim(attacker, request.twist(), request.flipArms())) {
+            planAttack(request, attacker, target, twists, canFlip, declared);
+        }
+    }
+
+    /**
+     * Each target's role as the engine will resolve the declaration: the declared attacks and one at {@code target},
+     * in the order {@code fire} sends them, are put in the seat's game while {@code Compute.getSecondaryTargetMod}
+     * judges every target (the attack at {@code target} stands for whichever of its weapons fire; the modifier only
+     * depends on the targets).
+     */
+    private List<TargetRole> targetRoles(Entity attacker, Entity target, List<WeaponAttackAction> declared) {
+        List<WeaponAttackAction> all = new ArrayList<>(declared);
+        if (!attacker.getWeaponList().isEmpty()) {
+            all.add(new WeaponAttackAction(attacker.getId(), target.getTargetType(), target.getId(),
+                  attacker.getEquipmentNum(attacker.getWeaponList().getFirst())));
+        }
+        List<WeaponAttackAction> order = sendOrder(attacker, all, attacker.getSecondaryFacing());
+        List<TargetRole> roles = new ArrayList<>();
+        for (WeaponAttackAction attack : order) {
+            game().addAction(attack);
+        }
+        try {
+            List<Integer> seen = new ArrayList<>();
+            for (WeaponAttackAction attack : order) {
+                Targetable t = attack.getTarget(game());
+                if ((t == null) || seen.contains(t.getId())) {
+                    continue;
+                }
+                seen.add(t.getId());
+                ToHitData mod = Compute.getSecondaryTargetMod(game(), attacker.getAttackingEntity(), t);
+                if (mod == null) {
+                    roles.add(new TargetRole(t.getId(), true, 0, null));
+                } else {
+                    boolean impossible = mod.getValue() == TargetRoll.IMPOSSIBLE;
+                    roles.add(new TargetRole(t.getId(), false, impossible ? null : mod.getValue(), mod.getDesc()));
+                }
+            }
+        } finally {
+            for (WeaponAttackAction attack : order) {
+                game().removeAction(attack);
+            }
+        }
+        return roles;
     }
 
     /**
@@ -784,12 +902,29 @@ final class CommandHandler {
     }
 
     private void planAttack(PlanAttack request, Entity attacker, Entity target, List<Integer> twists,
-          boolean canFlip) throws BadRequest {
+          boolean canFlip, List<WeaponAttackAction> declared) throws BadRequest {
         AimingMode mode = aimingMode(attacker, target);
         int aimAt = location(target, request.aimAt());
         int call = calledShot(request.called());
         List<WeaponOption> weapons = new ArrayList<>();
-        int cover = LosEffects.COVER_NONE;
+        int[] cover = { LosEffects.COVER_NONE };
+        // 0.9: the attacks already declared this turn are in the game while the engine computes these numbers, in the
+        // order they will be sent, as the Java firing display has them.
+        try (Placement ignored = queue(attacker, sendOrder(attacker, declared, attacker.getSecondaryFacing()))) {
+            weaponOptions(attacker, target, mode, aimAt, call, weapons, cover);
+        }
+        int range = ((attacker.getPosition() == null) || (target.getPosition() == null)) ? -1
+              : Compute.effectiveDistance(game(), attacker, target);
+        send(new AttackPlan("attackPlan", request.requestId(), attacker.getId(), target.getId(), range, weapons,
+              attacker.getSecondaryFacing(), twists, canFlip, attacker.getArmsFlipped(), forwardArc(attacker),
+              aimModeName(mode), aimableLocations(attacker, target, mode, cover[0]),
+              (aimAt == Entity.LOC_NONE) ? null : target.getLocationAbbr(aimAt), calls(target),
+              (call == CalledShot.CALLED_NONE) ? null : request.called(), targetRoles(attacker, target, declared)));
+    }
+
+    /** Every weapon's to-hit against the target, as the firing display lists them; {@code cover} gets the first's. */
+    private void weaponOptions(Entity attacker, Entity target, AimingMode mode, int aimAt, int call,
+          List<WeaponOption> weapons, int[] cover) {
         boolean firstWeapon = true;
         for (WeaponMounted weapon : attacker.getWeaponList()) {
             int weaponId = attacker.getEquipmentNum(weapon);
@@ -803,7 +938,7 @@ final class CommandHandler {
             weapon.getCalledShot().setCall(previousCall);
             if (firstWeapon) {
                 // As FiringDisplay hands the aimed-shot dialog the cover of its to-hit data.
-                cover = toHit.getCover();
+                cover[0] = toHit.getCover();
                 firstWeapon = false;
             }
             int value = toHit.getValue();
@@ -821,13 +956,6 @@ final class CommandHandler {
                   (weapon.getLinkedAmmo() != null) ? weapon.getLinkedAmmo().getEquipmentNum() : null,
                   weapon.isJammed()));
         }
-        int range = ((attacker.getPosition() == null) || (target.getPosition() == null)) ? -1
-              : Compute.effectiveDistance(game(), attacker, target);
-        send(new AttackPlan("attackPlan", request.requestId(), attacker.getId(), target.getId(), range, weapons,
-              attacker.getSecondaryFacing(), twists, canFlip, attacker.getArmsFlipped(), forwardArc(attacker),
-              aimModeName(mode), aimableLocations(attacker, target, mode, cover),
-              (aimAt == Entity.LOC_NONE) ? null : target.getLocationAbbr(aimAt), calls(target),
-              (call == CalledShot.CALLED_NONE) ? null : request.called()));
     }
 
     /** As AimedShotHandler.setAimingMode: a targeting computer in aimed mode, or a target that can't move. */
