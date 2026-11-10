@@ -102,6 +102,35 @@ bout through its local orchestrator. It writes the generated `scenario.mms` and,
   The POST is plain HTTP/1.1 (Node, under the manager's Next.js, drops the JDK client's default `h2c` upgrade offer).
 - `--ws-port-offset N` puts the gateway on the server's port + N, so each bout's web client has its own port.
 
+### Human seats and watch links (`s7.seat-request/1` → `s7.seat-grants/1`)
+
+A campaign bout may have **human seats**: every participating person flies their own combatant (player vs player,
+player vs GM, N players vs the GM, any mix of humans and Princess on a team side, a multi-human free-for-all), and
+everyone else watches.
+
+- **In:** the manager writes `seat-request.json` beside `scenario-input.json` (or `--seat-request FILE`):
+  `{ contract: "s7.seat-request/1", boutId, joinDeadlineSeconds, seats: [{ faction, unitId }] }` - the factions a
+  human will fly (each with its unit id, checked against the scenario-input). It is read strictly; a bad one fails
+  the launch (exit 2). The scenario-input's unit and pilot payloads are untouched: seats ride beside them.
+- **Princess** flies every combatant not in the request from the start, whatever `--bots` or the MMS says.
+- **Out:** once the game is loaded the gateway writes `seat-grants.json` beside the document (owner-readable only):
+  `{ contract: "s7.seat-grants/1", boutId, issuedAt, joinDeadline, seats: [{ faction, side, unitId, playerId,
+  token }], spectatorToken }`. Tokens are per bout, 24 random bytes, prefixed with what they open (`a-101-…` is side
+  A's unit 101; `watch-…` the spectator token). This is the launch's answer: the manager's orchestrator waits for it.
+- **Join link** `/?seat=<faction>&token=<join token>`: the client joins with the token. That seat only - a seat
+  without a grant is `princess-seat`, a missing token `seat-token-needed`, someone else's `bad-seat-token` - and the
+  seat's engine client orders only its own units (`not-your-unit` for an ally's or an enemy's). The same link
+  reopens a held seat from another tab or device. The "Play as" picker is hidden (`hello.seatTokens`).
+- **Watch link** `/?watch=<spectator token>`: the socket opens as `/ws?watch=…` and follows the omniscient spectator
+  feed, read-only (`read-only` for every command). Without the token a connection gets no spectator feed
+  (`hello.spectators` false, `hello.watchToken` true) and `/state` answers `no-state`.
+- **Join deadline:** a seat nobody has claimed when `joinDeadline` passes is flown by Princess, and after the
+  deadline so is a seat whose player leaves (or whose browser stays away past `--seat-grace`). A bout never waits
+  on a human forever.
+
+The Java client still connects to the MegaMek port by player name (MegaMek has no per-player password): keep that
+port unreachable from players' machines and hand out only the web links.
+
 `scenarios/s7-sample-bout/` is a real manager-generated bout (also the tests' contract fixture):
 
 ```bash
@@ -254,7 +283,7 @@ then press **Done** (`Enter`); the game moves on when every player has.
 touch-optimised yet: taps work as clicks, and there are no gestures for turning (use **↺** / **↻**). A mouse and
 keyboard play best.
 
-## Protocol (`mm-spectator/0.9`)
+## Protocol (`mm-spectator/0.10`)
 
 Server → client frames: `hello` (on connect), `board` (every map with its hexes; on connect and whenever a map
 changes), `state` (full snapshot without hexes; names its `boardRevision`), `joined` / `left` (seat changes),

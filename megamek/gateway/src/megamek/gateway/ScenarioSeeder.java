@@ -53,7 +53,7 @@ public final class ScenarioSeeder {
     private static final int CONNECT_RETRY_SLEEP_MILLIS = 50;
 
     private final Server server;
-    private final List<AbstractClient> clients = new ArrayList<>();
+    private final List<AbstractClient> clients = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final ScheduledExecutorService pacer = Executors.newSingleThreadScheduledExecutor(runnable -> {
         Thread thread = new Thread(runnable, "Gateway watcher pacing");
         thread.setDaemon(true);
@@ -179,6 +179,28 @@ public final class ScenarioSeeder {
               .toList();
         connectPrincess(declared);
         return declared.stream().map(Player::getName).toList();
+    }
+
+    /**
+     * A bout with human seats ({@link S7Seats}): Princess takes every faction except those, at once, whatever the
+     * scenario or {@code --bots} says. The human factions wait for their players (or {@link S7SeatFallback}).
+     *
+     * @return the factions Princess took, in player order
+     */
+    public List<String> connectPrincessExcept(java.util.Set<String> humanFactions) throws Exception {
+        List<Player> others = game.getPlayersList().stream()
+              .filter(player -> !humanFactions.contains(player.getName()))
+              .sorted(Comparator.comparingInt(Player::getId))
+              .toList();
+        connectPrincess(others);
+        return others.stream().map(Player::getName).toList();
+    }
+
+    /** Princess takes this one faction now (a human seat nobody flies). */
+    public void connectPrincessFor(String faction) throws Exception {
+        Player slot = game.getPlayersList().stream().filter(player -> player.getName().equals(faction)).findFirst()
+              .orElseThrow(() -> new IllegalArgumentException("No faction " + faction + " in the game"));
+        connectPrincess(List.of(slot));
     }
 
     private void connectPrincess(List<Player> slots) throws Exception {

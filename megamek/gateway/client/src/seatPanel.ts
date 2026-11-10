@@ -4,6 +4,8 @@
 // player's seat: the gateway connects an engine client for that player, and from then on this connection sees only
 // what the server shows that player. The resume token is kept per browser tab (sessionStorage), so a reload or a
 // dropped connection resumes the seat instead of losing it. ?seat=<player name> takes a seat on load.
+// 0.10: a campaign bout with human seats hands each player a join link, ?seat=<faction>&token=<join token>, and
+// everyone else a watch link, ?watch=<spectator token>; its seats open only with their own token (no "Play as").
 import { playerColour } from "./colours";
 import { h, replace } from "./dom";
 import type { ClientRequest, HelloFrame, JoinedFrame, PlayerView, StateFrame } from "./protocol";
@@ -45,11 +47,21 @@ export function openSeats(players: readonly PlayerView[]): PlayerView[] {
 }
 
 /** What to send right after hello: resume a stored seat, or join the one named by ?seat=, or nothing. */
-export function initialSeatRequest(hello: HelloFrame, stored: Seat | null, seatParam: string | null): ClientRequest | null {
+export function initialSeatRequest(
+  hello: HelloFrame,
+  stored: Seat | null,
+  seatParam: string | null,
+  tokenParam: string | null = null,
+): ClientRequest | null {
   if (!hello.seats) return null;
   if (stored) return { type: "resume", token: stored.token };
-  if (seatParam) return { type: "join", player: seatParam };
+  if (seatParam) return joinRequest(seatParam, tokenParam);
   return null;
+}
+
+/** Joins by name, with the join link's token when there is one. */
+export function joinRequest(seatParam: string, tokenParam: string | null): ClientRequest {
+  return tokenParam ? { type: "join", player: seatParam, token: tokenParam } : { type: "join", player: seatParam };
 }
 
 const CONCEDE_QUESTION =
@@ -128,7 +140,7 @@ export class SeatPanel {
   onHello(hello: HelloFrame): ClientRequest | null {
     this.hello = hello;
     const params = new URLSearchParams(location.search);
-    const request = initialSeatRequest(hello, this.seat, params.get("seat"));
+    const request = initialSeatRequest(hello, this.seat, params.get("seat"), params.get("token"));
     this.pending = request !== null;
     this.render();
     return request;
@@ -172,9 +184,10 @@ export class SeatPanel {
       this.seat = null;
       storeSeat(sessionStore(), null);
       this.changed(null);
-      const seatParam = new URLSearchParams(location.search).get("seat");
+      const params = new URLSearchParams(location.search);
+      const seatParam = params.get("seat");
       if (seatParam) {
-        next = { type: "join", player: seatParam };
+        next = joinRequest(seatParam, params.get("token"));
         this.pending = true;
       }
     }
@@ -203,6 +216,18 @@ export class SeatPanel {
         h("b", {}, me?.name ?? this.seat.playerName),
         this.conceded ? h("span", { class: "k", title: "You gave up this game" }, "conceded") : concedeShown(this.phase) ? this.concedeBtn : null,
         this.leaveBtn,
+      );
+      return;
+    }
+    if (hello.seatTokens) {
+      // A campaign bout's seats open only from their own join links: nothing to pick here.
+      replace(
+        this.el,
+        h(
+          "span",
+          { class: "k", title: "Each fighter's seat opens from the join link the campaign manager gave them" },
+          this.pending ? "Joining…" : hello.spectators ? "watching · seats by join link" : "seats by join link",
+        ),
       );
       return;
     }

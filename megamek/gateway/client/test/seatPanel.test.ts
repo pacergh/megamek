@@ -1,7 +1,8 @@
 // MegaMek web client - seat helper tests (protocol 0.3). GPLv3, part of MegaMek.
 import { describe, expect, it } from "vitest";
 import type { HelloFrame, PlayerView } from "../src/protocol";
-import { concedeShown, initialSeatRequest, loadSeat, openSeats, storeSeat } from "../src/seatPanel";
+import { resolveSocketUrl } from "../src/net";
+import { concedeShown, initialSeatRequest, joinRequest, loadSeat, openSeats, storeSeat } from "../src/seatPanel";
 
 const player = (id: number, name: string, ghost: boolean, observer = false): PlayerView => ({
   id,
@@ -25,6 +26,8 @@ const hello = (seats: boolean): HelloFrame => ({
   seats,
   seatKey: false,
   unitArt: false,
+  seatTokens: false,
+  watchToken: false,
 });
 
 class MemoryStorage {
@@ -52,6 +55,21 @@ describe("seats", () => {
     expect(initialSeatRequest(hello(true), null, "Red")).toEqual({ type: "join", player: "Red" });
     expect(initialSeatRequest(hello(true), null, null)).toBeNull();
     expect(initialSeatRequest(hello(false), stored, "Red")).toBeNull();
+  });
+
+  it("0.10: a join link joins with its token; a stored seat still resumes first", () => {
+    const stored = { playerId: 2, playerName: "Blue", token: "abc" };
+    expect(initialSeatRequest(hello(true), null, "Kai (Brandt)", "a-101-xyz")).toEqual({ type: "join", player: "Kai (Brandt)", token: "a-101-xyz" });
+    expect(initialSeatRequest(hello(true), stored, "Kai (Brandt)", "a-101-xyz")).toEqual({ type: "resume", token: "abc" });
+    expect(joinRequest("Red", null)).toEqual({ type: "join", player: "Red" });
+  });
+
+  it("0.10: a watch link presents its token on the socket", () => {
+    const loc = (search: string) => ({ search, protocol: "http:", host: "game.local:8346" });
+    expect(resolveSocketUrl(loc(""), false)).toBe("ws://game.local:8346/ws");
+    expect(resolveSocketUrl(loc("?watch=watch-abc_D"), false)).toBe("ws://game.local:8346/ws?watch=watch-abc_D");
+    expect(resolveSocketUrl(loc("?watch=watch-1&ws=ws://other:9000/ws"), false)).toBe("ws://other:9000/ws?watch=watch-1");
+    expect(resolveSocketUrl({ search: "?watch=w", protocol: "https:", host: "h" }, false)).toBe("wss://h/ws?watch=w");
   });
 
   it("stores and forgets the seat; tolerates broken or missing storage", () => {

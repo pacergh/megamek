@@ -50,7 +50,7 @@ import megamek.SuiteConstants;
 public final class Frames {
 
     /** Protocol identifier sent in the hello frame; bump when the frame shapes change incompatibly. */
-    public static final String PROTOCOL = "mm-spectator/0.9";
+    public static final String PROTOCOL = "mm-spectator/0.10";
 
     static final ObjectMapper MAPPER = new ObjectMapper().disable(SerializationFeature.FAIL_ON_EMPTY_BEANS);
 
@@ -65,6 +65,15 @@ public final class Frames {
      */
     public static String hello(int connectionId, boolean gameAttached, boolean spectators, boolean seats,
           boolean seatKey, boolean unitArt) {
+        return hello(connectionId, gameAttached, spectators, seats, seatKey, unitArt, false, false);
+    }
+
+    /**
+     * 0.10: {@code seatTokens} - this bout's seats open only with their join links (a join token); {@code watchToken}
+     * - watching needs the bout's watch link (a spectator token), so {@code spectators} is false without one.
+     */
+    public static String hello(int connectionId, boolean gameAttached, boolean spectators, boolean seats,
+          boolean seatKey, boolean unitArt, boolean seatTokens, boolean watchToken) {
         Map<String, Object> frame = new LinkedHashMap<>();
         frame.put("type", "hello");
         frame.put("protocol", PROTOCOL);
@@ -76,6 +85,8 @@ public final class Frames {
         frame.put("seats", seats);
         frame.put("seatKey", seatKey);
         frame.put("unitArt", unitArt);
+        frame.put("seatTokens", seatTokens);
+        frame.put("watchToken", watchToken);
         return toJson(frame);
     }
 

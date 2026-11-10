@@ -7,7 +7,7 @@
 // Coordinates are MegaMek-native and 0-based (the Java client shows x=3,y=11 as hex "0412").
 
 /** Protocol identifier the gateway sends in its hello frame (Frames.PROTOCOL). */
-export const PROTOCOL = "mm-spectator/0.9";
+export const PROTOCOL = "mm-spectator/0.10";
 
 /** The `state` schema version this client was written against (ViewModelBuilder.SCHEMA_VERSION). */
 export const SCHEMA_VERSION = 2;
@@ -306,6 +306,10 @@ export interface HelloFrame {
   seatKey: boolean;
   /** Whether units carry MegaMek icons (UnitView.icon). The client must then show the art's attribution. */
   unitArt: boolean;
+  /** 0.10: this bout's seats open only from their join links (`join` with the link's `token`). */
+  seatTokens: boolean;
+  /** 0.10: watching needs the bout's watch link (`/ws?watch=<token>`); without it `spectators` is false. */
+  watchToken: boolean;
 }
 
 /** The connection now plays this player and follows the player's own (server-filtered) feed. */
@@ -330,7 +334,8 @@ export interface ConcededFrame {
 
 /**
  * Known codes: read-only, bad-json, no-state, snapshot-failed, serialization; seats: no-seats, bad-key, no-such-seat,
- * seat-taken, join-failed, already-seated, bad-request, bad-token, not-seated, unknown-request; concede (0.7): no-game,
+ * seat-taken, join-failed, already-seated, bad-request, bad-token, not-seated, unknown-request; bout seats (0.10):
+ * seat-token-needed, bad-seat-token, princess-seat; concede (0.7): no-game,
  * game-over, no-opponent, concede-failed.
  */
 export interface ErrorFrame {
@@ -567,7 +572,7 @@ export interface AckFrame {
   requestId: string | null;
   command: string;
   sent: boolean;
-  /** Why it was not sent: no-such-unit, bad-request, unsupported, unknown-request, failed. */
+  /** Why it was not sent: no-such-unit, not-your-unit (0.10), bad-request, unsupported, unknown-request, failed. */
   code: string | null;
   message: string | null;
 }
@@ -767,8 +772,8 @@ export interface AmmoChoice {
 export type ClientRequest =
   | { type: "ping" }
   | { type: "resync" }
-  /** Take a player's seat, by id or by name; `key` when the gateway has a seat key. */
-  | { type: "join"; playerId?: number; player?: string; key?: string }
+  /** Take a player's seat, by id or by name; `key` when the gateway has a seat key, `token` (0.10) a bout's join token. */
+  | { type: "join"; playerId?: number; player?: string; key?: string; token?: string }
   | { type: "resume"; token: string }
   | { type: "leave" }
   /** 0.7: give up the game; the seat then plays out its turns without orders until the victory phase. */
@@ -948,6 +953,8 @@ export const FRAMES = {
     seats: "boolean",
     seatKey: "boolean",
     unitArt: "boolean",
+    seatTokens: "boolean",
+    watchToken: "boolean",
   } satisfies Descriptor<HelloFrame>,
   joined: { type: "string", playerId: "number", playerName: "string", token: "string" } satisfies Descriptor<JoinedFrame>,
   left: { type: "string", playerId: "number" } satisfies Descriptor<LeftFrame>,

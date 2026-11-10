@@ -219,6 +219,19 @@ final class CommandHandler {
         return entity;
     }
 
+    /**
+     * A unit this seat may order: in its view and its own player's. Orders for anyone else's unit (an ally's, an
+     * enemy's, one Princess flies) are refused here rather than sent for the server to drop, so a seat's token drives
+     * only its own unit.
+     */
+    private Entity ownUnit(int unitId) throws BadRequest {
+        Entity entity = unit(unitId);
+        if (entity.getOwnerId() != client.getLocalPlayerNumber()) {
+            throw new BadRequest("not-your-unit", entity.getShortName() + " is not yours to order");
+        }
+        return entity;
+    }
+
     private void send(Object frame) {
         reply.accept(Frames.toJson(frame));
     }
@@ -241,7 +254,7 @@ final class CommandHandler {
     }
 
     private void move(Move request) throws BadRequest {
-        Entity entity = unit(request.unitId());
+        Entity entity = ownUnit(request.unitId());
         if (request.clearMinefield() != null) {
             clearMinefield(entity, request.clearMinefield());
             sent(request.requestId(), "move");
@@ -298,7 +311,7 @@ final class CommandHandler {
     }
 
     private void fire(Fire request) throws BadRequest {
-        Entity entity = unit(request.unitId());
+        Entity entity = ownUnit(request.unitId());
         Vector<EntityAction> actions = new Vector<>();
         if (request.twist() != null) {
             actions.add(new TorsoTwistAction(entity.getId(), request.twist()));
@@ -426,7 +439,7 @@ final class CommandHandler {
     }
 
     private void physical(Physical request) throws BadRequest {
-        Entity entity = unit(request.unitId());
+        Entity entity = ownUnit(request.unitId());
         Entity target = unit(request.targetId());
         String attack = (request.attack() == null) ? "" : request.attack();
         Vector<EntityAction> actions = new Vector<>();
@@ -488,7 +501,7 @@ final class CommandHandler {
 
     /** As FiringDisplay.changeMode: switch the weapon on the seat's copy, then send the mode change. */
     private void setMode(SetMode request) throws BadRequest {
-        Entity entity = unit(request.unitId());
+        Entity entity = ownUnit(request.unitId());
         if (!(entity.getEquipment(request.weaponId()) instanceof WeaponMounted weapon)) {
             throw new BadRequest("bad-request", "Unit #" + entity.getId() + " has no weapon #" + request.weaponId());
         }
@@ -504,7 +517,7 @@ final class CommandHandler {
 
     /** As the Java weapon panel: load the weapon from that bin on the seat's copy, then send the ammo change. */
     private void setAmmo(SetAmmo request) throws BadRequest {
-        Entity entity = unit(request.unitId());
+        Entity entity = ownUnit(request.unitId());
         if (!(entity.getEquipment(request.weaponId()) instanceof WeaponMounted weapon)) {
             throw new BadRequest("bad-request", "Unit #" + entity.getId() + " has no weapon #" + request.weaponId());
         }
@@ -524,7 +537,7 @@ final class CommandHandler {
     }
 
     private void pass(Pass request) throws BadRequest {
-        Entity entity = unit(request.unitId());
+        Entity entity = ownUnit(request.unitId());
         Runnable send = passAction(client, game(), entity);
         if (send == null) {
             throw new BadRequest("bad-request", "Nothing to pass in the " + game().getPhase() + " phase");
@@ -731,7 +744,7 @@ final class CommandHandler {
     }
 
     private void deploy(Deploy request) throws BadRequest {
-        Entity entity = unit(request.unitId());
+        Entity entity = ownUnit(request.unitId());
         if (request.at() == null) {
             throw new BadRequest("bad-request", "deploy needs a hex");
         }
@@ -746,7 +759,7 @@ final class CommandHandler {
     // -----------------------------------------------------------------------------------------------------------------
 
     private void moveOptions(MoveOptions request) throws BadRequest {
-        Entity entity = unit(request.unitId());
+        Entity entity = ownUnit(request.unitId());
         try (Placement ignored = place(entity, request.deployAt(), request.deployFacing())) {
             moveOptions(request, entity, request.deployAt() != null);
         }
@@ -829,7 +842,7 @@ final class CommandHandler {
     }
 
     private void planMove(PlanMove request) throws BadRequest {
-        Entity entity = unit(request.unitId());
+        Entity entity = ownUnit(request.unitId());
         try (Placement ignored = place(entity, request.deployAt(), request.deployFacing())) {
             planMove(request, entity, request.deployAt() != null);
         }
@@ -1002,7 +1015,7 @@ final class CommandHandler {
     }
 
     private void planAttack(PlanAttack request) throws BadRequest {
-        Entity attacker = unit(request.unitId());
+        Entity attacker = ownUnit(request.unitId());
         Entity target = unit(request.targetId());
         // As FiringDisplay enables its twist and flip buttons (before any preview changes the unit).
         boolean crewActive = (attacker.getCrew() != null) && attacker.getCrew().isActive();
@@ -1300,7 +1313,7 @@ final class CommandHandler {
     }
 
     private void planPhysical(PlanPhysical request) throws BadRequest {
-        Entity attacker = unit(request.unitId());
+        Entity attacker = ownUnit(request.unitId());
         Entity target = unit(request.targetId());
         boolean infantry = target.isConventionalInfantry();
         List<PhysicalOption> options = new ArrayList<>();
@@ -1344,7 +1357,7 @@ final class CommandHandler {
 
     /** As the Java client highlights deployment hexes: the board's deployment zone check and prohibited terrain. */
     private void deployOptions(DeployOptions request) throws BadRequest {
-        Entity entity = unit(request.unitId());
+        Entity entity = ownUnit(request.unitId());
         int boardId = (entity.getBoardId() >= 0) ? entity.getBoardId() : 0;
         Board board = game().getBoard(boardId);
         List<Position> hexes = new ArrayList<>();

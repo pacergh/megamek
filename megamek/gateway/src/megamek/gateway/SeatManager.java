@@ -42,8 +42,10 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 import io.javalin.websocket.WsContext;
 import jakarta.annotation.Nullable;
@@ -60,6 +62,10 @@ import megamek.server.totalWarfare.TWGameManager;
  * the slots a Java client could take by connecting under that name; the server decides, the gateway only asks. An
  * optional seat key (gateway option {@code --seat-key}) must be presented to take a seat, since MegaMek itself has no
  * connection password. Seats without a browser are released after a grace period.
+ *
+ * <p>A Solaris VII bout with human seats ({@link S7Seats}) is stricter: only the seats in its grants open, each only
+ * with its own join token, and a seat Princess has taken over ({@link S7SeatFallback}) stays hers. The join token is
+ * also how the same person reopens their seat from another tab or device while it is held.</p>
  */
 final class SeatManager implements AutoCloseable {
     private static final MMLogger LOGGER = MMLogger.create(SeatManager.class);
@@ -71,6 +77,11 @@ final class SeatManager implements AutoCloseable {
     private final long graceMillis;
     private final Map<Integer, Seat> byPlayer = new ConcurrentHashMap<>();
     private final Map<String, Seat> byToken = new ConcurrentHashMap<>();
+    /** Claims and Princess take-overs decide under this lock, so a seat never gets both a browser and Princess. */
+    private final Object claimLock = new Object();
+    private final Set<Integer> princessFlown = ConcurrentHashMap.newKeySet();
+    private volatile @Nullable S7Seats.Grants grants;
+    private volatile Consumer<Seat> releaseListener = seat -> {};
     private final ScheduledExecutorService sweeper = Executors.newSingleThreadScheduledExecutor(runnable -> {
         Thread thread = new Thread(runnable, "Gateway seat sweeper");
         thread.setDaemon(true);
@@ -95,6 +106,15 @@ final class SeatManager implements AutoCloseable {
      */
     Seat claim(@Nullable Integer playerId, @Nullable String playerName, @Nullable String key)
           throws SeatException, InterruptedException {
+        return claim(playerId, playerName, key, null);
+    }
+
+    /**
+     * As {@link #claim(Integer, String, String)}, presenting a bout's join token. With grants, the player must be a
+     * granted seat and the token its own; a seat already held is handed back to whoever presents its token.
+     */
+    Seat claim(@Nullable Integer playerId, @Nullable String playerName, @Nullable String key,
+          @Nullable String joinToken) throws SeatException, InterruptedException {
         if ((seatKey != null) && ((key == null) || !MessageDigest.isEqual(seatKey.getBytes(StandardCharsets.UTF_8),
               key.getBytes(StandardCharsets.UTF_8)))) {
             throw new SeatException("bad-key", "This gateway needs the right seat key to take a seat");
@@ -112,6 +132,36 @@ final class SeatManager implements AutoCloseable {
             throw new SeatException("no-such-seat", "There is no player " + ((playerId != null) ? "#" + playerId
                   : "'" + playerName + "'") + " in this game");
         }
+        synchronized (claimLock) {
+            S7Seats.Grants granted = grants;
+            if (granted != null) {
+                S7Seats.Grant grant = granted.forPlayer(player.getId());
+                if (grant == null) {
+                    throw new SeatException("princess-seat", player.getName()
+                          + " is flown by Princess in this bout; it takes no player");
+                }
+                if (joinToken == null) {
+                    throw new SeatException("seat-token-needed",
+                          "This bout's seats open only from their join links");
+                }
+                if (!S7Seats.tokenEquals(grant.token(), joinToken)) {
+                    throw new SeatException("bad-seat-token", "That join link is not for " + player.getName());
+                }
+                if (princessFlown.contains(player.getId())) {
+                    throw new SeatException("princess-seat", "Princess flies " + player.getName()
+                          + " now: the seat was not taken in time");
+                }
+                Seat held = byPlayer.get(player.getId());
+                if (held != null) {
+                    // The seat's own link reopens it (another tab or device, or a lost resume token).
+                    return held;
+                }
+            }
+            return open(player);
+        }
+    }
+
+    private Seat open(Player player) throws SeatException, InterruptedException {
         if (!player.isGhost() || byPlayer.containsKey(player.getId())) {
             throw new SeatException("seat-taken", player.getName() + " is already being played");
         }
@@ -184,9 +234,52 @@ final class SeatManager implements AutoCloseable {
     }
 
     void release(Seat seat) {
-        byPlayer.remove(seat.playerId(), seat);
+        boolean removed = byPlayer.remove(seat.playerId(), seat);
         byToken.remove(seat.token(), seat);
         seat.close();
+        if (removed) {
+            try {
+                releaseListener.accept(seat);
+            } catch (RuntimeException e) {
+                LOGGER.error(e, "Seat release listener failed for {}", seat.playerName());
+            }
+        }
+    }
+
+    /** A bout's human seats: from now on only these open, each with its own join token. */
+    void setGrants(@Nullable S7Seats.Grants grants) {
+        this.grants = grants;
+    }
+
+    @Nullable S7Seats.Grants grants() {
+        return grants;
+    }
+
+    /** Told of every seat given back or swept (after its browser has gone). */
+    void setReleaseListener(Consumer<Seat> listener) {
+        this.releaseListener = listener;
+    }
+
+    /**
+     * Reserves a granted seat for Princess unless a browser holds it. Once reserved, no browser can claim it.
+     *
+     * @return true when the caller should now connect Princess for this player
+     */
+    boolean reserveForPrincess(int playerId) {
+        synchronized (claimLock) {
+            if (byPlayer.containsKey(playerId)) {
+                return false;
+            }
+            return princessFlown.add(playerId);
+        }
+    }
+
+    boolean isPrincessFlown(int playerId) {
+        return princessFlown.contains(playerId);
+    }
+
+    boolean isHeld(int playerId) {
+        return byPlayer.containsKey(playerId);
     }
 
     List<Seat> seats() {
@@ -209,6 +302,7 @@ final class SeatManager implements AutoCloseable {
 
     @Override
     public void close() {
+        releaseListener = seat -> {};
         sweeper.shutdownNow();
         for (Seat seat : seats()) {
             release(seat);

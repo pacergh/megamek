@@ -53,12 +53,17 @@ const MAX_BACKOFF_MS = 10_000;
  * Where to connect: `?ws=<url>` wins; the Vite dev server (another origin) defaults to the gateway on
  * ws://localhost:8080/ws; a build served by the gateway uses its own origin.
  */
-export function resolveSocketUrl(location: Location, dev: boolean): string {
-  const override = new URLSearchParams(location.search).get("ws");
-  if (override) return override;
-  if (dev) return "ws://localhost:8080/ws";
+export function resolveSocketUrl(location: Pick<Location, "search" | "protocol" | "host">, dev: boolean): string {
+  const params = new URLSearchParams(location.search);
+  const override = params.get("ws");
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${location.host}/ws`;
+  const base = override ?? (dev ? "ws://localhost:8080/ws" : `${proto}//${location.host}/ws`);
+  // 0.10: a bout's watch link (?watch=<spectator token>) is presented when the socket opens.
+  const watch = params.get("watch");
+  if (!watch) return base;
+  const url = new URL(base);
+  url.searchParams.set("watch", watch);
+  return url.href;
 }
 
 /** Keeps one socket open with exponential-backoff reconnects and a ping heartbeat. */

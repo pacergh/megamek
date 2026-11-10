@@ -1,0 +1,15 @@
+{
+  "contract": "s7.seat-request/1",
+  "boutId": "cmsample0bout0000000012",
+  "joinDeadlineSeconds": 600,
+  "seats": [
+    {
+      "faction": "Blackhearts: Kai Vance",
+      "unitId": 101
+    },
+    {
+      "faction": "Starlight Racers: Dex Orlov",
+      "unitId": 201
+    }
+  ]
+}

@@ -140,8 +140,14 @@ final class LiveGameHarness implements AutoCloseable {
         final WebSocket socket;
 
         Browser(int port) throws Exception {
+            this(port, "");
+        }
+
+        /** @param query appended to the socket path, e.g. {@code ?watch=<token>} (a bout's watch link) */
+        Browser(int port, String query) throws Exception {
             socket = HttpClient.newHttpClient().newWebSocketBuilder()
-                  .buildAsync(URI.create("ws://127.0.0.1:" + port + GatewayServer.WS_PATH), new WebSocket.Listener() {
+                  .buildAsync(URI.create("ws://127.0.0.1:" + port + GatewayServer.WS_PATH + query),
+                        new WebSocket.Listener() {
                       private final StringBuilder partial = new StringBuilder();
 
                       @Override
@@ -189,6 +195,12 @@ final class LiveGameHarness implements AutoCloseable {
         /** Takes a seat and returns the joined frame. */
         JsonNode join(String playerName) throws Exception {
             send("{\"type\":\"join\",\"player\":\"" + playerName + "\"}");
+            return await(f -> "joined".equals(f.path("type").asText()) || "error".equals(f.path("type").asText()), 20);
+        }
+
+        /** Takes a bout's seat with its join token; returns the joined (or error) frame. */
+        JsonNode join(String playerName, String token) throws Exception {
+            send(MAPPER.writeValueAsString(java.util.Map.of("type", "join", "player", playerName, "token", token)));
             return await(f -> "joined".equals(f.path("type").asText()) || "error".equals(f.path("type").asText()), 20);
         }
 

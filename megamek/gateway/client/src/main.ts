@@ -4,7 +4,8 @@
 //                   \-> board frames, kept by revision; each state names the revision of its map
 //
 // Query parameters: ?step=ms (playback pacing, default 700, 0 = live), ?ws=url (gateway socket), ?demo (render the
-// captured sample frame with no gateway).
+// captured sample frame with no gateway), ?seat=<player>&token=<join token> (a bout's join link), ?watch=<token> (its
+// watch link).
 import "./style.css";
 import { AttackLayer } from "./attackLayer";
 import { BoardCanvas } from "./boardCanvas";
@@ -697,7 +698,9 @@ if (params.has("demo")) {
         helloSeats = f.seats;
         if (!f.spectators) {
           empty.hidden = false;
-          empty.textContent = "Spectating is off on this server — take a player's seat to see the game.";
+          empty.textContent = f.watchToken
+            ? "This bout is watched by link: open the watch link (or your join link) the campaign manager gave you."
+            : "Spectating is off on this server — take a player's seat to see the game.";
         }
         const request = seatPanel.onHello(f);
         if (request) connection.send(request);

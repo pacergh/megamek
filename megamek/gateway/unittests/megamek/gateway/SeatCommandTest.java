@@ -296,10 +296,12 @@ class SeatCommandTest {
         JsonNode enemyBefore = unit(mover.state, enemyUnit);
         JsonNode mineBefore = unit(waiting.state, waiting.unitId);
 
-        // 1. Moving the enemy's unit: the gateway forwards it, the server refuses it (not that player's unit).
+        // 1. Moving the enemy's unit: refused by the gateway as a seat matter, like a spectator's commands (0.10: a
+        //    seat orders only its own player's units; whose unit it is is authorization, not a rule of the game).
         JsonNode ack = mover.request("{\"type\":\"move\",\"unitId\":" + enemyUnit + ",\"to\":{\"x\":14,\"y\":11}}");
-        assertTrue(ack.get("sent").asBoolean(), "the gateway does not judge; it forwards: " + ack);
-        // 2. Moving out of turn: also forwarded, also refused.
+        assertFalse(ack.get("sent").asBoolean(), ack.toString());
+        assertEquals("not-your-unit", ack.get("code").asText(), ack.toString());
+        // 2. Moving out of turn: a rule of the game, so the gateway does not judge; it forwards, the server refuses.
         JsonNode outOfTurn = waiting.request("{\"type\":\"move\",\"unitId\":" + waiting.unitId
               + ",\"to\":{\"x\":13,\"y\":11}}");
         assertTrue(outOfTurn.get("sent").asBoolean());

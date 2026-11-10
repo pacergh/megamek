@@ -39,6 +39,8 @@ import java.io.ObjectInputFilter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.SecureRandom;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -75,6 +77,11 @@ import megamek.server.Server;
  *                      --scenario file, when there is one; without --scenario, the document's own MMS is loaded
  *   --results-url URL  where to POST the bout result (default: env MEGAMEK_RESULTS_URL); signed with the env
  *                      MEGAMEK_GATEWAY_SECRET. Without both, the result is only written beside the document
+ *   --seat-request F   a campaign bout's human seats: the manager's s7.seat-request/1 (default: seat-request.json
+ *                      beside the scenario-input). Princess flies every other combatant from the start; each human
+ *                      seat opens only with its join token, and watching only with the spectator token, both
+ *                      written as s7.seat-grants/1 (seat-grants.json beside the document) once the game is loaded.
+ *                      A seat not claimed by the request's join deadline is flown by Princess
  *   --ws-port-offset N gateway port = the dedicated server's -port + N (one gateway per game server)
  *   --unit-art DIR     MegaMek unit icons from this images/units directory of the operator's mm-data (default: env
  *                      MEGAMEK_UNIT_ART_DIR, else data/images/units when it exists). CC BY-NC-SA 4.0 art: served at
@@ -113,6 +120,7 @@ public final class GatewayMain {
         boolean seatsEnabled = true;
         boolean spectators = true;
         File scenarioInputFile = null;
+        File seatRequestFile = null;
         String resultsUrl = null;
         Integer wsPortOffset = null;
         File unitArtDir = null;
@@ -133,6 +141,7 @@ public final class GatewayMain {
                 case "--no-seats" -> seatsEnabled = false;
                 case "--no-spectators" -> spectators = false;
                 case "--scenario-input" -> scenarioInputFile = new File(args[++i]);
+                case "--seat-request" -> seatRequestFile = new File(args[++i]);
                 case "--results-url" -> resultsUrl = args[++i];
                 case "--unit-art" -> unitArtDir = new File(args[++i]);
                 case "--no-unit-art" -> unitArt = false;
@@ -145,6 +154,8 @@ public final class GatewayMain {
         // launch instead of a running server.
         S7ScenarioInput bout = null;
         S7ResultReporter reporter = null;
+        S7Seats.Request seatRequest = null;
+        File grantsFile = null;
         File boutFile = S7ScenarioInput.locate(scenario, scenarioInputFile);
         if (boutFile != null) {
             try {
@@ -166,6 +177,25 @@ public final class GatewayMain {
                 return;
             }
             LOGGER.info("Campaign bout {} ({}) from {}", bout.boutId(), bout.title(), boutFile);
+            File requestFile = S7Seats.locate(boutFile, seatRequestFile);
+            if (requestFile != null) {
+                try {
+                    seatRequest = S7Seats.read(requestFile, bout);
+                } catch (Exception e) {
+                    LOGGER.fatal("Cannot use {} as an {} document: {}", requestFile, S7Seats.REQUEST_CONTRACT,
+                          e.getMessage());
+                    System.exit(2);
+                    return;
+                }
+                if (!seatsEnabled) {
+                    LOGGER.fatal("--no-seats, but {} asks for human seats {}", requestFile, seatRequest.factions());
+                    System.exit(2);
+                    return;
+                }
+                grantsFile = new File(boutFile.getAbsoluteFile().getParentFile(), S7Seats.GRANTS_FILE);
+                LOGGER.info("Human seats requested: {} (join deadline {} s)", seatRequest.factions(),
+                      seatRequest.joinDeadlineSeconds());
+            }
             reporter = S7ResultReporter.fromEnvironment(System.getenv(), resultsUrl,
                   new File(boutFile.getAbsoluteFile().getParentFile(), RESULT_FILE));
         }
@@ -206,8 +236,9 @@ public final class GatewayMain {
 
         GameBridge bridge = new GameBridge(server, gateway).start();
         Runtime.getRuntime().addShutdownHook(new Thread(bridge::close, "Gateway bridge shutdown"));
+        SeatManager seats = null;
         if (seatsEnabled) {
-            SeatManager seats = gateway.newSeatManager(server, seatKey, seatGraceMillis);
+            seats = gateway.newSeatManager(server, seatKey, seatGraceMillis);
             Runtime.getRuntime().addShutdownHook(new Thread(seats::close, "Gateway seats shutdown"));
         }
 
@@ -224,6 +255,12 @@ public final class GatewayMain {
                     new S7Bout(bout, reporter).attach(game);
                 }
                 bridge.syncNow();
+                if (seatRequest != null) {
+                    S7SeatFallback fallback = openHumanSeats(seatRequest, bout, game, server, gateway, seats, seeder,
+                          spectators, grantsFile);
+                    Runtime.getRuntime().addShutdownHook(new Thread(fallback::close, "Gateway seat fallback"));
+                    break;
+                }
                 if (!bots) {
                     List<String> declared = seeder.connectDeclaredBots();
                     if (!declared.isEmpty()) {
@@ -241,6 +278,27 @@ public final class GatewayMain {
             } while (loop);
         }
         Thread.currentThread().join();
+    }
+
+    /**
+     * A bout's human seats, once its game is loaded: issue the join and spectator tokens, close the seats and the
+     * omniscient feed to anyone without them, give Princess every other combatant, arm the join deadline, and only
+     * then publish the grants for the manager (so every token in the file already works).
+     */
+    static S7SeatFallback openHumanSeats(S7Seats.Request request, S7ScenarioInput bout, Game game, Server server,
+          GatewayServer gateway, SeatManager seats, ScenarioSeeder seeder, boolean spectators, File grantsFile)
+          throws Exception {
+        S7Seats.Grants grants = S7Seats.issue(request, bout, game, spectators, Instant.now(), new SecureRandom());
+        seats.setGrants(grants);
+        gateway.setSpectatorToken(grants.spectatorToken());
+        List<String> princess = seeder.connectPrincessExcept(request.factions());
+        LOGGER.info("Princess flies {}; human seats {} wait for their join links until {}", princess,
+              grants.seats().stream().map(S7Seats.Grant::faction).toList(), grants.joinDeadline());
+        S7SeatFallback fallback = new S7SeatFallback(grants, seats, server, seeder::connectPrincessFor)
+              .start(Instant.now());
+        S7Seats.write(grants, grantsFile);
+        LOGGER.info("Seat grants written to {}", grantsFile);
+        return fallback;
     }
 
     /**

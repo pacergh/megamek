@@ -65,6 +65,10 @@ import megamek.logging.MMLogger;
  * seat's own feed, which the server filtered for that player. {@code resume} re-attaches to a seat by its token
  * (reload, dropped connection), {@code leave} gives the seat back.</p>
  *
+ * <p>A Solaris VII bout with human seats ({@link S7Seats}) closes both doors to strangers: the omniscient feed (and
+ * {@code /state}) only for a connection that opened {@code /ws?watch=<spectator token>}, and a seat only with its
+ * join token ({@code join} with {@code token}). A watcher stays read-only: commands are refused.</p>
+ *
  * <p>All socket writes go through one single-threaded executor, because Jetty's blocking {@code sendString} must
  * not be called concurrently on one session, and so the game thread never waits on a slow browser.</p>
  */
@@ -95,6 +99,8 @@ public final class GatewayServer implements AutoCloseable {
     private final Feed spectatorFeed = new Feed("spectators", this::send);
 
     private volatile boolean spectatorsAllowed = true;
+    /** A bout's spectator token: when set, only connections presenting it watch. */
+    private volatile @Nullable String spectatorToken;
     private volatile @Nullable SeatManager seats;
     private String clientIndex;
     private volatile BooleanSupplier gameAttached = () -> false;
@@ -138,7 +144,7 @@ public final class GatewayServer implements AutoCloseable {
             }
         });
         app.get("/state", ctx -> {
-            String snapshot = spectatorsAllowed ? spectatorFeed.latestSnapshot() : null;
+            String snapshot = mayWatch(ctx.queryParam("watch")) ? spectatorFeed.latestSnapshot() : null;
             ctx.contentType("application/json");
             ctx.result(snapshot != null ? snapshot : Frames.error("no-state", "No game state published yet"));
         });
@@ -173,11 +179,15 @@ public final class GatewayServer implements AutoCloseable {
             ws.onConnect(ctx -> {
                 ctx.enableAutomaticPings(15, TimeUnit.SECONDS);
                 Session session = new Session(connectionIds.incrementAndGet());
+                session.watcher = mayWatch(ctx.queryParam("watch"));
                 sessions.put(ctx, session);
-                LOGGER.info("Connection {} opened from {}", session.id, ctx.session.getRemoteAddress());
-                send(ctx, Frames.hello(session.id, gameAttached.getAsBoolean(), spectatorsAllowed, seats != null,
-                      (seats != null) && seats.requiresKey(), UnitArt.enabled()));
-                if (spectatorsAllowed) {
+                LOGGER.info("Connection {} opened from {}{}", session.id, ctx.session.getRemoteAddress(),
+                      (spectatorToken == null) ? "" : (session.watcher ? " (watch link)" : " (no watch link)"));
+                SeatManager seatManager = seats;
+                send(ctx, Frames.hello(session.id, gameAttached.getAsBoolean(), session.watcher, seatManager != null,
+                      (seatManager != null) && seatManager.requiresKey(), UnitArt.enabled(),
+                      (seatManager != null) && (seatManager.grants() != null), spectatorToken != null));
+                if (session.watcher) {
                     session.feed = spectatorFeed;
                     spectatorFeed.subscribe(ctx);
                 }
@@ -227,6 +237,8 @@ public final class GatewayServer implements AutoCloseable {
         volatile @Nullable Feed feed;
         volatile @Nullable Seat seat;
         volatile boolean claiming;
+        /** Whether this connection may follow the omniscient feed (always, unless the bout has a watch link). */
+        volatile boolean watcher;
 
         Session(int id) {
             this.id = id;
@@ -299,6 +311,7 @@ public final class GatewayServer implements AutoCloseable {
         Integer playerId = request.hasNonNull("playerId") ? request.get("playerId").asInt() : null;
         String playerName = request.hasNonNull("player") ? request.get("player").asText() : null;
         String key = request.hasNonNull("key") ? request.get("key").asText() : null;
+        String joinToken = request.hasNonNull("token") ? request.get("token").asText() : null;
         if ((playerId == null) && (playerName == null)) {
             send(ctx, Frames.error("bad-request", "join needs a playerId or a player name"));
             return;
@@ -306,7 +319,7 @@ public final class GatewayServer implements AutoCloseable {
         session.claiming = true;
         seatWorker.execute(() -> {
             try {
-                Seat seat = manager.claim(playerId, playerName, key);
+                Seat seat = manager.claim(playerId, playerName, key, joinToken);
                 if (!sessions.containsKey(ctx)) {
                     // The browser went away while the seat was being opened; the sweeper releases it after the grace.
                     return;
@@ -360,7 +373,7 @@ public final class GatewayServer implements AutoCloseable {
             seatWorker.execute(() -> manager.release(seat));
         }
         send(ctx, Frames.left(seat.playerId()));
-        if (spectatorsAllowed) {
+        if (session.watcher) {
             session.feed = spectatorFeed;
             spectatorFeed.subscribe(ctx);
         }
@@ -443,6 +456,23 @@ public final class GatewayServer implements AutoCloseable {
      */
     public void setSpectatorsAllowed(boolean allowed) {
         this.spectatorsAllowed = allowed;
+    }
+
+    /**
+     * A bout's spectator token ({@link S7Seats.Grants#spectatorToken()}): from now on a connection watches only when
+     * it presents it. Null opens watching to everyone again (unless spectators are off).
+     */
+    public void setSpectatorToken(@Nullable String token) {
+        this.spectatorToken = token;
+    }
+
+    /** May a connection presenting this watch token (or none) follow the omniscient feed? */
+    boolean mayWatch(@Nullable String presented) {
+        if (!spectatorsAllowed) {
+            return false;
+        }
+        String token = spectatorToken;
+        return (token == null) || S7Seats.tokenEquals(token, presented);
     }
 
     public void setGameAttachedSupplier(BooleanSupplier gameAttached) {
