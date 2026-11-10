@@ -43,7 +43,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
-/** T1 live bout: a 4v4 at Defiance Arena, the north and south gates (see {@link S7LiveBouts}). */
+/** T1 live bout: a 4v4 at Defiance Arena, the west and east gates (see {@link S7LiveBouts}). */
 class S7LiveDefianceTest {
 
     @TempDir

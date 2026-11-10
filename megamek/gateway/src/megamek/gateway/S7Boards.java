@@ -60,7 +60,13 @@ import megamek.logging.MMLogger;
  *   document's board is its scenario's own map line (the same board), so it is left as loaded.</li>
  *   <li><b>The zones.</b> A {@code /3} side that names a {@code zone} deploys there: every player on the side gets the
  *   board's painted deployment zone as its starting position, so teams start apart and a multi-format arena seats
- *   each side in its own pen. A zone the board does not have is ignored with a warning (the side keeps its edge).</li>
+ *   each side in its own pen.</li>
+ *   <li><b>The entrances: west and east</b> (confirmed by John 2026-11-10, design doc §10). Every other side, of any
+ *   version, enters from the west (side A, and every odd-numbered side of a free-for-all: a, c, e, ...) or the east
+ *   (b, d, f, ...): on the campaign's own boards through their painted entrances (zone 1 west, zone 2 east), on a stock
+ *   board (a district's main, a Reaches venue) along that map edge, whatever edge the scenario named.</li>
+ *   <li><b>Ishiyama</b> ({@link S7Ishiyama}): a random layout of its cavern tiles for each bout, and every combatant at
+ *   a random start of its own.</li>
  * </ul>
  */
 public final class S7Boards {
@@ -88,16 +94,7 @@ public final class S7Boards {
             board.load(resolve(input.board()));
             return board;
         }
-        List<Board> tiles = new ArrayList<>();
-        for (String path : input.boardTiles().boards()) {
-            Board tile = new Board();
-            tile.load(resolve(path));
-            tiles.add(tile);
-        }
-        int cols = input.boardTiles().cols();
-        int rows = tiles.size() / cols;
-        return BoardUtilities.combine(tiles.getFirst().getWidth(), tiles.getFirst().getHeight(), cols, rows,
-              tiles.toArray(new Board[0]), MapSettings.MEDIUM_GROUND);
+        return assemble(input.boardTiles().boards(), input.boardTiles().cols());
     }
 
     /**
@@ -106,39 +103,79 @@ public final class S7Boards {
      */
     public static List<String> apply(Game game, S7ScenarioInput input) {
         List<String> applied = new ArrayList<>();
-        if (!input.isMultiUnit()) {
-            return applied;
+        boolean ishiyama = S7Ishiyama.isIshiyama(input);
+        Board board;
+        if (ishiyama || input.isMultiUnit()) {
+            List<String> tiles = ishiyama ? S7Ishiyama.layout(input.boutId(),
+                  S7Ishiyama.tileSet(Configuration.boardsDir())) : null;
+            board = ishiyama ? assemble(tiles, S7Ishiyama.COLS) : load(input);
+            Board previous = game.getBoard(0);
+            board.setBoardId(0);
+            board.setMapName(ishiyama ? "Ishiyama (" + S7Ishiyama.describe(tiles) + ")" : input.board());
+            if (ishiyama) {
+                // Before the board is anyone's: every combatant's random start is painted into it.
+                applied.add(String.format("Ishiyama: this bout's layout %s (%dx%d, random per bout; Player's Book "
+                      + "p.54)", S7Ishiyama.describe(tiles), board.getWidth(), board.getHeight()));
+                applied.addAll(S7Ishiyama.scatter(game, board, input));
+            } else {
+                applied.add(String.format("board %s (%dx%d)%s%s", input.board(), board.getWidth(), board.getHeight(),
+                      (input.boardTiles() == null) ? "" : (", " + input.boardTiles().boards().size() + " tiles"),
+                      ((previous != null) && ((previous.getWidth() != board.getWidth())
+                            || (previous.getHeight() != board.getHeight()))) ? ", replacing the scenario's map" : ""));
+            }
+            game.setBoard(0, board);
+            if (ishiyama) {
+                return applied;
+            }
+        } else {
+            board = game.getBoard(0);
         }
-        Board board = load(input);
-        Board previous = game.getBoard(0);
-        board.setBoardId(0);
-        board.setMapName(input.board());
-        game.setBoard(0, board);
-        applied.add(String.format("board %s (%dx%d)%s%s", input.board(), board.getWidth(), board.getHeight(),
-              (input.boardTiles() == null) ? "" : (", " + input.boardTiles().boards().size() + " tiles"),
-              ((previous != null) && ((previous.getWidth() != board.getWidth())
-                    || (previous.getHeight() != board.getHeight()))) ? ", replacing the scenario's map" : ""));
-        for (S7ScenarioInput.Side side : input.sides()) {
-            if (side.zone() == null) {
-                continue;
+        boolean ours = (input.board() != null) && input.board().replace('\\', '/').startsWith(S7ArenaBoards.PACK + "/");
+        List<S7ScenarioInput.Side> sides = input.sides();
+        for (int i = 0; i < sides.size(); i++) {
+            S7ScenarioInput.Side side = sides.get(i);
+            boolean west = (i % 2) == 0;
+            int zone = 0;
+            String where;
+            if ((side.zone() != null) && !board.getCustomDeploymentZone(side.zone()).isEmpty()) {
+                zone = side.zone();
+                where = "zone " + zone;
+            } else if (ours && !board.getCustomDeploymentZone(west ? 1 : 2).isEmpty()) {
+                zone = west ? 1 : 2;
+                where = (west ? "the west" : "the east") + " entrance (zone " + zone + ")";
+            } else {
+                if (side.zone() != null) {
+                    LOGGER.warn("Side {}: the board has no deployment zone {}; it enters from the {}",
+                          side.side().toUpperCase(), side.zone(), west ? "west" : "east");
+                }
+                where = (west ? "the west" : "the east") + " edge";
             }
-            Set<Coords> hexes = board.getCustomDeploymentZone(side.zone());
-            if (hexes.isEmpty()) {
-                LOGGER.warn("Side {}: the board has no deployment zone {}; it deploys on its edge {}",
-                      side.side().toUpperCase(), side.zone(), side.deploy());
-                continue;
-            }
-            int startingPos = Board.encodeCustomDeploymentZoneID(side.zone());
+            int startingPos = (zone > 0) ? Board.encodeCustomDeploymentZoneID(zone)
+                  : (west ? Board.START_W : Board.START_E);
             List<String> players = new ArrayList<>();
             for (S7ScenarioInput.Combatant combatant : side.units()) {
                 Player player = playerOf(game, combatant);
                 player.setStartingPos(startingPos);
                 players.add(player.getName());
             }
-            applied.add(String.format("side %s in zone %d (%d hexes): %s", side.side().toUpperCase(), side.zone(),
-                  hexes.size(), String.join(", ", players)));
+            applied.add(String.format("side %s from %s%s: %s", side.side().toUpperCase(), where,
+                  (zone > 0) ? " (" + board.getCustomDeploymentZone(zone).size() + " hexes)" : "",
+                  String.join(", ", players)));
         }
         return applied;
+    }
+
+    /** Tiles assembled the way MMS assembles them, {@code cols} wide. */
+    static Board assemble(List<String> paths, int cols) {
+        List<Board> tiles = new ArrayList<>();
+        for (String path : paths) {
+            Board tile = new Board();
+            tile.load(resolve(path));
+            tiles.add(tile);
+        }
+        int rows = tiles.size() / cols;
+        return BoardUtilities.combine(tiles.getFirst().getWidth(), tiles.getFirst().getHeight(), cols, rows,
+              tiles.toArray(new Board[0]), MapSettings.MEDIUM_GROUND);
     }
 
     /** The player a combatant's unit belongs to (its faction, as MMS made it). */

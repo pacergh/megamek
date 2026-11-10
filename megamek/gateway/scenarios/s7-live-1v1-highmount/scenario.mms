@@ -11,7 +11,7 @@ map: "Solaris VII Arenas/16x17 The Highmount.board"
 
 factions:
   - name: "Blackhearts: Kai Vance"
-    deploy: N
+    deploy: W
     units:
       - fullname: "Jenner JR7-D"
         id: 101
@@ -23,7 +23,7 @@ factions:
           hits: 1
 
   - name: "Starlight Racers: Dex Orlov"
-    deploy: S
+    deploy: E
     units:
       - fullname: "Commando COM-2D"
         id: 201

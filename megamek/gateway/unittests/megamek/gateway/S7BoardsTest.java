@@ -73,6 +73,7 @@ class S7BoardsTest {
         assertEquals(30, game.getBoard(0).getWidth(), "the scenario's own map (the Coliseum)");
         List<String> applied = S7Boards.apply(game, input);
         assertEquals(3, applied.size(), applied.toString());
+        assertTrue(applied.get(1).contains("zone 1") && applied.get(2).contains("zone 2"), applied.toString());
         Board board = game.getBoard(0);
         assertEquals(36, board.getWidth());
         assertEquals(25, board.getHeight());
@@ -112,10 +113,14 @@ class S7BoardsTest {
     }
 
     @Test
-    void aDuelsBoardIsItsScenariosOwnMap() throws Exception {
+    void aDuelsBoardIsItsScenariosOwnMapAndItsSidesEnterWestAndEast() throws Exception {
         Game game = S7ScenarioInputTest.loadGame(S7ScenarioInputTest.SAMPLE_V2_MMS);
         Board before = game.getBoard(0);
-        assertEquals(List.of(), S7Boards.apply(game, S7ScenarioInput.read(S7ScenarioInputTest.SAMPLE_V2_INPUT)));
+        S7ScenarioInput input = S7ScenarioInput.read(S7ScenarioInputTest.SAMPLE_V2_INPUT);
+        List<String> applied = S7Boards.apply(game, input);
         assertTrue(before == game.getBoard(0));
+        // R3: a stock board (here AGoAC's Grassland) - its west and east edges, whatever the MMS said (N/S).
+        assertEquals(List.of(Board.START_W, Board.START_E), input.seats().stream()
+              .map(seat -> S7Boards.playerOf(game, seat.combatant()).getStartingPos()).toList(), applied.toString());
     }
 }

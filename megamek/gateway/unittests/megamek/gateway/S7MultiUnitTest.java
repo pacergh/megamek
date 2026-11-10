@@ -102,7 +102,7 @@ class S7MultiUnitTest {
         S7ScenarioInput input = S7ScenarioInput.read(new File(FFA_DIR, S7ScenarioInput.SIDECAR_NAME));
         assertTrue(input.isFreeForAll());
         assertEquals(List.of("a", "b", "c", "d"), input.sides().stream().map(S7ScenarioInput.Side::side).toList());
-        assertEquals(List.of("N", "S", "E", "W"), input.sides().stream().map(S7ScenarioInput.Side::deploy).toList());
+        assertEquals(List.of("W", "E", "W", "E"), input.sides().stream().map(S7ScenarioInput.Side::deploy).toList());
         assertEquals(List.of("a", "b", "c", "d"), input.seats().stream().map(S7ScenarioInput.Seat::label).toList());
     }
 

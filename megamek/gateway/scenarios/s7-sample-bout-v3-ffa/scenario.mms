@@ -14,7 +14,7 @@ map: "Solaris VII Maps/30x17 Coliseum.board"
 factions:
   - name: "Blackhearts: Kai Vance"
     team: 0
-    deploy: N
+    deploy: W
     units:
       - fullname: "Wolverine WVR-6R"
         id: 101
@@ -27,7 +27,7 @@ factions:
 
   - name: "Starlight Racers: Dex Orlov"
     team: 0
-    deploy: S
+    deploy: E
     units:
       - fullname: "Shadow Hawk SHD-2H"
         id: 201
@@ -40,7 +40,7 @@ factions:
 
   - name: "Blackhearts: Mara Quist"
     team: 0
-    deploy: E
+    deploy: W
     bot:
       selfpreservation: 5
       fallshame: 5
@@ -61,7 +61,7 @@ factions:
 
   - name: "Rook"
     team: 0
-    deploy: W
+    deploy: E
     bot:
       selfpreservation: 5
       fallshame: 5

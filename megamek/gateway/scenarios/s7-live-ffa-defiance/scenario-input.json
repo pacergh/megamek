@@ -10,7 +10,7 @@
   "sides": [
     {
       "side": "a",
-      "deploy": "N",
+      "deploy": "W",
       "zone": 5,
       "units": [
         {
@@ -66,7 +66,7 @@
     },
     {
       "side": "b",
-      "deploy": "S",
+      "deploy": "E",
       "zone": 8,
       "units": [
         {
@@ -107,7 +107,7 @@
     },
     {
       "side": "c",
-      "deploy": "E",
+      "deploy": "W",
       "zone": 6,
       "units": [
         {
@@ -137,7 +137,7 @@
     },
     {
       "side": "d",
-      "deploy": "W",
+      "deploy": "E",
       "zone": 7,
       "units": [
         {
@@ -167,7 +167,7 @@
     },
     {
       "side": "e",
-      "deploy": "NE",
+      "deploy": "W",
       "zone": 1,
       "units": [
         {
@@ -197,7 +197,7 @@
     },
     {
       "side": "f",
-      "deploy": "SW",
+      "deploy": "E",
       "zone": 2,
       "units": [
         {

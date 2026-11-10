@@ -11,7 +11,7 @@ map: "AGoAC Maps/16x17 Grassland 2.board"
 
 factions:
   - name: "Blackhearts: Kai Vance"
-    deploy: N
+    deploy: W
     units:
       - fullname: "Wolverine WVR-6R"
         id: 101
@@ -23,7 +23,7 @@ factions:
           hits: 1
 
   - name: "Starlight Racers: Dex Orlov"
-    deploy: S
+    deploy: E
     units:
       - fullname: "Shadow Hawk SHD-2H"
         id: 201

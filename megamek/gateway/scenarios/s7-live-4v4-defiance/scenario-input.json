@@ -10,7 +10,7 @@
   "sides": [
     {
       "side": "a",
-      "deploy": "N",
+      "deploy": "W",
       "zone": 1,
       "units": [
         {
@@ -135,7 +135,7 @@
     },
     {
       "side": "b",
-      "deploy": "S",
+      "deploy": "E",
       "zone": 2,
       "units": [
         {

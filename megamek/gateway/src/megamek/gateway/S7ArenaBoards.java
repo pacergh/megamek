@@ -62,8 +62,9 @@ import megamek.common.board.Coords;
  * hand-edit the file in the board editor and change its header line {@code # s7-generated:} to
  * {@code # s7-hand-edited:}, after which the generator leaves it alone (unless {@code --force}).</p>
  *
- * <p>Sizes by class, the terrain mix of every theme, the deployment zones and the seeds are
- * {@code [app-written — confirm with John]}: the themes and classes are canon (design doc §10), the boards are not.
+ * <p>Sizes by class (Class 1 16x17, 2 22x19, 3 26x21, 4 30x21, Defiance Arena 36x25), the terrain mix of every theme
+ * and the seeds are {@code [canon — confirmed 2026-11-10]} (design doc §10), as are the entrances: zone 1 on the west
+ * edge (side A), zone 2 on the east (side B); Defiance keeps its eight zones, its team gates west and east.
  * Class 1 boards mix jump features with ground routes: every jump shortcut has a walkable, if longer or more exposed,
  * way round (a ramp, a bridge, an alley).</p>
  */
@@ -74,13 +75,13 @@ public final class S7ArenaBoards {
 
     /** The arena-to-board map's file name and version. */
     public static final String MAP_FILE = "arena-boards.json";
-    public static final String MAP_VERSION = "s7.arena-boards/1";
+    public static final String MAP_VERSION = "s7.arena-boards/2";
 
     /** The header line that marks a board this generator may rewrite; hand-edited boards say {@link #HAND_EDITED}. */
     static final String GENERATED = "# s7-generated: ";
     static final String HAND_EDITED = "# s7-hand-edited: ";
 
-    static final String FLAG = "[app-written — confirm with John]";
+    static final String FLAG = "[canon — confirmed 2026-11-10]";
 
     /** [app-written — confirm with John] Board size by class: Class 1 small and tight, 2-3 mid to large, 4 large. */
     static final Map<Integer, int[]> SIZE_BY_CLASS = Map.of(1, new int[] { 16, 17 }, 2, new int[] { 22, 19 }, 3,
@@ -138,7 +139,8 @@ public final class S7ArenaBoards {
 
     /**
      * The 25 arenas in roster order. The mains keep their canonical stock boards: Ishiyama is four of the
-     * {@code solaris/} pack's 10x10 cavern tiles, 2x2 (which four is {@code [app-written — confirm with John]}); Davion
+     * {@code solaris/} pack's 10x10 cavern tiles, 2x2 (here a sample layout; each bout draws its own, {@link S7Ishiyama});
+     * Davion
      * Arena is Boreal Reach (the pack's Davion arena); Steiner Stadium the 30x17 Coliseum (the larger main that fits).
      */
     public static final List<Arena> ARENAS = List.of(
@@ -203,6 +205,68 @@ public final class S7ArenaBoards {
           new Arena("defiance-arena", "Defiance Arena", "silesia", 4,
                 "vast sectioned coliseum, multiple deployment zones for 2v2/3v3/4v4/FFA", true, null, List.of(), 0,
                 3504, S7ArenaBoards::defiance));
+
+    /**
+     * What each arena's board is, for the battle-planning screen (s7.arena-boards/2 {@code description}): the twenty
+     * generated boards as their painters draw them, the mains as their stock boards are. The battle-planning screen
+     * shows it to both sides before a bout launches.
+     */
+    static final Map<String, String> DESCRIPTIONS = Map.ofEntries(
+          Map.entry("jungle", "MegaMek's Jungle arena: dense woods and foliage over a 30x17 field, sight lines a few "
+                + "hexes long; ambush country."),
+          Map.entry("celestial", "A grand paved plaza: long open firing lanes, tower bases (hardened buildings) for "
+                + "cover, a raised central dais."),
+          Map.entry("ceres-bowl", "A clean municipal stadium: a paved bowl with low walls, its floor sunk a level in "
+                + "the middle, mixed cover."),
+          Map.entry("piers", "Pontoon platforms over deep channels (depth 3): plank bridges link every platform for "
+                + "ground movers, houseboat roofs give jumpers a perch; boardwalks run the north and south edges."),
+          Map.entry("labyrinth", "A rubble-choked tenement warren: one-hex lanes between solid blocks, blind corners, "
+                + "fights at point-blank range."),
+          Map.entry("davion-arena", "Boreal Reach, the Davion arena: a 26x12 ice field, open and flat; a stand-up "
+                + "fight with little to hide behind."),
+          Map.entry("achernar-yards", "Dockside hardstands: gantry cranes, warehouse walls for hard cover, long lanes "
+                + "between them."),
+          Map.entry("highmount", "Mesa tiers three levels apart (0, 3 and 6): jumpers scale the drops, switchback ramps "
+                + "one level a hex carry everyone else; rooftops on the terrace, windswept scrub."),
+          Map.entry("sortek", "A dense commercial core: office blocks, open plazas and a sunken transit cut across the "
+                + "middle."),
+          Map.entry("guzman-grounds", "A flat slum clearing strewn with rubble: a bare killing floor, almost no "
+                + "cover."),
+          Map.entry("ishiyama", "Underground caverns and tunnels between walls of impassable rock, with standing "
+                + "water: assembled at random from the Ishiyama tiles for each bout, and every combatant starts at "
+                + "a random spot (Player's Book p.54)."),
+          Map.entry("white-lotus", "A spotless white-stone duel floor ringed by a wall: open, no cover at all."),
+          Map.entry("warren", "Tenement blocks two to three floors high (rooftops and fire escapes for jumpers) over "
+                + "a ground-level alley network, the fast but exposed route."),
+          Map.entry("luthien-hall", "A civic parade ground and memorial park: long avenues, monuments for cover."),
+          Map.entry("shrine-grounds", "Shrine courtyards and statuary cut by shallow water channels, crossed at "
+                + "fords."),
+          Map.entry("factory", "The Factory, a converted shuttlecraft plant: an industrial maze of buildings, cover and "
+                + "catwalks on a 24x21 board."),
+          Map.entry("irian", "A glass-steel plaza: broad paved approaches, planter cover, open lanes."),
+          Map.entry("allman-pit", "High-rises walling a canyon: avenues, cross-alleys and courtyards."),
+          Map.entry("docklands", "Burned-out warehouses and toppled cranes: water gaps and rubble for jumpers to clear, "
+                + "catwalks and loading ramps as the ground route."),
+          Map.entry("scrapworks", "An open industrial wasteland: slag heaps and scrap hills, magma pools and fuel tanks "
+                + "underfoot."),
+          Map.entry("steiner-stadium", "The 30x17 Coliseum: a grand open stadium floor with hazards set for the "
+                + "crowd."),
+          Map.entry("black-thorne", "A kept-clean riverside strip: mixed blocks and parks, honest terrain."),
+          Map.entry("shieldhall", "Lake islets and the raised Thor's Shieldhall terrace: jumpers hop the islets, park "
+                + "causeways and long footbridges connect them for everyone else."),
+          Map.entry("riverside", "A waterfront esplanade: the river along the west edge (landing stages up to the "
+                + "seawall's stairs), promenades, seawall cover, villas, clean lanes."),
+          Map.entry("defiance-arena", "A vast sectioned coliseum: hardened two-floor section walls split the floor "
+                + "into a 3x3 grid with wide gaps; eight entrances (the west and east gates for team bouts, the "
+                + "north and south gates, four corner pens for a melee)."));
+
+    public static String description(Arena arena) {
+        String d = DESCRIPTIONS.get(arena.key());
+        if (d == null) {
+            throw new IllegalStateException("No description for " + arena.key());
+        }
+        return d;
+    }
 
     public static Arena arena(String key) {
         return ARENAS.stream().filter(a -> a.key().equals(key)).findFirst()
@@ -439,14 +503,14 @@ public final class S7ArenaBoards {
     // Common layouts ---------------------------------------------------------------------------------------------------
 
     /**
-     * The duel zones every board has: zone 1 along the north edge, zone 2 along the south, {@code depth} rows each.
-     * A team bout's side A deploys in 1, side B in 2.
+     * The entrances every board has (confirmed 2026-11-10): zone 1 along the west edge, zone 2 along the east,
+     * {@code depth} columns each. A bout's side A enters from 1, side B from 2 (a free-for-all alternates them).
      */
-    static void duelZones(Canvas c, int depth, String north, String south) {
-        c.rect(0, 0, c.width - 1, depth - 1, zone(1));
-        c.rect(0, c.height - depth, c.width - 1, c.height - 1, zone(2));
-        c.zoneLabels.put(1, north);
-        c.zoneLabels.put(2, south);
+    static void duelZones(Canvas c, int depth, String west, String east) {
+        c.rect(0, 0, depth - 1, c.height - 1, zone(1));
+        c.rect(c.width - depth, 0, c.width - 1, c.height - 1, zone(2));
+        c.zoneLabels.put(1, west);
+        c.zoneLabels.put(2, east);
     }
 
     /** A block of buildings (one building per hex, so each can fall alone). */
@@ -456,7 +520,7 @@ public final class S7ArenaBoards {
     }
 
     // -----------------------------------------------------------------------------------------------------------------
-    // The twenty boards. Each painter starts from bare level-0 ground. [app-written — confirm with John] all of them.
+    // The twenty boards. Each painter starts from bare level-0 ground. [canon — confirmed 2026-11-10] all of them.
     // -----------------------------------------------------------------------------------------------------------------
 
     /** Class 1, The Piers: pontoon platforms over deep channels, plank bridges between them, houseboat roofs. */
@@ -491,7 +555,7 @@ public final class S7ArenaBoards {
                 c.rect(xs[i] + 4, py + 1, xs[i + 1] - 1, py + 1, BRIDGE);
             }
         }
-        duelZones(c, 3, "North quay", "South quay");
+        duelZones(c, 3, "West quay", "East quay");
     }
 
     /** Class 2, The Ceres Bowl: a clean municipal stadium, low walls, a sunken floor. */
@@ -512,7 +576,7 @@ public final class S7ArenaBoards {
         c.rect(7, 8, 8, 8, building(2, 1));
         c.rect(13, 10, 14, 10, building(2, 1));
         c.scatter(3, 4, c.width - 4, c.height - 5, 0.04, building(1, 1));
-        duelZones(c, 3, "North stand", "South stand");
+        duelZones(c, 3, "West stand", "East stand");
     }
 
     /** Class 3, The Celestial: a grand plaza, long paved lanes, tower bases for cover, a central dais. */
@@ -529,7 +593,7 @@ public final class S7ArenaBoards {
         // the central dais: a raised ring and its top
         c.ellipse(c.width / 2.0, c.height / 2.0, 3.6, 3.0, elevation(1));
         c.ellipse(c.width / 2.0, c.height / 2.0, 2.0, 1.6, elevation(2));
-        duelZones(c, 3, "North steps", "South steps");
+        duelZones(c, 3, "West steps", "East steps");
     }
 
     /** Class 4, The Labyrinth: a rubble-choked warren of tenements, one-hex lanes, blind corners. */
@@ -555,7 +619,7 @@ public final class S7ArenaBoards {
                 building(3, 2).apply(c, x, y);
             }
         }
-        duelZones(c, 3, "North gate", "South gate");
+        duelZones(c, 3, "West gate", "East gate");
     }
 
     /** Class 1, The Highmount: mesa tiers three levels apart (jump), switchback ramps between them (walk). */
@@ -584,8 +648,8 @@ public final class S7ArenaBoards {
         c.rect(10, 14, 11, 14, building(1, 2));
         // windswept scrub
         c.scatter(0, 0, c.width - 1, c.height - 1, 0.06, ROUGH);
-        // the north zone runs along the terrace (level 3), the south along the foot
-        duelZones(c, 2, "North terrace", "South foot");
+        // the entrances: west and east, across the terrace and down to the foot
+        duelZones(c, 2, "West ridge", "East ridge");
     }
 
     /** Class 2, The Sortek: office blocks, plazas, a sunken transit cut. */
@@ -604,7 +668,7 @@ public final class S7ArenaBoards {
         c.rect(14, 0, 14, c.height - 1, ROAD);
         c.rect(7, 9, 7, 9, elevation(0));
         c.rect(14, 9, 14, 9, elevation(0));
-        duelZones(c, 3, "North plaza", "South plaza");
+        duelZones(c, 3, "West plaza", "East plaza");
     }
 
     /** Class 3, Achernar Yards: hardstands, gantry cranes, warehouse walls, long lanes. */
@@ -622,14 +686,14 @@ public final class S7ArenaBoards {
             c.rect(g[0] - 1, g[1] - 1, g[0] + 1, g[1] + 1, INDUSTRIAL);
             building(4, 5).apply(c, g[0], g[1]);
         }
-        duelZones(c, 3, "North hardstand", "South hardstand");
+        duelZones(c, 3, "West hardstand", "East hardstand");
     }
 
     /** Class 4, Guzman Grounds: a flat clearing strewn with rubble, a bare killing floor. */
     static void guzmanGrounds(Canvas c) {
         c.scatter(0, 3, c.width - 1, c.height - 4, 0.14, rubble(1));
         c.scatter(0, 3, c.width - 1, c.height - 4, 0.03, ROUGH);
-        duelZones(c, 3, "North shanties", "South shanties");
+        duelZones(c, 3, "West shanties", "East shanties");
     }
 
     /** Class 4, The White Lotus: a white-stone duel floor, ringed by a wall, open, no cover. */
@@ -643,7 +707,7 @@ public final class S7ArenaBoards {
                 building(4, 2).apply(cv, x, y);
             }
         });
-        duelZones(c, 3, "North gate", "South gate");
+        duelZones(c, 3, "West gate", "East gate");
     }
 
     /** Class 1, The Warren: tenement blocks two-three floors (rooftops), an alley network on the ground. */
@@ -661,7 +725,7 @@ public final class S7ArenaBoards {
             }
         });
         c.scatter(0, 3, c.width - 1, c.height - 4, 0.04, rubble(1));
-        duelZones(c, 2, "North alleys", "South alleys");
+        duelZones(c, 2, "West alleys", "East alleys");
     }
 
     /** Class 3, Luthien Hall: a parade ground, long avenues, a memorial park, monuments. */
@@ -680,7 +744,7 @@ public final class S7ArenaBoards {
         // the hall itself, east
         c.rect(23, 6, 25, 14, building(4, 3));
         c.rect(23, 9, 25, 11, PAVEMENT);
-        duelZones(c, 3, "North avenue", "South avenue");
+        duelZones(c, 3, "West avenue", "East avenue");
     }
 
     /** Class 2, The Shrine Grounds: courtyards, statuary, shallow water channels with fords. */
@@ -703,7 +767,7 @@ public final class S7ArenaBoards {
         c.rect(9, 2, 12, 3, building(1, 2));
         c.rect(9, 15, 12, 16, building(1, 2));
         c.scatter(0, 0, c.width - 1, c.height - 1, 0.04, PLANTER);
-        duelZones(c, 2, "North courtyard", "South courtyard");
+        duelZones(c, 2, "West courtyard", "East courtyard");
     }
 
     /** Class 3, The Irian: a glass-steel plaza, broad approaches, planter cover, open lanes. */
@@ -720,7 +784,7 @@ public final class S7ArenaBoards {
         }
         c.rect(0, 3, c.width - 1, 3, ROAD);
         c.rect(0, 17, c.width - 1, 17, ROAD);
-        duelZones(c, 3, "North approach", "South approach");
+        duelZones(c, 3, "West approach", "East approach");
     }
 
     /** Class 2, The Allman Pit: high-rises walling a canyon, avenues, cross-alleys, courtyards. */
@@ -739,7 +803,7 @@ public final class S7ArenaBoards {
         block(c, 14, 8, 16, 10, 2, 2, 3);
         c.rect(6, 9, 6, 9, PAVEMENT);
         c.rect(15, 9, 15, 9, PAVEMENT);
-        duelZones(c, 3, "North end", "South end");
+        duelZones(c, 3, "West end", "East end");
     }
 
     /** Class 1, The Docklands: burned-out warehouses, toppled cranes, water gaps, catwalks, loading ramps. */
@@ -762,7 +826,7 @@ public final class S7ArenaBoards {
         // a loading ramp up to a dock roof, one level a hex
         c.rect(8, 8, 8, 9, elevation(1));
         c.rect(9, 8, 10, 9, elevation(2));
-        duelZones(c, 2, "North wharf", "South wharf");
+        duelZones(c, 2, "West wharf", "East wharf");
     }
 
     /** Class 4, The Scrapworks: an open wasteland, slag heaps and scrap hills, hazards underfoot. */
@@ -783,7 +847,7 @@ public final class S7ArenaBoards {
         FUEL_TANK.apply(c, 19, 7);
         c.rect(3, 5, 4, 6, INDUSTRIAL);
         c.rect(25, 15, 26, 16, INDUSTRIAL);
-        duelZones(c, 3, "North spoil", "South spoil");
+        duelZones(c, 3, "West spoil", "East spoil");
     }
 
     /** Class 2, The Black Thorne: a riverside strip, mixed blocks and parks, honest terrain. */
@@ -797,7 +861,7 @@ public final class S7ArenaBoards {
         c.rect(10, 4, 14, 7, woods(false));
         c.rect(2, 11, 6, 14, woods(false));
         c.rect(4, 12, 4, 12, woods(true));
-        duelZones(c, 3, "North embankment", "South embankment");
+        duelZones(c, 3, "West embankment", "East embankment");
     }
 
     /** Class 1, Shieldhall: lake islets, the raised terrace, causeways and footbridges. */
@@ -826,7 +890,7 @@ public final class S7ArenaBoards {
         // the terrace, whose north face is a jump)
         c.rect(3, 6, 3, 9, BRIDGE);
         c.rect(13, 7, 13, 9, BRIDGE);
-        duelZones(c, 2, "North lawn", "South lawn");
+        duelZones(c, 2, "West lawn", "East lawn");
     }
 
     /** Class 3, The Riverside: an esplanade, promenades, seawall cover, the water along the west. */
@@ -846,13 +910,17 @@ public final class S7ArenaBoards {
         block(c, 19, 4, 23, 7, 2, 2, 3);
         block(c, 19, 13, 23, 16, 2, 2, 3);
         c.rect(9, 8, 11, 12, PLANTER);
-        duelZones(c, 3, "North promenade", "South promenade");
+        // R3: the west entrance is the river landing - landing stages across the shallows to the seawall's stairs
+        for (int y = 0; y < c.height; y += 5) {
+            c.rect(3, y, 4, y, clear(0).and(PAVEMENT));
+        }
+        duelZones(c, 3, "West landing", "East promenade");
     }
 
     /**
      * Class 4 multi-format, Defiance Arena: a vast coliseum floor in sections. Section walls (hardened, two floors)
-     * split it into a 3x3 grid with wide gaps; eight deployment zones: north and south (team bouts, zones 1-2), west
-     * and east (3-4), and the four corner pens (5-8), so a grand melee of up to eight (more share pens) starts apart.
+     * split it into a 3x3 grid with wide gaps; eight deployment zones: west and east (team bouts, zones 1-2), north
+     * and south (3-4), and the four corner pens (5-8), so a grand melee of up to eight (more share pens) starts apart.
      */
     static void defiance(Canvas c) {
         c.all(PAVEMENT);
@@ -877,19 +945,19 @@ public final class S7ArenaBoards {
         }
         // the crowd's hazards: a few rubble drifts by the walls
         c.scatter(3, 3, w - 4, h - 4, 0.03, rubble(1));
-        // zones: north/south bands for team bouts, west/east, and the corner pens for a melee
-        c.rect(5, 0, w - 6, 1, zone(1));
-        c.rect(5, h - 2, w - 6, h - 1, zone(2));
-        c.rect(0, 5, 1, h - 6, zone(3));
-        c.rect(w - 2, 5, w - 1, h - 6, zone(4));
+        // zones: the west/east gates for team bouts, north/south, and the corner pens for a melee
+        c.rect(0, 5, 1, h - 6, zone(1));
+        c.rect(w - 2, 5, w - 1, h - 6, zone(2));
+        c.rect(5, 0, w - 6, 1, zone(3));
+        c.rect(5, h - 2, w - 6, h - 1, zone(4));
         c.rect(0, 0, 3, 3, zone(5));
         c.rect(w - 4, 0, w - 1, 3, zone(6));
         c.rect(0, h - 4, 3, h - 1, zone(7));
         c.rect(w - 4, h - 4, w - 1, h - 1, zone(8));
-        c.zoneLabels.put(1, "North gate");
-        c.zoneLabels.put(2, "South gate");
-        c.zoneLabels.put(3, "West gate");
-        c.zoneLabels.put(4, "East gate");
+        c.zoneLabels.put(1, "West gate");
+        c.zoneLabels.put(2, "East gate");
+        c.zoneLabels.put(3, "North gate");
+        c.zoneLabels.put(4, "South gate");
         c.zoneLabels.put(5, "Northwest pen");
         c.zoneLabels.put(6, "Northeast pen");
         c.zoneLabels.put(7, "Southwest pen");
@@ -970,8 +1038,10 @@ public final class S7ArenaBoards {
               "# Solaris VII arena board: " + arena.name() + " (" + arena.district() + ", Class " + arena.arenaClass()
                     + (arena.multiFormat() ? ", multi-format" : "") + ")",
               "# Theme (design doc §10, canon): " + arena.theme(),
+              "# Board: " + description(arena),
               "# An original first-pass board drawn by megamek.gateway.S7ArenaBoards for the Solaris VII campaign;",
-              "# not derived from any MegaMek Data board. Size, terrain mix, zones and seed: " + FLAG + ".",
+              "# not derived from any MegaMek Data board. Size, terrain mix, zones and seed: " + FLAG + "; entrances:",
+              "# zone 1 west, zone 2 east.",
               "# Regenerate: ./gradlew :megamek:generateS7ArenaBoards. To keep a hand edit, change the next line's",
               "# \"s7-generated\" to \"s7-hand-edited\".",
               GENERATED + arena.key() + " seed " + arena.seed(),
@@ -1017,6 +1087,7 @@ public final class S7ArenaBoards {
             entry.put("teamZones", teamZones);
             entry.put("ffaZones", ffaZones);
             entry.put("seed", arena.generated() ? arena.seed() : null);
+            entry.put("description", description(arena));
             entry.put("flag", arena.generated() ? FLAG : (arena.tiles().isEmpty() ? null : FLAG));
             arenas.add(entry);
         }
@@ -1024,9 +1095,10 @@ public final class S7ArenaBoards {
         map.put("version", MAP_VERSION);
         map.put("note", "The 25 Solaris City arenas (design doc §10) and their MegaMek boards: the five Class 5 mains on "
               + "their canonical stock boards, the other twenty on the campaign's own generated boards (pack \"" + PACK
-              + "\"). teamZones = side A's and side B's deployment zones; ffaZones = a free-for-all's, in side order "
-              + "(empty: use the map edges). Generated by megamek.gateway.S7ArenaBoards; " + FLAG
-              + " for every generated board and the Ishiyama tiles.");
+              + "\"). teamZones = side A's (west) and side B's (east) deployment zones; ffaZones = a free-for-all's, in "
+              + "side order (empty: alternate the two entrances, or on a stock board the west and east edges). "
+              + "Ishiyama's tiles are a fresh random layout per bout and its combatants start at random (Player's Book "
+              + "p.54). Generated by megamek.gateway.S7ArenaBoards; " + FLAG + " for every generated board.");
         map.put("arenas", arenas);
         return new com.fasterxml.jackson.databind.ObjectMapper().writerWithDefaultPrettyPrinter()
               .writeValueAsString(map).replace("\r\n", "\n") + "\n";
@@ -1045,7 +1117,7 @@ public final class S7ArenaBoards {
      * A text picture of a painted board, one character per hex (odd columns shifted half a row, as on the map): '#'
      * building, '~' deep water, '-' shallow water, '=' bridge, '%' woods, ':' rubble or rough, '!' magma or fuel tank,
      * '+' industrial, '.' paved, ' ' bare ground; digits are elevation above 0 where nothing else shows; a zone hex
-     * is upper-case 'N'/'S' (zones 1/2) or 'Z'.
+     * is upper-case 'W'/'E' (zones 1/2, the entrances) or 'Z'.
      */
     public static String ascii(Canvas c) {
         StringBuilder out = new StringBuilder();
@@ -1065,10 +1137,10 @@ public final class S7ArenaBoards {
     private static char glyph(Canvas c, int x, int y) {
         Map<String, String> hex = c.at(x, y);
         if ((c.zones[x][y] & 1) != 0) {
-            return 'N';
+            return 'W';
         }
         if ((c.zones[x][y] & 2) != 0) {
-            return 'S';
+            return 'E';
         }
         if (c.zones[x][y] != 0) {
             return 'Z';

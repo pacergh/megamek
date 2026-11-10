@@ -60,7 +60,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The campaign's own arena boards (B1) and the training simulator's map pool (B2). The boards are checked as the engine reads them: loaded from the file text,
- * valid, the class's size, every zone a place to stand, and a walking route from the north zone to the south one (so a
+ * valid, the class's size, every zone a place to stand, and a walking route from the west entrance to the east one (so a
  * 'Mech without jump jets can always reach its opponent; Class 1 boards must also have jump features).
  */
 class S7ArenaBoardsTest {
@@ -115,10 +115,17 @@ class S7ArenaBoardsTest {
                     assertTrue(standable(board.getHex(c)), arena.name() + " zone " + zone + " at " + c);
                 }
             }
-            Set<Coords> north = board.getCustomDeploymentZone(1);
-            Set<Coords> south = board.getCustomDeploymentZone(2);
-            assertTrue(north.stream().noneMatch(south::contains), arena.name() + ": zones 1 and 2 overlap");
-            assertTrue(walkable(board, north, south), arena.name() + ": no walking route from zone 1 to zone 2");
+            // R3 (confirmed 2026-11-10): the entrances are west (zone 1) and east (zone 2), with a walking route between.
+            Set<Coords> west = board.getCustomDeploymentZone(1);
+            Set<Coords> east = board.getCustomDeploymentZone(2);
+            assertTrue(west.stream().noneMatch(east::contains), arena.name() + ": zones 1 and 2 overlap");
+            assertTrue(west.stream().allMatch(c -> c.getX() <= 2), arena.name() + ": zone 1 is not on the west edge");
+            assertTrue(east.stream().allMatch(c -> c.getX() >= board.getWidth() - 3),
+                  arena.name() + ": zone 2 is not on the east edge");
+            assertTrue(west.stream().anyMatch(c -> c.getX() == 0), arena.name() + ": zone 1 reaches the west edge");
+            assertTrue(east.stream().anyMatch(c -> c.getX() == board.getWidth() - 1),
+                  arena.name() + ": zone 2 reaches the east edge");
+            assertTrue(walkable(board, west, east), arena.name() + ": no walking route from zone 1 (west) to zone 2 (east)");
         }
     }
 
