@@ -77,6 +77,10 @@ import megamek.common.game.Game;
  *   per bout, unguessable (24 random bytes) and carry the seat they grant in their prefix ({@code a-101-…}, the side
  *   and the unit; {@code watch-…} for the spectator token) so a link can be read at a glance. The grant lists the
  *   faction, side, unit and MegaMek player each token is for.</li>
+ *   <li><b>{@code s7.seat-start/1}</b> ({@link #START_FILE}, manager to gateway, E4): the GM's "Start now" -
+ *   {@code { contract, boutId, requestedAt }} written once the game is live. The gateway's seat fallback then gives
+ *   Princess every seat still unclaimed at once, without waiting out the join deadline; seats already held stay
+ *   human. A file for another bout is ignored.</li>
  * </ul>
  *
  * <p>A seat not claimed by its join deadline is flown by Princess ({@link S7SeatFallback}), so a bout never waits on
@@ -91,6 +95,9 @@ public final class S7Seats {
     public static final String REQUEST_FILE = "seat-request.json";
     /** Written beside the scenario-input document once the game is loaded and the tokens are live. */
     public static final String GRANTS_FILE = "seat-grants.json";
+    /** E4: the GM's "Start now" signal, beside the request. */
+    public static final String START_CONTRACT = "s7.seat-start/1";
+    public static final String START_FILE = "seat-start.json";
     /** The shortest and longest join deadline a request may ask for. */
     public static final int MIN_DEADLINE_SECONDS = 5;
     public static final int MAX_DEADLINE_SECONDS = 24 * 60 * 60;
@@ -220,6 +227,30 @@ public final class S7Seats {
      * Issues the tokens for a loaded game: one per requested seat (for that faction's MegaMek player) and, unless
      * spectating is off, one spectator token. The deadline counts from {@code now}.
      */
+    /**
+     * E4: whether {@code file} is this bout's "Start now" ({@code s7.seat-start/1} for {@code boutId}). A missing or
+     * unreadable file (the manager may be mid-write) is not a start; a document for another bout or of another
+     * contract is refused.
+     */
+    public static boolean readStart(File file, String boutId) {
+        if (!file.isFile()) {
+            return false;
+        }
+        try {
+            JsonNode node = MAPPER.readTree(Files.readString(file.toPath(), StandardCharsets.UTF_8));
+            if ((node == null) || !START_CONTRACT.equals(node.path("contract").asText())) {
+                throw new IllegalArgumentException("Not an " + START_CONTRACT + " document");
+            }
+            if (!boutId.equals(node.path("boutId").asText())) {
+                throw new IllegalArgumentException("A start for bout " + node.path("boutId").asText() + ", not "
+                      + boutId);
+            }
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     public static Grants issue(Request request, S7ScenarioInput bout, Game game, boolean spectators, Instant now,
           SecureRandom random) {
         List<Grant> grants = new ArrayList<>();

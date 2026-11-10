@@ -34,6 +34,7 @@
 
 package megamek.gateway;
 
+import java.io.File;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -43,6 +44,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
+import jakarta.annotation.Nullable;
 import megamek.common.Player;
 import megamek.common.enums.GamePhase;
 import megamek.logging.MMLogger;
@@ -52,6 +54,11 @@ import megamek.server.Server;
  * Princess flies every human seat of a bout that nobody flies: a seat not claimed by its join deadline, and, after the
  * deadline, a seat whose browser gave it back or went away for longer than the seat grace. So a bout can never stall
  * waiting for a human. Before the deadline a released seat simply opens again (its join link still works).
+ *
+ * <p>E4, "Start now": the GM (or the bout's stable runner) need not wait out the deadline. The manager writes
+ * {@code s7.seat-start/1} ({@link S7Seats#START_FILE}) beside the seat request; within half a second the fallback
+ * passes the deadline at once - Princess takes every seat still unclaimed, the seats already held stay human, and from
+ * then on a seat given back goes to Princess as after any deadline.</p>
  */
 final class S7SeatFallback implements AutoCloseable {
     private static final MMLogger LOGGER = MMLogger.create(S7SeatFallback.class);
@@ -72,31 +79,81 @@ final class S7SeatFallback implements AutoCloseable {
         thread.setDaemon(true);
         return thread;
     });
+    private final @Nullable File startFile;
     private volatile boolean deadlinePassed;
+    private volatile boolean startedNow;
     private volatile boolean closed;
 
+    /** How often the "Start now" signal is looked for. */
+    static final long START_POLL_MILLIS = 500;
+
     S7SeatFallback(S7Seats.Grants grants, SeatManager seats, Server server, PrincessConnector princess) {
+        this(grants, seats, server, princess, null);
+    }
+
+    /** @param startFile where the manager's "Start now" ({@code s7.seat-start/1}) appears; null: no such signal */
+    S7SeatFallback(S7Seats.Grants grants, SeatManager seats, Server server, PrincessConnector princess,
+          @Nullable File startFile) {
         this.grants = grants;
         this.seats = seats;
         this.server = server;
         this.princess = princess;
+        this.startFile = startFile;
     }
 
     /** Arms the deadline and starts watching released seats. */
     S7SeatFallback start(Instant now) {
         seats.setReleaseListener(this::released);
         long delay = Math.max(0, Duration.between(now, grants.deadline()).toMillis());
-        timer.schedule(this::deadline, delay, TimeUnit.MILLISECONDS);
+        timer.schedule(() -> deadline("not claimed by the join deadline"), delay, TimeUnit.MILLISECONDS);
+        if (startFile != null) {
+            timer.scheduleWithFixedDelay(this::checkStart, START_POLL_MILLIS, START_POLL_MILLIS, TimeUnit.MILLISECONDS);
+        }
         LOGGER.info("Human seats {}: Princess takes any not claimed within {} s",
               grants.seats().stream().map(S7Seats.Grant::faction).toList(), delay / 1000);
         return this;
     }
 
-    private void deadline() {
+    private synchronized void deadline(String why) {
+        if (deadlinePassed) {
+            return;
+        }
         deadlinePassed = true;
         for (S7Seats.Grant grant : grants.seats()) {
-            takeOver(grant, "not claimed by the join deadline");
+            takeOver(grant, why);
         }
+    }
+
+    private void checkStart() {
+        if (deadlinePassed || closed || (startFile == null)) {
+            return;
+        }
+        try {
+            if (S7Seats.readStart(startFile, grants.boutId())) {
+                startNow();
+            }
+        } catch (IllegalArgumentException e) {
+            LOGGER.warn("Ignoring {}: {}", startFile, e.getMessage());
+        }
+    }
+
+    /**
+     * E4: start the bout now - Princess takes every seat nobody has claimed, the held seats stay human, and the join
+     * deadline counts as passed. Does nothing once the deadline has passed.
+     */
+    void startNow() {
+        if (deadlinePassed || closed) {
+            return;
+        }
+        LOGGER.info("Start now: Princess takes every unclaimed seat without waiting for the join deadline");
+        startedNow = true;
+        server.sendServerChat("The bout starts now: Princess takes every empty seat.");
+        deadline("the bout was started now");
+    }
+
+    /** Whether the GM started the bout before its deadline (E4). */
+    boolean startedNow() {
+        return startedNow;
     }
 
     private void released(Seat seat) {

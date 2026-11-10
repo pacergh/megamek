@@ -69,6 +69,7 @@ import megamek.server.totalWarfare.TWGameManager;
  */
 final class SeatManager implements AutoCloseable {
     private static final MMLogger LOGGER = MMLogger.create(SeatManager.class);
+    /** How long a seat whose browser went away is kept for it (2 min) [canon — confirmed 2026-11-10]. */
     static final long DEFAULT_GRACE_MILLIS = 120_000;
 
     private final Server server;

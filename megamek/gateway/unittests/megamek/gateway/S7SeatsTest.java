@@ -186,4 +186,21 @@ class S7SeatsTest {
         assertEquals(explicit, S7Seats.locate(doc, explicit));
         assertNull(S7Seats.locate(null, null));
     }
+
+    @Test
+    void readsTheManagersStartNowForThisBoutOnly() throws Exception {
+        File start = temp.resolve(S7Seats.START_FILE).toFile();
+        assertFalse(S7Seats.readStart(start, "bout-1"), "no file, no start");
+        Files.writeString(start.toPath(), "{\"contract\":\"s7.seat-start/1\",\"boutId\":\"bout-1\","
+              + "\"requestedAt\":\"3067-01-01T00:00:00Z\"}");
+        assertTrue(S7Seats.readStart(start, "bout-1"));
+        assertThrows(IllegalArgumentException.class, () -> S7Seats.readStart(start, "bout-2"), "another bout's");
+        Files.writeString(start.toPath(), "{\"contract\":\"s7.seat-start/2\",\"boutId\":\"bout-1\"}");
+        assertThrows(IllegalArgumentException.class, () -> S7Seats.readStart(start, "bout-1"), "another contract");
+        Files.writeString(start.toPath(), "{\"contract\":\"s7.seat-st");
+        assertFalse(S7Seats.readStart(start, "bout-1"), "half-written: not yet");
+        // The manager's own sample (its generator's output, byte-identical with tests/fixtures there) for the 2v2.
+        S7ScenarioInput team = S7ScenarioInput.read(new File(TEAM_DIR, S7ScenarioInput.SIDECAR_NAME));
+        assertTrue(S7Seats.readStart(new File("gateway/scenarios/s7-sample-seat-start.json"), team.boutId()));
+    }
 }

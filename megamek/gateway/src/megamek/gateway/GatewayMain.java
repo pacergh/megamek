@@ -88,7 +88,7 @@ import megamek.server.Server;
  *                      runtime with its attribution, never bundled
  *   --no-unit-art      glyph tokens only
  *   --seat-key KEY     browsers must present KEY to take a player seat (MegaMek has no connection password)
- *   --seat-grace S     keep a seat whose browser went away for S seconds so it can resume (default 120)
+ *   --seat-grace S     keep a seat whose browser went away for S seconds so it can resume (default 120, confirmed 2026-11-10)
  *   --no-seats         browsers cannot take seats (spectating only)
  *   --no-spectators    no omniscient spectator feed (use for double-blind / hidden-unit games); seats only
  *   --demo             gateway only, no engine: publish a hardcoded fake state (transport test)
@@ -294,7 +294,10 @@ public final class GatewayMain {
         List<String> princess = seeder.connectPrincessExcept(request.factions());
         LOGGER.info("Princess flies {}; human seats {} wait for their join links until {}", princess,
               grants.seats().stream().map(S7Seats.Grant::faction).toList(), grants.joinDeadline());
-        S7SeatFallback fallback = new S7SeatFallback(grants, seats, server, seeder::connectPrincessFor)
+        // E4: the manager's "Start now" lands beside the grants; a stale one from an earlier launch never counts.
+        File startFile = new File(grantsFile.getAbsoluteFile().getParentFile(), S7Seats.START_FILE);
+        java.nio.file.Files.deleteIfExists(startFile.toPath());
+        S7SeatFallback fallback = new S7SeatFallback(grants, seats, server, seeder::connectPrincessFor, startFile)
               .start(Instant.now());
         S7Seats.write(grants, grantsFile);
         LOGGER.info("Seat grants written to {}", grantsFile);
