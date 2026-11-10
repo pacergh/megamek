@@ -110,6 +110,18 @@ tasks.register('generateS7ArenaBoards', JavaExec) {
     finalizedBy 'stageS7Boards'
 }
 
+tasks.register('renderS7ArenaBoards', JavaExec) {
+    description = 'E5: PNG tileset renders of the 25 arena boards by MegaMek\'s board view, headless ' +
+          '(-PrenderArgs="--out DIR [--width N] [arena keys]"; writes <key>.png + manifest.json).'
+    group = 'boards'
+    classpath = sourceSets.gateway.runtimeClasspath
+    mainClass = 'megamek.gateway.S7BoardRenders'
+    workingDir = projectDir
+    jvmArgs gatewayJvmArgs
+    args((project.findProperty('renderArgs') ?: '').toString().tokenize(' '))
+    dependsOn 'stageS7Boards'
+}
+
 tasks.register('catalogueS7TrainingMaps', JavaExec) {
     description = 'Rewrites gateway/boards/training-maps.json, the training simulator\'s map pool, from the stock boards.'
     group = 'boards'
