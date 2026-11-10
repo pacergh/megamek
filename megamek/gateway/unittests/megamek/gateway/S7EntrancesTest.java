@@ -56,10 +56,12 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
- * R3 + R4 (John's ratification, 2026-11-10): every bout enters from the west (side A, zone 1) and the east (side B,
- * zone 2) - through the painted entrances on the campaign's own boards, along the map edges on a stock board (the
- * mains, the Reaches venues) - and a free-for-all alternates them; Ishiyama is a random layout of its cavern tiles per
- * bout, with every combatant at a random start of its own (Player's Book p.54).
+ * E1 + E2 (2026-11-10, on R3 + R4): on the campaign's own boards a two-sided bout enters by an opposite pair of its
+ * four entrances (west/east by default, north/south when the bout asks) and a free-for-all goes round all four; a
+ * stock board without a rule of its own (a Reaches venue) the same along its map edges; the Class 5 mains by their own
+ * rule - Steiner Stadium by its ramps at either end (Player's Book p.60), The Factory, Davion Arena and The Jungle at
+ * opposite ends - and Ishiyama is a random layout of its cavern tiles per bout, with every combatant at a random start
+ * of its own (Player's Book p.54).
  */
 class S7EntrancesTest {
 
@@ -81,15 +83,63 @@ class S7EntrancesTest {
     }
 
     @Test
-    void theMainsDeployWestAndEast() throws Exception {
-        for (String main : List.of("factory", "steiner-stadium", "jungle", "davion-arena")) {
+    void theMainsStartByTheirOwnRulesNotTheFourSidedScheme() throws Exception {
+        // E2: The Factory, Davion Arena and The Jungle at their opposite ends (west and east) - not our entrances.
+        for (String main : List.of("factory", "jungle", "davion-arena")) {
             String board = S7ArenaBoards.arena(main).board();
             S7ScenarioInput input = S7ScenarioInput.parse(teamJson().replace("Solaris VII Maps/30x17 Coliseum.board",
                   board));
             Game game = teamGame();
             S7Boards.apply(game, input);
             assertEquals(List.of(Board.START_W, Board.START_W, Board.START_E, Board.START_E), starts(game, input), main);
+            assertEquals(S7ArenaBoards.StartRule.ENDS, S7ArenaBoards.start(S7ArenaBoards.arena(main)).rule(), main);
+            assertTrue(S7ArenaBoards.start(S7ArenaBoards.arena(main)).flag().startsWith("[app-written"), main);
         }
+        // and the north/south pair a campaign may ask for doesn't move a main's ends
+        S7ScenarioInput ns = S7ScenarioInput.parse(teamJson().replace("Solaris VII Maps/30x17 Coliseum.board",
+              S7ArenaBoards.arena("factory").board()).replace("\"deploy\": \"W\"", "\"deploy\": \"N\"")
+              .replace("\"deploy\": \"E\"", "\"deploy\": \"S\""));
+        Game game = teamGame();
+        S7Boards.apply(game, ns);
+        assertEquals(List.of(Board.START_W, Board.START_W, Board.START_E, Board.START_E), starts(game, ns));
+    }
+
+    @Test
+    void steinerStadiumEntersByTheRampsAtEitherEnd() throws Exception {
+        // E2 (Player's Book p.60: "Ramps at either end of the stadium give access to the arena"): the team fixture is
+        // on the Coliseum, Steiner Stadium's board. Side A at the north ramp, side B at the south one.
+        S7ScenarioInput input = S7ScenarioInput.parse(teamJson());
+        assertEquals(S7ArenaBoards.arena("steiner-stadium").board(), input.board());
+        Game game = teamGame();
+        List<String> applied = S7Boards.apply(game, input);
+        int north = Board.encodeCustomDeploymentZoneID(1);
+        int south = Board.encodeCustomDeploymentZoneID(2);
+        assertEquals(List.of(north, north, south, south), starts(game, input), applied.toString());
+        Board board = game.getBoard(0);
+        Set<Coords> a = board.getCustomDeploymentZone(1);
+        Set<Coords> b = board.getCustomDeploymentZone(2);
+        assertTrue(a.size() >= 4, "room for a side of four at the north ramp: " + a);
+        assertTrue(b.size() >= 4, "room for a side of four at the south ramp: " + b);
+        assertTrue(a.stream().noneMatch(b::contains));
+        assertTrue(a.stream().allMatch(c -> c.getY() <= 3), "the north ramp is at the north end: " + a);
+        assertTrue(b.stream().allMatch(c -> c.getY() >= board.getHeight() - 4), "the south ramp at the south end: " + b);
+        for (Coords c : a) {
+            assertTrue(S7Boards.rampStandable(board.getHex(c)), c.toString());
+            assertTrue(board.isLegalDeployment(c, S7Boards.playerOf(game, input.seats().get(0).combatant())));
+        }
+        for (Coords c : b) {
+            assertTrue(S7Boards.rampStandable(board.getHex(c)), c.toString());
+        }
+        S7ArenaBoards.Start rule = S7ArenaBoards.start(S7ArenaBoards.arena("steiner-stadium"));
+        assertEquals(S7ArenaBoards.StartRule.RAMPS, rule.rule());
+        assertEquals("Solaris VII Player's Book p.60", rule.cite());
+        // A free-for-all's extra sides take the remaining edges.
+        S7ScenarioInput ffa = S7ScenarioInput.parse(Files.readString(new File(S7MultiUnitTest.FFA_DIR,
+              S7ScenarioInput.SIDECAR_NAME).toPath()));
+        assertEquals(S7ArenaBoards.arena("steiner-stadium").board(), ffa.board());
+        Game game2 = S7ScenarioInputTest.loadGame(new File(S7MultiUnitTest.FFA_DIR, "scenario.mms"));
+        S7Boards.apply(game2, ffa);
+        assertEquals(List.of(north, south, Board.START_W, Board.START_E), starts(game2, ffa));
     }
 
     @Test
@@ -107,21 +157,54 @@ class S7EntrancesTest {
     }
 
     @Test
-    void aFreeForAllAlternatesTheEntrances() throws Exception {
+    void aFreeForAllGoesRoundAllFourSides() throws Exception {
         File ffa = S7MultiUnitTest.FFA_DIR;
         String json = Files.readString(new File(ffa, S7ScenarioInput.SIDECAR_NAME).toPath());
-        S7ScenarioInput stock = S7ScenarioInput.parse(json);
-        Game game = S7ScenarioInputTest.loadGame(new File(ffa, "scenario.mms"));
-        S7Boards.apply(game, stock);
-        assertEquals(List.of(Board.START_W, Board.START_E, Board.START_W, Board.START_E), starts(game, stock));
-        // On one of our boards (not Defiance): its two entrances, alternately.
+        // E1: on one of our boards (not Defiance), the four entrances in turn: west, east, north, south.
         S7ScenarioInput ours = S7ScenarioInput.parse(json.replace("Solaris VII Maps/30x17 Coliseum.board",
               S7ArenaBoards.arena("scrapworks").board()));
+        Game game = S7ScenarioInputTest.loadGame(new File(ffa, "scenario.mms"));
+        S7Boards.apply(game, ours);
+        assertEquals(List.of(1, 2, 3, 4).stream().map(Board::encodeCustomDeploymentZoneID).toList(),
+              starts(game, ours));
+        Board board = game.getBoard(0);
+        assertTrue(board.getCustomDeploymentZone(3).stream().allMatch(c -> c.getY() <= 1), "north");
+        assertTrue(board.getCustomDeploymentZone(4).stream().allMatch(c -> c.getY() >= board.getHeight() - 2), "south");
+        // A Reaches venue (a stock board, no arena rule): the four map edges in turn.
+        S7ScenarioInput venue = S7ScenarioInput.parse(json.replace("Solaris VII Maps/30x17 Coliseum.board",
+              "solaris/16x17 TheMudPit.board"));
         Game game2 = S7ScenarioInputTest.loadGame(new File(ffa, "scenario.mms"));
-        S7Boards.apply(game2, ours);
+        S7Boards.apply(game2, venue);
+        assertEquals(List.of(Board.START_W, Board.START_E, Board.START_N, Board.START_S), starts(game2, venue));
+    }
+
+    @Test
+    void aTwoSidedBoutOnOurBoardsTakesAnOppositePairWestEastByDefault() throws Exception {
+        String json = teamJson();
+        S7ScenarioInput team = S7ScenarioInput.parse(json.replace("Solaris VII Maps/30x17 Coliseum.board",
+              S7ArenaBoards.arena("sortek").board()));
+        Game game = teamGame();
+        S7Boards.apply(game, team);
         int w = Board.encodeCustomDeploymentZoneID(1);
         int e = Board.encodeCustomDeploymentZoneID(2);
-        assertEquals(List.of(w, e, w, e), starts(game2, ours));
+        assertEquals(List.of(w, w, e, e), starts(game, team), "a team bout: one entrance a side");
+        // Configurable: a bout whose sides name the north and south edges takes the north/south pair.
+        S7ScenarioInput ns = S7ScenarioInput.parse(json.replace("Solaris VII Maps/30x17 Coliseum.board",
+              S7ArenaBoards.arena("sortek").board()).replace("\"deploy\": \"W\"", "\"deploy\": \"N\"")
+              .replace("\"deploy\": \"E\"", "\"deploy\": \"S\""));
+        assertTrue(S7Boards.northSouth(ns));
+        Game game2 = teamGame();
+        S7Boards.apply(game2, ns);
+        int n = Board.encodeCustomDeploymentZoneID(3);
+        int so = Board.encodeCustomDeploymentZoneID(4);
+        assertEquals(List.of(n, n, so, so), starts(game2, ns));
+        // and on a stock board without a rule of its own, the north and south edges
+        S7ScenarioInput nsVenue = S7ScenarioInput.parse(json.replace("\"deploy\": \"W\"", "\"deploy\": \"N\"")
+              .replace("\"deploy\": \"E\"", "\"deploy\": \"S\"").replace("Solaris VII Maps/30x17 Coliseum.board",
+                    "solaris/16x17 TheMudPit.board"));
+        Game game3 = teamGame();
+        S7Boards.apply(game3, nsVenue);
+        assertEquals(List.of(Board.START_N, Board.START_N, Board.START_S, Board.START_S), starts(game3, nsVenue));
     }
 
     // R4 -------------------------------------------------------------------------------------------------------------

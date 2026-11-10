@@ -40,7 +40,7 @@ factions:
 
   - name: "Blackhearts: Mara Quist"
     team: 0
-    deploy: W
+    deploy: N
     bot:
       selfpreservation: 5
       fallshame: 5
@@ -61,7 +61,7 @@ factions:
 
   - name: "Rook"
     team: 0
-    deploy: E
+    deploy: S
     bot:
       selfpreservation: 5
       fallshame: 5

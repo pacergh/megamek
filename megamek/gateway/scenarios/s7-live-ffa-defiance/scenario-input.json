@@ -107,7 +107,7 @@
     },
     {
       "side": "c",
-      "deploy": "W",
+      "deploy": "N",
       "zone": 6,
       "units": [
         {
@@ -137,7 +137,7 @@
     },
     {
       "side": "d",
-      "deploy": "E",
+      "deploy": "S",
       "zone": 7,
       "units": [
         {

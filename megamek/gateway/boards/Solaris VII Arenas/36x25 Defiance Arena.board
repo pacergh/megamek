@@ -3,7 +3,7 @@
 # Board: A vast sectioned coliseum: hardened two-floor section walls split the floor into a 3x3 grid with wide gaps; eight entrances (the west and east gates for team bouts, the north and south gates, four corner pens for a melee).
 # An original first-pass board drawn by megamek.gateway.S7ArenaBoards for the Solaris VII campaign;
 # not derived from any MegaMek Data board. Size, terrain mix, zones and seed: [canon — confirmed 2026-11-10]; entrances:
-# zone 1 west, zone 2 east.
+# zone 1 west, zone 2 east, zone 3 north, zone 4 south.
 # Regenerate: ./gradlew :megamek:generateS7ArenaBoards. To keep a hand edit, change the next line's
 # "s7-generated" to "s7-hand-edited".
 # s7-generated: defiance-arena seed 3504

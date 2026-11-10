@@ -36,15 +36,18 @@ package megamek.gateway;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
+import jakarta.annotation.Nullable;
 import megamek.common.Configuration;
+import megamek.common.Hex;
 import megamek.common.Player;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.game.Game;
 import megamek.common.loaders.MapSettings;
 import megamek.common.units.Entity;
+import megamek.common.units.Terrain;
+import megamek.common.units.Terrains;
 import megamek.common.util.BoardUtilities;
 import megamek.logging.MMLogger;
 
@@ -61,10 +64,12 @@ import megamek.logging.MMLogger;
  *   <li><b>The zones.</b> A {@code /3} side that names a {@code zone} deploys there: every player on the side gets the
  *   board's painted deployment zone as its starting position, so teams start apart and a multi-format arena seats
  *   each side in its own pen.</li>
- *   <li><b>The entrances: west and east</b> (confirmed by John 2026-11-10, design doc §10). Every other side, of any
- *   version, enters from the west (side A, and every odd-numbered side of a free-for-all: a, c, e, ...) or the east
- *   (b, d, f, ...): on the campaign's own boards through their painted entrances (zone 1 west, zone 2 east), on a stock
- *   board (a district's main, a Reaches venue) along that map edge, whatever edge the scenario named.</li>
+ *   <li><b>The entrances</b> (E1 + E2, 2026-11-10; R3's west/east confirmed by John, design doc §10). Every other
+ *   side, of any version, enters by its arena's rule ({@link #entry}): on the campaign's own boards through their four
+ *   painted entrances (zone 1 west, 2 east, 3 north, 4 south) - a two-sided bout an opposite pair (west/east, or
+ *   north/south when the bout's sides name those edges), a free-for-all round all four; on a main's stock board by the
+ *   main's start rule (its opposite ends, or Steiner Stadium's ramps); on any other stock board along the map edges
+ *   the same way - whatever edge the scenario's MMS named.</li>
  *   <li><b>Ishiyama</b> ({@link S7Ishiyama}): a random layout of its cavern tiles for each bout, and every combatant at
  *   a random start of its own.</li>
  * </ul>
@@ -130,39 +135,147 @@ public final class S7Boards {
         } else {
             board = game.getBoard(0);
         }
+        S7ArenaBoards.Arena arena = S7ArenaBoards.byBoard(input.board());
         boolean ours = (input.board() != null) && input.board().replace('\\', '/').startsWith(S7ArenaBoards.PACK + "/");
         List<S7ScenarioInput.Side> sides = input.sides();
+        boolean northSouth = northSouth(input);
+        S7ArenaBoards.Start main = ((arena != null) && !arena.generated()) ? S7ArenaBoards.start(arena) : null;
+        if ((main != null) && (main.rule() == S7ArenaBoards.StartRule.RAMPS)) {
+            applied.addAll(paintRamps(board, main));
+        }
         for (int i = 0; i < sides.size(); i++) {
             S7ScenarioInput.Side side = sides.get(i);
-            boolean west = (i % 2) == 0;
-            int zone = 0;
-            String where;
-            if ((side.zone() != null) && !board.getCustomDeploymentZone(side.zone()).isEmpty()) {
-                zone = side.zone();
-                where = "zone " + zone;
-            } else if (ours && !board.getCustomDeploymentZone(west ? 1 : 2).isEmpty()) {
-                zone = west ? 1 : 2;
-                where = (west ? "the west" : "the east") + " entrance (zone " + zone + ")";
-            } else {
-                if (side.zone() != null) {
-                    LOGGER.warn("Side {}: the board has no deployment zone {}; it enters from the {}",
-                          side.side().toUpperCase(), side.zone(), west ? "west" : "east");
-                }
-                where = (west ? "the west" : "the east") + " edge";
+            Entry entry = entry(board, i, sides.size(), side.zone(), ours, arena, main, northSouth);
+            if ((side.zone() != null) && (entry.zone() != side.zone())) {
+                LOGGER.warn("Side {}: the board has no deployment zone {}; it enters from {}", side.side().toUpperCase(),
+                      side.zone(), entry.where());
             }
-            int startingPos = (zone > 0) ? Board.encodeCustomDeploymentZoneID(zone)
-                  : (west ? Board.START_W : Board.START_E);
             List<String> players = new ArrayList<>();
             for (S7ScenarioInput.Combatant combatant : side.units()) {
                 Player player = playerOf(game, combatant);
-                player.setStartingPos(startingPos);
+                player.setStartingPos(entry.startingPos());
                 players.add(player.getName());
             }
-            applied.add(String.format("side %s from %s%s: %s", side.side().toUpperCase(), where,
-                  (zone > 0) ? " (" + board.getCustomDeploymentZone(zone).size() + " hexes)" : "",
+            applied.add(String.format("side %s from %s%s: %s", side.side().toUpperCase(), entry.where(),
+                  (entry.zone() > 0) ? " (" + board.getCustomDeploymentZone(entry.zone()).size() + " hexes)" : "",
                   String.join(", ", players)));
         }
         return applied;
+    }
+
+    /** How far from a ramp's mouth its deployment zone reaches (hexes). */
+    static final int RAMP_REACH = 2;
+
+    /**
+     * E2: a main entered by ramps (Steiner Stadium, Player's Book p.60) gets each ramp painted as a deployment zone at
+     * load: every hex a 'Mech can stand on within {@link #RAMP_REACH} of the ramp's mouth (no wall, no pop-up obstacle,
+     * no water or building). The stock board's file is untouched; only this bout's copy carries the zones.
+     */
+    @SuppressWarnings("removal")
+    static List<String> paintRamps(Board board, S7ArenaBoards.Start main) {
+        List<String> lines = new ArrayList<>();
+        for (S7ArenaBoards.Entrance e : main.entrances()) {
+            if ((e.zone() == null) || (e.mouth() == null)) {
+                continue;
+            }
+            int hexes = 0;
+            for (int x = 0; x < board.getWidth(); x++) {
+                for (int y = 0; y < board.getHeight(); y++) {
+                    Coords c = new Coords(x, y);
+                    Hex hex = board.getHex(c);
+                    if ((c.distance(e.mouth()) <= RAMP_REACH) && rampStandable(hex)) {
+                        Terrain existing = hex.getTerrain(Terrains.DEPLOYMENT_ZONE);
+                        int mask = ((existing == null) ? 0 : existing.getExits()) | (1 << (e.zone() - 1));
+                        hex.addTerrain(new Terrain(Terrains.DEPLOYMENT_ZONE, 1, true, mask));
+                        hexes++;
+                    }
+                }
+            }
+            lines.add(String.format("%s: zone %d round hex %s (%d hexes)", e.label(), e.zone(),
+                  e.mouth().getBoardNum(), hexes));
+        }
+        board.resetDeploymentZones();
+        return lines;
+    }
+
+    /** A ramp hex a 'Mech can start on: not the stadium wall, not a pop-up obstacle, no water or building. */
+    static boolean rampStandable(@Nullable Hex hex) {
+        return (hex != null) && !hex.containsTerrain(Terrains.IMPASSABLE) && !hex.containsTerrain(Terrains.WATER)
+              && !hex.containsTerrain(Terrains.BUILDING) && !hex.containsTerrain(Terrains.SOLARIS_ELEVATOR);
+    }
+
+    /** Where one side comes in: the zone it starts in (0 for a map edge), the starting position, a log line. */
+    record Entry(int zone, int startingPos, String where) {}
+
+    /** The engine's starting position for a map edge. */
+    static int edgePosition(String edge) {
+        return switch (edge) {
+            case "west" -> Board.START_W;
+            case "east" -> Board.START_E;
+            case "north" -> Board.START_N;
+            case "south" -> Board.START_S;
+            default -> throw new IllegalArgumentException("Not a map edge: " + edge);
+        };
+    }
+
+    static Entry zoneEntry(int zone, String where) {
+        return new Entry(zone, Board.encodeCustomDeploymentZoneID(zone), where + " (zone " + zone + ")");
+    }
+
+    static Entry edgeEntry(String edge) {
+        return new Entry(0, edgePosition(edge), "the " + edge + " edge");
+    }
+
+    /**
+     * Whether a two-sided bout asks for the north/south pair of entrances instead of the west/east default (E1,
+     * configurable): its sides name the north and south edges ({@code deploy} N and S, the manager's
+     * {@code MEGAMEK_DUEL_ENTRANCES=north-south}). A {@code /1} document predates the entrances, so it stays west/east.
+     */
+    static boolean northSouth(S7ScenarioInput input) {
+        List<S7ScenarioInput.Side> sides = input.sides();
+        return !input.isV1() && (sides.size() == 2) && "N".equals(sides.get(0).deploy())
+              && "S".equals(sides.get(1).deploy());
+    }
+
+    /**
+     * Side {@code i} of {@code count}'s way in (E1 + E2, 2026-11-10):
+     * <ul>
+     *   <li>a zone the side names, when the board has it, wins;</li>
+     *   <li>on our boards, the painted entrances: a two-sided bout (1v1 or team) an opposite pair - west (zone 1) and
+     *   east (2), or north (3) and south (4) when the bout asks - and a free-for-all round all four in turn (W, E, N,
+     *   S; Defiance its pens, then its gates);</li>
+     *   <li>on a main's stock board, the main's own start rule ({@link S7ArenaBoards#start}): its entrances in side
+     *   order (a two-sided bout the first two, its opposite ends; a melee's extra sides the remaining edges);</li>
+     *   <li>on any other stock board (a Reaches venue, a training map), the map edges the same way: west and east (or
+     *   north and south), a free-for-all round all four.</li>
+     * </ul>
+     */
+    static Entry entry(Board board, int i, int count, @Nullable Integer named, boolean ours,
+          @Nullable S7ArenaBoards.Arena arena, @Nullable S7ArenaBoards.Start main, boolean northSouth) {
+        if ((named != null) && !board.getCustomDeploymentZone(named).isEmpty()) {
+            return zoneEntry(named, "zone " + named);
+        }
+        boolean ffa = count > 2;
+        if (ours) {
+            List<Integer> order = ffa ? (((arena != null) && arena.multiFormat()) ? S7ArenaBoards.DEFIANCE_FFA_ZONES
+                  : S7ArenaBoards.FOUR_SIDED_FFA_ZONES)
+                  : (northSouth ? List.of(S7ArenaBoards.NORTH, S7ArenaBoards.SOUTH)
+                        : List.of(S7ArenaBoards.WEST, S7ArenaBoards.EAST));
+            int zone = order.get(i % order.size());
+            if (!board.getCustomDeploymentZone(zone).isEmpty()) {
+                return zoneEntry(zone, "the " + S7ArenaBoards.EDGES.get(zone) + " entrance");
+            }
+        }
+        if ((main != null) && !main.entrances().isEmpty()) {
+            S7ArenaBoards.Entrance e = main.entrances().get(i % main.entrances().size());
+            if (e.zone() != null) {
+                return zoneEntry(e.zone(), e.label());
+            }
+            return new Entry(0, edgePosition(e.edge()), e.label() + " (the " + e.edge() + " edge)");
+        }
+        List<String> edges = ffa ? List.of("west", "east", "north", "south")
+              : (northSouth ? List.of("north", "south") : List.of("west", "east"));
+        return edgeEntry(edges.get(i % edges.size()));
     }
 
     /** Tiles assembled the way MMS assembles them, {@code cols} wide. */
