@@ -137,6 +137,10 @@ tasks.register('gatewayTest', Test) {
     if (project.hasProperty('gatewayDumpAttacks')) {
         systemProperty 'gateway.dumpAttacks', project.property('gatewayDumpAttacks')
     }
+    // -Ps7LiveRounds=N plays S7MultiUnitLiveTest's bouts for N rounds (default 5).
+    if (project.hasProperty('s7LiveRounds')) {
+        systemProperty 's7LiveRounds', project.property('s7LiveRounds')
+    }
     maxHeapSize = '2g'
     testLogging {
         events 'passed', 'skipped', 'failed'
