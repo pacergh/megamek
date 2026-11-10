@@ -39,9 +39,13 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import jakarta.annotation.Nullable;
 import megamek.common.Player;
 import megamek.common.Report;
 import megamek.common.game.Game;
@@ -51,16 +55,26 @@ import megamek.common.units.Mek;
 import megamek.gateway.ViewModel.UnitView;
 
 /**
- * The bout's result as the campaign manager's {@code s7.bout-result/1} document, built from the server's game when it
- * enters the victory phase: the engine's verdict (who won, and why the game ended) and each side's unit as the
+ * The bout's result as the campaign manager's {@code s7.bout-result} document, built from the server's game when it
+ * enters the victory phase: the engine's verdict (who won, and why the game ended) and each combatant's unit as the
  * spectator view model shows it (armor and internal structure remaining and maximum, destroyed, pilot hits, dead),
  * plus whether the pilot ejected.
+ *
+ * <p>Two versions, chosen by the scenario-input it answers. A duel ({@code s7.scenario-input/1} or {@code /2}) gets
+ * {@code s7.bout-result/1} ({@link #CONTRACT}): exactly two units, sides a and b, unchanged. A multi-unit bout
+ * ({@code s7.scenario-input/3}) gets {@code s7.bout-result/2} ({@link #CONTRACT_V2}): every combatant, each with its
+ * side, plus the round it went out ({@code outRound}, null if it was still in at the end), how many of the bout's
+ * units the engine credits it with killing ({@code kills}) and which unit killed it ({@code killedBy}). The winner is
+ * a side id (a to l) or a draw.</p>
  *
  * <p>Field names and enums are the contract's. {@code salvage} is left out: the GM proposes it in the manager.</p>
  */
 public final class S7BoutResult {
 
     public static final String CONTRACT = "s7.bout-result/1";
+
+    /** The multi-unit result, for an {@code s7.scenario-input/3} bout. */
+    public static final String CONTRACT_V2 = "s7.bout-result/2";
 
     /** At most this many log lines travel with the result (the contract allows 500). */
     static final int MAX_LOG_LINES = 200;
@@ -79,10 +93,26 @@ public final class S7BoutResult {
     /** {@code hits} as the engine counts them, 0-6 (6 = dead). */
     public record PilotResult(int hits, boolean dead, boolean ejected) {}
 
+    /** {@code s7.bout-result/2}: every combatant's unit. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record DocumentV2(String contract, String boutId, String gameId, String endedAt, int rounds,
+          Outcome outcome, List<UnitResultV2> units, List<String> log) {}
+
+    /** One combatant at the end; {@code outRound} and {@code killedBy} are written as null when there is none. */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record UnitResultV2(String side, int externalId, String state, int armorRemaining, int armorMax,
+          int internalRemaining, int internalMax, PilotResult pilot, @Nullable Integer outRound, int kills,
+          @Nullable Integer killedBy) {}
+
     private S7BoutResult() {}
 
-    /** One side's unit at the end: the engine's entity and its view-model row. */
+    /** One combatant's unit at the end: the engine's entity and its view-model row. */
     private record Final(String side, Entity entity, UnitView view, int ownerId, int team) {
+        /** Out of the fight: the engine took the unit out, or its pilot is dead. */
+        boolean gone() {
+            return out() || pilotDead();
+        }
+
         boolean ejected() {
             return (entity.getCrew() != null) && entity.getCrew().isEjected();
         }
@@ -147,74 +177,127 @@ public final class S7BoutResult {
      * @throws IllegalStateException when a side's unit is not in the game at all
      */
     public static Document build(Game game, S7ScenarioInput bout, Instant endedAt) {
-        Final a = finalState(game, bout.side("a"));
-        Final b = finalState(game, bout.side("b"));
-        String winner = winner(game, a, b);
+        Final a = finalState(game, "a", bout.side("a").unit().externalId());
+        Final b = finalState(game, "b", bout.side("b").unit().externalId());
+        String winner = winner(game, List.of(a, b));
         return new Document(CONTRACT,
               bout.boutId(),
               game.getUUIDString(),
-              DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(endedAt.truncatedTo(ChronoUnit.SECONDS)
-                    .atOffset(ZoneOffset.UTC)),
+              timestamp(endedAt),
               Math.max(0, game.getCurrentRound()),
-              new Outcome(winner, reason(game, winner, a, b)),
+              new Outcome(winner, reason(game, winner, List.of(a, b))),
               List.of(a.toResult(bout.side("a").unit().externalId()), b.toResult(bout.side("b").unit().externalId())),
               log(game));
+    }
+
+    /**
+     * The {@code s7.bout-result/2} document for a multi-unit bout. Same rules as {@link #build}.
+     *
+     * @param outRounds each unit id that went out of the fight before the end, with the round it went out in
+     */
+    public static DocumentV2 buildV2(Game game, S7ScenarioInput bout, Instant endedAt, Map<Integer, Integer> outRounds) {
+        List<Final> finals = new ArrayList<>();
+        for (S7ScenarioInput.Seat seat : bout.seats()) {
+            finals.add(finalState(game, seat.sideId(), seat.externalId()));
+        }
+        Set<Integer> ids = new LinkedHashSet<>();
+        finals.forEach(f -> ids.add(f.entity().getId()));
+        int round = Math.max(0, game.getCurrentRound());
+        String winner = winner(game, finals);
+        List<UnitResultV2> units = new ArrayList<>();
+        for (Final f : finals) {
+            UnitResult base = f.toResult(f.entity().getId());
+            Integer outRound = outRounds.get(f.entity().getId());
+            if ((outRound == null) && f.gone()) {
+                outRound = round;
+            }
+            int killer = f.entity().getKillerId();
+            int kills = (int) finals.stream()
+                  .filter(other -> other != f && other.entity().getKillerId() == f.entity().getId())
+                  .count();
+            units.add(new UnitResultV2(f.side(), f.entity().getId(), base.state(), base.armorRemaining(),
+                  base.armorMax(), base.internalRemaining(), base.internalMax(), base.pilot(), outRound, kills,
+                  ids.contains(killer) ? killer : null));
+        }
+        return new DocumentV2(CONTRACT_V2, bout.boutId(), game.getUUIDString(), timestamp(endedAt), round,
+              new Outcome(winner, reason(game, winner, finals)), units, log(game));
+    }
+
+    /** Whether a bout's unit is out of the fight now (destroyed, crew killed or ejected, removed, pilot dead). */
+    static boolean isOut(Game game, int externalId) {
+        Entity entity = game.getEntityFromAllSources(externalId);
+        if (entity == null) {
+            return false;
+        }
+        return finalState(game, "?", externalId).gone();
+    }
+
+    private static String timestamp(Instant endedAt) {
+        return DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(endedAt.truncatedTo(ChronoUnit.SECONDS)
+              .atOffset(ZoneOffset.UTC));
     }
 
     public static String toJson(Document document) {
         return Frames.toJson(document);
     }
 
-    private static Final finalState(Game game, S7ScenarioInput.Side side) {
-        int id = side.unit().externalId();
+    public static String toJson(DocumentV2 document) {
+        return Frames.toJson(document);
+    }
+
+    private static Final finalState(Game game, String side, int id) {
         Entity entity = game.getEntityFromAllSources(id);
         if (entity == null) {
-            throw new IllegalStateException("Side " + side.side() + "'s unit " + id + " is not in the game");
+            throw new IllegalStateException("Side " + side + "'s unit " + id + " is not in the game");
         }
         boolean removed = game.getEntity(id) == null;
         Player owner = game.getPlayer(entity.getOwnerId());
-        return new Final(side.side(), entity, ViewModelBuilder.unit(entity, removed), entity.getOwnerId(),
+        return new Final(side, entity, ViewModelBuilder.unit(entity, removed), entity.getOwnerId(),
               (owner == null) ? Player.TEAM_NONE : owner.getTeam());
     }
 
-    /** The engine's winner (a player, or a team) mapped to the side that owns it; anything else is a draw. */
-    static String winner(Game game, Final a, Final b) {
+    /**
+     * The engine's winner (a player, or a team) mapped to the side its units fight for; anything else (no winner,
+     * or a winner owning units on two sides) is a draw.
+     */
+    static String winner(Game game, List<Final> finals) {
         int player = game.getVictoryPlayerId();
         int team = game.getVictoryTeam();
-        boolean aWins = (player != Player.PLAYER_NONE) ? (player == a.ownerId())
-              : ((team != Player.TEAM_NONE) && (team == a.team()));
-        boolean bWins = (player != Player.PLAYER_NONE) ? (player == b.ownerId())
-              : ((team != Player.TEAM_NONE) && (team == b.team()));
-        if (aWins == bWins) {
-            return "draw";
+        Set<String> sides = new LinkedHashSet<>();
+        for (Final f : finals) {
+            boolean wins = (player != Player.PLAYER_NONE) ? (player == f.ownerId())
+                  : ((team != Player.TEAM_NONE) && (team == f.team()));
+            if (wins) {
+                sides.add(f.side());
+            }
         }
-        return aWins ? "a" : "b";
+        return (sides.size() == 1) ? sides.iterator().next() : "draw";
     }
 
-    /** Why the game ended, from the loser's unit (both units, for a draw). */
-    static String reason(Game game, String winner, Final a, Final b) {
+    /** Why the game ended, from the losers' units (every unit, for a draw). */
+    static String reason(Game game, String winner, List<Final> finals) {
         if (winner.equals("draw")) {
             if (game.gameTimerIsExpired()) {
                 return "timeout";
             }
-            if ((a.out() || a.pilotDead()) && (b.out() || b.pilotDead())) {
-                return (a.ejected() && b.ejected()) ? "ejected" : "destroyed";
+            if (finals.stream().allMatch(Final::gone)) {
+                return finals.stream().allMatch(Final::ejected) ? "ejected" : "destroyed";
             }
             return "other";
         }
-        Final loser = winner.equals("a") ? b : a;
-        if (loser.ejected()) {
+        List<Final> losers = finals.stream().filter(f -> !f.side().equals(winner)).toList();
+        if (losers.stream().allMatch(Final::ejected)) {
             return "ejected";
         }
-        if (loser.out() || loser.pilotDead()) {
+        if (losers.stream().allMatch(Final::gone)) {
             return "destroyed";
         }
-        if (loser.isRemovedAs(IEntityRemovalConditions.REMOVE_IN_RETREAT, IEntityRemovalConditions.REMOVE_PUSHED,
-              IEntityRemovalConditions.REMOVE_CAPTURED)) {
+        if (losers.stream().anyMatch(f -> f.isRemovedAs(IEntityRemovalConditions.REMOVE_IN_RETREAT,
+              IEntityRemovalConditions.REMOVE_PUSHED, IEntityRemovalConditions.REMOVE_CAPTURED))) {
             // fled the arena, was pushed out of it, or captured: the fight was conceded
             return "surrender";
         }
-        if (loser.isRemovedAs(IEntityRemovalConditions.REMOVE_NEVER_JOINED)) {
+        if (losers.stream().anyMatch(f -> f.isRemovedAs(IEntityRemovalConditions.REMOVE_NEVER_JOINED))) {
             return "forfeit";
         }
         if (game.isForceVictory()) {

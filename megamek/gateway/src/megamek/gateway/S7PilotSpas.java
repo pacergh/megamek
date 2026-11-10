@@ -103,8 +103,9 @@ public final class S7PilotSpas {
             }
         }
         applied.add("game options " + String.join(", ", turnedOn));
-        for (String name : List.of("a", "b")) {
-            S7ScenarioInput.Side side = input.side(name);
+        for (S7ScenarioInput.Seat seat : input.seats()) {
+            String name = seat.label();
+            S7ScenarioInput.Combatant side = seat.combatant();
             Entity entity = game.getEntity(side.unit().externalId());
             if ((entity == null) || (entity.getCrew() == null)) {
                 throw new IllegalArgumentException("Side " + name.toUpperCase() + "'s unit " + side.unit().externalId()

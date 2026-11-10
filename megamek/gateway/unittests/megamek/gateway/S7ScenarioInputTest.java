@@ -112,6 +112,9 @@ class S7ScenarioInputTest {
     void refusesOtherContractsAndBrokenDocuments() throws Exception {
         String json = Files.readString(SAMPLE_INPUT.toPath());
         assertThrows(IllegalArgumentException.class,
+              () -> S7ScenarioInput.parse(json.replace("s7.scenario-input/1", "s7.scenario-input/9")));
+        // a /1 document relabelled /3 has no units lists or format: a mismatch
+        assertThrows(Exception.class,
               () -> S7ScenarioInput.parse(json.replace("s7.scenario-input/1", "s7.scenario-input/3")));
         assertThrows(IllegalArgumentException.class,
               () -> S7ScenarioInput.parse(json.replace("\"contract\": \"s7.scenario-input/1\",", "")));
@@ -135,7 +138,7 @@ class S7ScenarioInputTest {
     @Test
     void readsTheManagersVersion2DocumentWithSpas() throws Exception {
         S7ScenarioInput input = S7ScenarioInput.read(SAMPLE_V2_INPUT);
-        assertEquals(S7ScenarioInput.CONTRACT, input.contract());
+        assertEquals(S7ScenarioInput.CONTRACT_V2, input.contract());
         assertFalse(input.isV1());
         S7ScenarioInput.Pilot kai = input.side("a").pilot();
         // the /1 fields are unchanged

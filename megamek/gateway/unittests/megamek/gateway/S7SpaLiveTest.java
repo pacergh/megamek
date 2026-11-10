@@ -99,7 +99,7 @@ class S7SpaLiveTest {
         Files.copy(S7ScenarioInputTest.SAMPLE_V2_INPUT.toPath(), temp.resolve(S7ScenarioInput.SIDECAR_NAME));
         S7ScenarioInput bout = S7ScenarioInput.read(S7ScenarioInput.locate(mms.toFile(), null));
         bout.checkScenario(mms.toFile());
-        assertEquals(S7ScenarioInput.CONTRACT, bout.contract());
+        assertEquals(S7ScenarioInput.CONTRACT_V2, bout.contract());
 
         int port = new Random().nextInt(MMConstants.MIN_PORT_FOR_QUICK_GAME, MMConstants.MAX_PORT);
         Server server = new Server(null, port, new TWGameManager(), false, "", null, true);

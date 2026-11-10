@@ -156,7 +156,7 @@ public final class GatewayMain {
                 }
             } catch (Exception e) {
                 LOGGER.fatal("Cannot use {} as an s7.scenario-input document ({}): {}", boutFile,
-                      String.join(" or ", S7ScenarioInput.CONTRACT_V1, S7ScenarioInput.CONTRACT), e.getMessage());
+                      String.join(", ", S7ScenarioInput.CONTRACT_V1, S7ScenarioInput.CONTRACT_V2, S7ScenarioInput.CONTRACT), e.getMessage());
                 System.exit(2);
                 return;
             }

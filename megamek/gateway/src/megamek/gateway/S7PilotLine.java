@@ -97,8 +97,9 @@ public final class S7PilotLine {
                 gameOption.setValue(true);
             }
         }
-        for (String name : List.of("a", "b")) {
-            S7ScenarioInput.Side side = input.side(name);
+        for (S7ScenarioInput.Seat seat : input.seats()) {
+            String name = seat.label();
+            S7ScenarioInput.Combatant side = seat.combatant();
             Entity entity = game.getEntity(side.unit().externalId());
             if (entity == null) {
                 throw new IllegalArgumentException("Side " + name.toUpperCase() + "'s unit " + side.unit().externalId()
