@@ -87,9 +87,42 @@ def gatewayJvmArgs = [
         '--add-opens', 'java.base/java.util.concurrent=ALL-UNNAMED'
 ]
 
+// The Solaris VII campaign's own arena boards (gateway/boards/Solaris VII Arenas, tracked) are staged into the local
+// data/boards mirror (ignored by Git) so the engine finds them like any board pack: tests and runGateway load them by
+// the same path the server dist ships them under.
+tasks.register('stageS7Boards', Copy) {
+    description = 'Copies the generated Solaris VII arena boards into data/boards/ (the local, untracked mirror).'
+    group = 'boards'
+    from 'gateway/boards'
+    include 'Solaris VII Arenas/**'
+    into 'data/boards'
+}
+
+tasks.register('generateS7ArenaBoards', JavaExec) {
+    description = 'Regenerates the Solaris VII arena boards and gateway/boards/arena-boards.json ' +
+          '(-PboardArgs="--force piers" for one board, overwriting a hand edit).'
+    group = 'boards'
+    classpath = sourceSets.gateway.runtimeClasspath
+    mainClass = 'megamek.gateway.S7ArenaBoards'
+    workingDir = projectDir
+    jvmArgs gatewayJvmArgs
+    args((project.findProperty('boardArgs') ?: '').toString().tokenize(' '))
+    finalizedBy 'stageS7Boards'
+}
+
+tasks.register('catalogueS7TrainingMaps', JavaExec) {
+    description = 'Rewrites gateway/boards/training-maps.json, the training simulator\'s map pool, from the stock boards.'
+    group = 'boards'
+    classpath = sourceSets.gateway.runtimeClasspath
+    mainClass = 'megamek.gateway.S7TrainingMaps'
+    workingDir = projectDir
+    jvmArgs gatewayJvmArgs
+}
+
 tasks.register('gatewayTest', Test) {
     description = 'Runs the web gateway spike tests.'
     group = 'verification'
+    dependsOn 'stageS7Boards'
     testClassesDirs = sourceSets.gatewayTest.output.classesDirs
     classpath = sourceSets.gatewayTest.runtimeClasspath
     useJUnitPlatform()
@@ -120,6 +153,7 @@ tasks.register('runGateway', JavaExec) {
     workingDir = projectDir
     jvmArgs gatewayJvmArgs + ['-Xmx2g']
     args((project.findProperty('gatewayArgs') ?: '').toString().tokenize(' '))
+    dependsOn 'stageS7Boards'
 }
 
 tasks.register('runJavaSeat', JavaExec) {
@@ -172,7 +206,10 @@ def gatewayUnitFiles = ['Rifleman RFL-3N', 'Marauder MAD-3R', 'Atlas AS7-D', 'Lo
                         'Phoenix Hawk PXH-1', 'Warhammer WHM-6R', 'BattleMaster BLR-1G']
 def gatewayUnitPatterns = project.hasProperty('gatewayAllUnits') ? ['mekfiles/**'] :
       gatewayUnitFiles.collect { "mekfiles/meks/**/${it}.mtf" }
-def gatewayBoardPacks = ['AGoAC Maps', 'Solaris VII Maps', 'solaris']
+// The Solaris VII arenas: the stock Solaris packs (the mains' canonical boards, the Reaches venues) and the
+// VictorMorson Solaris Arena set (the training simulator's map pool, gateway/boards/training-maps.json). The campaign's
+// own generated boards ship from gateway/boards (see the data copy below).
+def gatewayBoardPacks = ['AGoAC Maps', 'Solaris VII Maps', 'solaris', 'unofficial/VictorMorson/Solaris Arena']
 
 def gatewayServerLibs = {
     sourceSets.gateway.runtimeClasspath.files
@@ -224,6 +261,16 @@ tasks.register('gatewayServerDist', Sync) {
             include 'mekfiles/*.txt', 'mekfiles/*.xml'
             include gatewayBoardPacks.collect { "boards/${it}/**" }
             include 'names/**'
+        }
+        into('boards') {
+            from('gateway/boards') {
+                include 'Solaris VII Arenas/**'
+            }
+        }
+    }
+    into('boards') {
+        from('gateway/boards') {
+            include '*.json'
         }
     }
     // Keep the logs directory so the image's non-root user can write to it.
