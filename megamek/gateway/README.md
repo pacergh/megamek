@@ -102,6 +102,16 @@ bout through its local orchestrator. It writes the generated `scenario.mms` and,
   The POST is plain HTTP/1.1 (Node, under the manager's Next.js, drops the JDK client's default `h2c` upgrade offer).
 - `--ws-port-offset N` puts the gateway on the server's port + N, so each bout's web client has its own port.
 
+### Entrances and Ishiyama (`S7Boards`, `S7Ishiyama`; confirmed by John 2026-11-10)
+
+Every campaign bout, of any version, enters **west and east**: side A (and a free-for-all's a, c, e, …) from the west,
+side B (b, d, f, …) from the east. On the campaign's own boards that is their painted entrances (zone 1 west, zone 2
+east; Defiance Arena's pens and gates as the bout names them); on a stock board (a district's main, a Reaches venue)
+the west and east map edges, whatever edge the scenario named. **Ishiyama** is the exception, as the canon has it
+(secret, variable, 'Mechs transported to random locations; Player's Book p.54): each bout draws its own 2×2 of the
+Ishiyama cavern tiles (each corner open towards its neighbours; seeded by the bout id, so fixed for the fight and
+different between fights), and every combatant starts at a random open cavern hex of its own.
+
 ### Human seats and watch links (`s7.seat-request/1` → `s7.seat-grants/1`)
 
 A campaign bout may have **human seats**: every participating person flies their own combatant (player vs player,
