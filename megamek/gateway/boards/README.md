@@ -43,7 +43,7 @@ are N and S (the manager's `MEGAMEK_DUEL_ENTRANCES=north-south`); a free-for-all
 corner pens (5–8); a free-for-all there takes zones 5, 8, 6, 7, 1, 2, 3, 4 in side order. **The mains** start by
 their own rules (E2, `S7ArenaBoards.MAIN_STARTS`, the map's `start`): Steiner Stadium by its ramps at either end
 (Player's Book p.60; painted at load round the floor's north and south ramp mouths, hexes 1602 and 1616 of the
-Coliseum), The Factory, Davion Arena and The Jungle at their west and east ends `[app-written — confirm with John]`.
+Coliseum), The Factory, Davion Arena and The Jungle at their west and east ends `[canon — confirmed 2026-11-10]`.
 Other stock boards (the Reaches venues) are seated along their map edges the same way as ours (`S7Boards`).
 **Ishiyama** has no entrances: a fresh random layout of its cavern tiles each bout, and every combatant at a random
 start of its own (`S7Ishiyama`; Player's Book p.54).

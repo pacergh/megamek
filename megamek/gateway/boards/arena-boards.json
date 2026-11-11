@@ -41,7 +41,7 @@
       } ],
       "note" : "'Mechs ride elevators up from the service bunker into the arena; here the sides start at opposite ends of the jungle, west (by the high ground) and east.",
       "cite" : "Solaris VII Player's Book pp.56-57",
-      "flag" : "[app-written — confirm with John]"
+      "flag" : "[canon — confirmed 2026-11-10]"
     },
     "seed" : null,
     "description" : "MegaMek's Jungle arena: dense woods and foliage over a 30x17 field, sight lines a few hexes long; ambush country.",
@@ -330,7 +330,7 @@
       } ],
       "note" : "The Book gives no entry: the sides start at opposite ends of the field, west and east (its long axis).",
       "cite" : "Solaris VII Player's Book p.46",
-      "flag" : "[app-written — confirm with John]"
+      "flag" : "[canon — confirmed 2026-11-10]"
     },
     "seed" : null,
     "description" : "Boreal Reach, the Davion arena: a 26x12 ice field, open and flat; a stand-up fight with little to hide behind.",
@@ -891,7 +891,7 @@
       } ],
       "note" : "The Book gives no entry: the sides start at opposite ends of the complex, west and east.",
       "cite" : "Solaris VII Player's Book p.49",
-      "flag" : "[app-written — confirm with John]"
+      "flag" : "[canon — confirmed 2026-11-10]"
     },
     "seed" : null,
     "description" : "The Factory, a converted shuttlecraft plant: an industrial maze of buildings, cover and catwalks on a 24x21 board.",
@@ -1180,7 +1180,7 @@
       } ],
       "note" : "Combatants enter by the ramps at either end of the stadium, up from the underground 'Mech bays onto the sand: side A at the north ramp, side B at the south.",
       "cite" : "Solaris VII Player's Book p.60",
-      "flag" : "[app-written — confirm with John] (which ramp is which end of the stock board)"
+      "flag" : "[canon — confirmed 2026-11-10] (which ramp is which end of the stock board)"
     },
     "seed" : null,
     "description" : "The 30x17 Coliseum: a grand open stadium floor with hazards set for the crowd.",

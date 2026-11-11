@@ -98,11 +98,11 @@ public final class S7ArenaBoards {
     /** A free-for-all's entrances on a four-sided board, in side order: opposite pairs first (W, E, then N, S). */
     public static final List<Integer> FOUR_SIDED_FFA_ZONES = List.of(WEST, EAST, NORTH, SOUTH);
 
-    /** [app-written — confirm with John] Board size by class: Class 1 small and tight, 2-3 mid to large, 4 large. */
+    /** [canon — confirmed 2026-11-10] Board size by class: Class 1 small and tight, 2-3 mid to large, 4 large. */
     static final Map<Integer, int[]> SIZE_BY_CLASS = Map.of(1, new int[] { 16, 17 }, 2, new int[] { 22, 19 }, 3,
           new int[] { 26, 21 }, 4, new int[] { 30, 21 });
 
-    /** [app-written — confirm with John] Defiance Arena: the multi-format coliseum, larger than any Class 4. */
+    /** [canon — confirmed 2026-11-10] Defiance Arena: the multi-format coliseum, larger than any Class 4. */
     static final int[] DEFIANCE_SIZE = { 36, 25 };
 
     private S7ArenaBoards() {}
@@ -316,8 +316,8 @@ public final class S7ArenaBoards {
               edge("North edge", "north"), edge("South edge", "south")), note, cite, flag);
     }
 
-    /** The flag on the mains' starts the Player's Book leaves open (E2): John may refine any of them. */
-    static final String APP_WRITTEN = "[app-written — confirm with John]";
+    /** The mark on the mains' starts the Player's Book leaves open (E2): app-written, ratified by John on 2026-11-10. */
+    static final String CANON_CONFIRMED = "[canon — confirmed 2026-11-10]";
 
     /**
      * Steiner Stadium's ramps on its stock board (the 30x17 Coliseum): the sand floor's two ramps up from the
@@ -330,7 +330,7 @@ public final class S7ArenaBoards {
     /**
      * The mains' start rules (E2, 2026-11-10; the generated boards' are their entrances, {@link #start}): per the
      * Solaris VII Player's Book where it says how combatants enter, else at opposite ends of the stock board along its
-     * long axis, {@link #APP_WRITTEN}. A melee's extra sides take the remaining edges.
+     * long axis, {@link #CANON_CONFIRMED}. A melee's extra sides take the remaining edges.
      */
     static final Map<String, Start> MAIN_STARTS = Map.of(
           "steiner-stadium", new Start(StartRule.RAMPS, List.of(
@@ -339,14 +339,14 @@ public final class S7ArenaBoards {
                 edge("West wall", "west"), edge("East 'Mech bays", "east")),
                 "Combatants enter by the ramps at either end of the stadium, up from the underground 'Mech bays onto "
                       + "the sand: side A at the north ramp, side B at the south.",
-                "Solaris VII Player's Book p.60", APP_WRITTEN + " (which ramp is which end of the stock board)"),
+                "Solaris VII Player's Book p.60", CANON_CONFIRMED + " (which ramp is which end of the stock board)"),
           "factory", ends("The Book gives no entry: the sides start at opposite ends of the complex, west and east.",
-                "Solaris VII Player's Book p.49", APP_WRITTEN),
+                "Solaris VII Player's Book p.49", CANON_CONFIRMED),
           "davion-arena", ends("The Book gives no entry: the sides start at opposite ends of the field, west and east "
-                + "(its long axis).", "Solaris VII Player's Book p.46", APP_WRITTEN),
+                + "(its long axis).", "Solaris VII Player's Book p.46", CANON_CONFIRMED),
           "jungle", ends("'Mechs ride elevators up from the service bunker into the arena; here the sides start at "
                 + "opposite ends of the jungle, west (by the high ground) and east.", "Solaris VII Player's Book "
-                + "pp.56-57", APP_WRITTEN),
+                + "pp.56-57", CANON_CONFIRMED),
           "ishiyama", new Start(StartRule.RANDOM, List.of(), "Every combatant is transported to a random spot of its "
                 + "own in a layout drawn for the bout.", "Solaris VII Player's Book p.54", FLAG));
 

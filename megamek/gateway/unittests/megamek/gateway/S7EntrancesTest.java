@@ -93,7 +93,7 @@ class S7EntrancesTest {
             S7Boards.apply(game, input);
             assertEquals(List.of(Board.START_W, Board.START_W, Board.START_E, Board.START_E), starts(game, input), main);
             assertEquals(S7ArenaBoards.StartRule.ENDS, S7ArenaBoards.start(S7ArenaBoards.arena(main)).rule(), main);
-            assertTrue(S7ArenaBoards.start(S7ArenaBoards.arena(main)).flag().startsWith("[app-written"), main);
+            assertTrue(S7ArenaBoards.start(S7ArenaBoards.arena(main)).flag().startsWith("[canon — confirmed 2026-11-10]"), main);
         }
         // and the north/south pair a campaign may ask for doesn't move a main's ends
         S7ScenarioInput ns = S7ScenarioInput.parse(teamJson().replace("Solaris VII Maps/30x17 Coliseum.board",
