@@ -56,6 +56,46 @@ export interface StateFrame {
    * ones), the spectator feed's all. Absent when there are none, and from older gateways.
    */
   minefields?: MinefieldView[];
+  /**
+   * Additive within 0.10 (the Solaris VII play-UI readout): each hit of this round's attacks as the engine reported it
+   * — location, damage, and the armor/structure the engine said were left. Absent when there are none, and from
+   * older gateways.
+   */
+  hits?: HitView[];
+  /** Additive within 0.10: units at or over the engine's shutdown heat, with its numbers. Absent when none. */
+  heatRisks?: HeatRiskView[];
+}
+
+/**
+ * ViewModel.HitView (additive, 0.10): one location's hit in an attack (`attackIndex` = the attack's `index`). The
+ * numbers are the engine's report lines; one it didn't write is null.
+ */
+export interface HitView {
+  round: number;
+  attackIndex: number;
+  targetId: number | null;
+  location: string;
+  damage: number;
+  internal: boolean;
+  armorLeft: number | null;
+  internalLeft: number | null;
+  armorDestroyed: boolean;
+  sectionDestroyed: boolean;
+}
+
+/**
+ * ViewModel.HeatRiskView (additive, 0.10): a unit at or over the engine's first shutdown heat. `level`: shutdown,
+ * ammo or auto; `shutdownAvoid` the engine's Avoid number (null at automatic shutdown).
+ */
+export interface HeatRiskView {
+  unitId: number;
+  heat: number;
+  level: "shutdown" | "ammo" | "auto";
+  shutdownAvoid: number | null;
+  firstShutdownHeat: number;
+  ammoRiskHeat: number;
+  autoShutdownHeat: number;
+  shutdown: boolean;
 }
 
 /**
@@ -812,7 +852,31 @@ export const RECORDS = {
     initiative: "InitiativeView[]?",
     events: "EventView[]?",
     minefields: "MinefieldView[]?",
+    hits: "HitView[]?",
+    heatRisks: "HeatRiskView[]?",
   } satisfies Descriptor<StateFrame>,
+  HitView: {
+    round: "number",
+    attackIndex: "number",
+    targetId: "number|null",
+    location: "string",
+    damage: "number",
+    internal: "boolean",
+    armorLeft: "number|null",
+    internalLeft: "number|null",
+    armorDestroyed: "boolean",
+    sectionDestroyed: "boolean",
+  } satisfies Descriptor<HitView>,
+  HeatRiskView: {
+    unitId: "number",
+    heat: "number",
+    level: "string",
+    shutdownAvoid: "number|null",
+    firstShutdownHeat: "number",
+    ammoRiskHeat: "number",
+    autoShutdownHeat: "number",
+    shutdown: "boolean",
+  } satisfies Descriptor<HeatRiskView>,
   MinefieldView: { pos: "Position", type: "string", density: "number", ownerId: "number", setting: "number|null" } satisfies Descriptor<MinefieldView>,
   CritView: { kind: "string", location: "string|null", name: "string", hits: "number" } satisfies Descriptor<CritView>,
   EventView: {

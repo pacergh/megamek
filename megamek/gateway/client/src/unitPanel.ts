@@ -5,6 +5,7 @@ import { hexLabel } from "./hex";
 import type { AttackView, StateFrame, UnitView } from "./protocol";
 import { critChips } from "./readout/alerts";
 import { heatGauge } from "./readout/heat";
+import { unitCombatSection } from "./readout/combat";
 import { locationReadout } from "./readout/locations";
 import { HEAT_COLOURS, facingName, fraction, heatBand, isActive, isEjectedCrew, statusFlags } from "./units";
 
@@ -163,6 +164,7 @@ function unitDetail(u: UnitView, state: StateFrame): Node[] {
       h("dd", {}, pilot ? hitBoxes(pilot.hits) : "—"),
     ),
     h("div", { class: "flags" }, ...statusFlags(u).map((f) => h("span", { class: `flag ${f.tone}`.trim() }, f.label))),
+    ...unitCombatSection(state, u.id),
     ...critSection(u),
     ...heatSection(u),
     ...dollSection(u),

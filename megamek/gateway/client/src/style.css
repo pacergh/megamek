@@ -425,3 +425,26 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .orders-body select.setting { margin-left: 4px; max-width: 150px; font-size: 11px; background: #1b2026; color: var(--text);
   border: 1px solid #39424c; border-radius: 4px; padding: 1px 2px; }
 .orders-body .jam { color: #ff8a7a; font-size: 11px; font-weight: 700; }
+
+/* D3 (Solaris VII play UI): the combat readout up front — initiative, hits, heat. Top right of the board. */
+.combat-readout { position: absolute; right: 10px; top: 26px; width: min(440px, calc(50% - 10px)); z-index: 6;
+  padding: 6px 8px; border-radius: 6px; background: rgba(20, 24, 28, .9); border: 1px solid var(--line); font-size: 12px; }
+.combat-readout[hidden] { display: none; }
+.combat-readout-inner { display: flex; flex-direction: column; gap: 4px; }
+.readout-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.readout-row > b { color: #cfe0ff; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.init-roll { padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); }
+.init-roll.won { border-color: #ffd75e; color: #ffd75e; font-weight: 700; }
+.init-roll small { color: #9aa5b1; font-weight: 400; }
+.init-note { color: #9aa5b1; font-size: 11px; }
+.heat-warning { display: inline-block; padding: 2px 6px; border-radius: 4px; font-weight: 600; border: 1px solid #c98a1b;
+  background: #3a2a10; color: #ffcf7a; }
+.heat-warning.ammo { border-color: #d0583b; background: #3d1c14; color: #ffb39e; }
+.heat-warning.auto { border-color: #e0413a; background: #4a1513; color: #fff; }
+.hit-line { display: block; width: 100%; }
+.hit-line.armor { color: #d7e3ef; }
+.hit-line.structure { color: #ffcf7a; }
+.hit-line.destroyed { color: #ff9a8a; font-weight: 700; }
+.hit-line.unknown { color: #9aa5b1; }
+.hit-list { margin: 2px 0 6px; padding-left: 14px; font-size: 12px; }
+@media (max-width: 900px) { .combat-readout { position: static; width: auto; margin: 4px 0; } }

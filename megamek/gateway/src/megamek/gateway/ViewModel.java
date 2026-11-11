@@ -55,13 +55,42 @@ public final class ViewModel {
      * and {@code turnIndex} the turn being played (absent before the first); in report phases the list is the last
      * turn phase's. {@code initiative}: each team's roll this round, ranked. {@code events}: the current round's
      * critical events. {@code minefields} (0.9): the minefields this view knows of (absent when none).
+     * {@code hits} (0.10, additive — Solaris VII play-UI readout): each hit of this round's attacks as the engine
+     * reported it, location by location, with the armor and structure the engine said were left (absent when none).
+     * {@code heatRisks} (0.10, additive): the units at or over the engine's shutdown threshold, with the engine's own
+     * numbers (absent when none). Both are new keys only: no existing field changed.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record State(String type, int schemaVersion, long seq, String gameId, String phase, int round,
           Integer activePlayerId, String activePlayer, long boardRevision, List<BoardSummary> boards,
           List<PlayerView> players, List<UnitView> units, List<AttackView> attacks, VictoryView victory,
           List<LogEntry> log, List<TurnView> turns, Integer turnIndex, List<InitiativeView> initiative,
-          List<EventView> events, List<MinefieldView> minefields) {}
+          List<EventView> events, List<MinefieldView> minefields, List<HitView> hits, List<HeatRiskView> heatRisks) {}
+
+    /**
+     * One hit of an attack (additive in 0.10), read from the engine's damage reports in order: {@code attackIndex} is
+     * the {@link AttackView#index()} it belongs to; {@code location} the engine's abbreviation; {@code damage} the
+     * points the engine put there (less any it reported transferring on); {@code internal} true when the damage went
+     * to internal structure. {@code armorLeft} / {@code internalLeft} are the engine's "N Armor remaining" / "N
+     * Internal Structure remaining" lines (null when it wrote none); {@code armorDestroyed} its "Armor destroyed.",
+     * {@code sectionDestroyed} its "SECTION DESTROYED.". Nothing is computed: an engine line that is absent stays null.
+     */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record HitView(int round, int attackIndex, Integer targetId, String location, int damage, boolean internal,
+          Integer armorLeft, Integer internalLeft, boolean armorDestroyed, boolean sectionDestroyed) {}
+
+    /**
+     * A unit running at or over the engine's shutdown threshold (additive in 0.10). {@code level} is
+     * {@code shutdown} (heat at least {@code firstShutdownHeat}: the end phase rolls to avoid shutdown on
+     * {@code shutdownAvoid}+), {@code ammo} (heat at least {@code ammoRiskHeat}: ammunition may also explode) or
+     * {@code auto} (heat at least {@code autoShutdownHeat}: automatic shutdown). The numbers are the engine's:
+     * {@code shutdownAvoid} from {@code HeatShutdownTargets.avoidNumber}, {@code firstShutdownHeat} its
+     * {@code FIRST_SHUTDOWN_HEAT}, {@code autoShutdownHeat} 30 (or 50 with the TacOps heat scale) as
+     * {@code HeatResolver} uses, {@code ammoRiskHeat} the heat at which {@code HeatResolver} rolls for ammunition.
+     */
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record HeatRiskView(int unitId, int heat, String level, Integer shutdownAvoid, int firstShutdownHeat,
+          int ammoRiskHeat, int autoShutdownHeat, boolean shutdown) {}
 
     /**
      * A minefield (0.9), as this view knows it. The engine decides who knows what: a seat sees the minefields the

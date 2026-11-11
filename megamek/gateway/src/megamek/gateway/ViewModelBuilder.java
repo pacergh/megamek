@@ -54,6 +54,7 @@ import megamek.common.game.Game;
 import megamek.common.game.GameTurn;
 import megamek.common.game.InitiativeRoll;
 import megamek.common.options.OptionsConstants;
+import megamek.common.rules.HeatShutdownTargets;
 import megamek.common.turns.SpecificEntityTurn;
 import megamek.common.units.Crew;
 import megamek.common.equipment.WeaponMounted;
@@ -69,6 +70,7 @@ import megamek.gateway.ViewModel.BoardView;
 import megamek.gateway.ViewModel.CritView;
 import megamek.gateway.ViewModel.EventView;
 import megamek.gateway.ViewModel.Boards;
+import megamek.gateway.ViewModel.HeatRiskView;
 import megamek.gateway.ViewModel.HexView;
 import megamek.gateway.ViewModel.InitiativeView;
 import megamek.gateway.ViewModel.LocationView;
@@ -123,6 +125,7 @@ public final class ViewModelBuilder {
      */
     public static State build(Game game, long seq, long boardRevision, String gameId, boolean serverGame) {
         List<RoundReports> rounds = reports(game, serverGame);
+        AttackExtractor.Extracted fire = fire(game, rounds);
         return new State("state",
               SCHEMA_VERSION,
               seq,
@@ -135,14 +138,67 @@ public final class ViewModelBuilder {
               boardSummaries(game),
               players(game),
               units(game),
-              attacks(game, rounds),
+              fire.attacks(),
               victory(game),
               log(rounds),
               turns(game),
               (game.getTurnIndex() >= 0) ? game.getTurnIndex() : null,
               initiative(game),
               events(game, rounds),
-              minefields(game));
+              minefields(game),
+              fire.hits().isEmpty() ? null : fire.hits(),
+              heatRisks(game));
+    }
+
+    /** The current round's attacks and (additive 0.10) their hits, read once from its reports. */
+    static AttackExtractor.Extracted fire(Game game, List<RoundReports> rounds) {
+        int round = Math.max(1, game.getCurrentRound());
+        for (RoundReports reports : rounds) {
+            if (reports.round() == round) {
+                return AttackExtractor.extractAll(round, reports.lines());
+            }
+        }
+        return new AttackExtractor.Extracted(List.of(), List.of());
+    }
+
+    /**
+     * The heat at which the engine's HeatResolver rolls for an ammunition explosion ({@code entity.heat >= 19} in
+     * its end-phase heat effects; the engine has no named constant for it). Mirrored here as the heat-risk view's
+     * {@code ammoRiskHeat}; the shutdown numbers come from {@link HeatShutdownTargets} itself.
+     */
+    static final int AMMO_RISK_HEAT = 19;
+
+    /**
+     * Additive 0.10: the units at or over the engine's first shutdown heat ({@link HeatShutdownTargets#FIRST_SHUTDOWN_HEAT}),
+     * with the engine's Avoid number for that heat and its automatic-shutdown heat (30, or 50 on the TacOps scale, as
+     * HeatResolver sets it). Null when no unit is at risk, so frames stay as they were.
+     */
+    static @Nullable List<HeatRiskView> heatRisks(Game game) {
+        boolean tacOps = game.getOptions().booleanOption(OptionsConstants.ADVANCED_COMBAT_TAC_OPS_HEAT);
+        List<HeatRiskView> risks = new ArrayList<>();
+        for (Entity entity : game.getEntitiesVector()) {
+            if (heatCapacity(entity) == null) {
+                continue;
+            }
+            HeatRiskView risk = heatRisk(entity.getId(), entity.heat, entity.isShutDown(), tacOps);
+            if (risk != null) {
+                risks.add(risk);
+            }
+        }
+        risks.sort(Comparator.comparingInt(HeatRiskView::unitId));
+        return risks.isEmpty() ? null : risks;
+    }
+
+    /** One unit's heat risk from its heat, by the engine's thresholds; null below the first shutdown heat. */
+    static @Nullable HeatRiskView heatRisk(int unitId, int heat, boolean shutdown, boolean tacOpsHeat) {
+        int first = HeatShutdownTargets.FIRST_SHUTDOWN_HEAT;
+        int auto = tacOpsHeat ? 50 : 30;
+        if (heat < first) {
+            return null;
+        }
+        String level = (heat >= auto) ? "auto" : (heat >= AMMO_RISK_HEAT) ? "ammo" : "shutdown";
+        Integer avoid = (heat >= auto) ? null : HeatShutdownTargets.avoidNumber(heat);
+        return new HeatRiskView(unitId, heat, level, avoid, first, AMMO_RISK_HEAT, auto, shutdown);
     }
 
     /** Minefield types by the engine's index ({@code Minefield.TYPE_*}), as the wire spells them (0.9). */

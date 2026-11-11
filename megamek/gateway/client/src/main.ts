@@ -29,6 +29,7 @@ import { MineLayer, describeMines } from "./mineLayer";
 import { UnitPanel } from "./unitPanel";
 import { locationReadout } from "./readout/locations";
 import { initiativeSummary } from "./readout/turns";
+import { combatReadout } from "./readout/combat";
 import { AlertFeed, alertCard, eventStyle } from "./readout/alerts";
 import { KnownPlayers, victoryText } from "./victory";
 import { ReplayBuffer } from "./history";
@@ -114,12 +115,15 @@ const alerts = h("div", { class: "alerts", role: "log", "aria-live": "polite", "
 const replayBanner = h("div", { class: "banner replay", hidden: true });
 // The start of each turn phase: round, phase and who won initiative, for a few seconds (0.8 gateways).
 const turnBanner = h("div", { class: "banner turn", hidden: true, role: "status" });
+// D3 (Solaris VII play UI): the combat readout up front — initiative, hits with armor left, heat warnings.
+const combatBar = h("div", { class: "combat-readout", hidden: true, role: "region", "aria-label": "Combat readout", "aria-live": "polite" });
 const boardWrap = h(
   "div",
   { class: "board-wrap" },
   canvas,
   boardTitle,
   boardTabs,
+  combatBar,
   banner,
   replayBanner,
   turnBanner,
@@ -272,6 +276,9 @@ function render(state: StateFrame, replay = false): void {
   units.update(state.units, state.players, shownBoardId, actingId, performance.now());
   // The engine keys minefields by hex only (no board), so they are shown on the first board.
   mines.update(shownBoardId === (state.boards[0]?.id ?? 0) ? state.minefields : undefined, state.players);
+  const readout = combatReadout(state);
+  combatBar.hidden = !readout;
+  replace(combatBar, readout);
   unitPanel.update(state);
   playersPanel.update(state);
   logPanel.update(state);

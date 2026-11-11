@@ -88,6 +88,41 @@ class ViewModelBuilderTest {
         assertEquals(List.of(1, 2), state.players().stream().map(ViewModel.PlayerView::team).toList());
     }
 
+    /**
+     * Play-UI readout (additive in 0.10): a unit at or over the engine's first shutdown heat is listed with the engine's
+     * Avoid number; ammunition risk from 19, automatic shutdown at 30 (50 on the TacOps scale); nothing below 14.
+     */
+    @Test
+    void heatRiskUsesTheEnginesThresholds() {
+        assertNull(ViewModelBuilder.heatRisk(1, 13, false, false));
+        ViewModel.HeatRiskView at14 = ViewModelBuilder.heatRisk(1, 14, false, false);
+        assertEquals(new ViewModel.HeatRiskView(1, 14, "shutdown", 4, 14, 19, 30, false), at14);
+        assertEquals(megamek.common.rules.HeatShutdownTargets.avoidNumber(18), ViewModelBuilder.heatRisk(1, 18, false, false).shutdownAvoid());
+        assertEquals("ammo", ViewModelBuilder.heatRisk(1, 19, false, false).level());
+        assertEquals(new ViewModel.HeatRiskView(2, 30, "auto", null, 14, 19, 30, true), ViewModelBuilder.heatRisk(2, 30, true, false));
+        assertEquals("ammo", ViewModelBuilder.heatRisk(2, 30, false, true).level());
+        assertEquals(50, ViewModelBuilder.heatRisk(2, 30, false, true).autoShutdownHeat());
+    }
+
+    /**
+     * The additive keys stay out of a frame that has nothing for them (no hit this round, no unit at shutdown heat), so
+     * such frames are as they were; with hits, each one names the attack it belongs to.
+     */
+    @Test
+    void additiveReadoutKeysAreAbsentWhenEmpty() throws Exception {
+        assertTrue(ViewModelBuilder.fire(game, List.of()).hits().isEmpty());
+        State state = ViewModelBuilder.build(game, 1);
+        JsonNode json = new ObjectMapper().readTree(Frames.toJson(state));
+        assertFalse(json.has("heatRisks"));
+        assertTrue(json.has("attacks"));
+        assertTrue(json.has("initiative"));
+        if (json.has("hits")) {
+            for (JsonNode hit : json.get("hits")) {
+                assertTrue(hit.get("attackIndex").asInt() < json.get("attacks").size());
+            }
+        }
+    }
+
     @Test
     void boardFrameHasEveryHexWithElevationAndTerrain() {
         ViewModel.Boards frame = ViewModelBuilder.buildBoards(game, 4);
@@ -414,11 +449,17 @@ class ViewModelBuilderTest {
         game.getEntity(101).getWeaponList().getFirst().setHit(true);
         game.addReports(criticalHit(game.getEntity(202), "Engine"));
         game.addMinefield(Minefield.createMinefield(new Coords(3, 4), 0, Minefield.TYPE_CONVENTIONAL, 20));
+        game.getEntity(101).heat = 20;
         JsonNode root = new ObjectMapper().readTree(ViewModelBuilder.buildJson(game, 7));
         JsonNode boardFrame = new ObjectMapper().readTree(Frames.toJson(ViewModelBuilder.buildBoards(game, 1)));
         assertEquals(Set.of("type", "schemaVersion", "seq", "gameId", "phase", "round", "activePlayerId",
               "activePlayer", "boardRevision", "boards", "players", "units", "attacks", "victory", "log", "turns",
-              "turnIndex", "initiative", "events", "minefields"), fieldNames(root));
+              "turnIndex", "initiative", "events", "minefields", "hits", "heatRisks"), fieldNames(root));
+        assertEquals(Set.of("unitId", "heat", "level", "shutdownAvoid", "firstShutdownHeat", "ammoRiskHeat",
+              "autoShutdownHeat", "shutdown"), fieldNames(root.get("heatRisks").get(0)));
+        // Additive in 0.10 (the Solaris VII play-UI readout): the round's hits, location by location.
+        assertEquals(Set.of("round", "attackIndex", "targetId", "location", "damage", "internal", "armorLeft",
+              "internalLeft", "armorDestroyed", "sectionDestroyed"), fieldNames(root.get("hits").get(0)));
         assertEquals(Set.of("pos", "type", "density", "ownerId", "setting"), fieldNames(root.get("minefields").get(0)));
         assertEquals(Set.of("round", "index", "kind", "unitId", "text"), fieldNames(root.get("events").get(0)));
         assertEquals(Set.of("playerId", "unitId"), fieldNames(root.get("turns").get(0)));

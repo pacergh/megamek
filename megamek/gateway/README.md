@@ -321,6 +321,12 @@ phase (the gateway applies the Java minefield display's limits first, since the 
 `moveEnvelope.clearable` and `move.clearMinefield` for infantry clearing a minefield; minefield events (`mine`,
 `mine-cleared`, `mine-accident`, `mine-found`). A scenario may carry a gateway-read `minefields:` block (MMS v2 has
 none yet) — see `ScenarioMinefields.java`.
+Additive within 0.10 (the Solaris VII play-UI readout — new keys only, no existing field changed): `state.hits`, each
+hit of the round's attacks as the engine reported it (`attackIndex` → `attacks[].index`, `targetId`, `location`,
+`damage`, `internal`, and the engine's own `armorLeft` / `internalLeft` / `armorDestroyed` / `sectionDestroyed`
+lines; absent when the round has none), and `state.heatRisks`, the units at or over the engine's first shutdown heat
+(`HeatShutdownTargets.FIRST_SHUTDOWN_HEAT`, 14) with its Avoid number, the ammunition-risk heat HeatResolver rolls at
+(19) and the automatic-shutdown heat (30, or 50 on the TacOps scale); absent when no unit is at risk.
 See `ViewModel.java` for the shapes and `docs/sample-board-frame.json` / `docs/sample-state-frame.json` for real
 captured frames.
 

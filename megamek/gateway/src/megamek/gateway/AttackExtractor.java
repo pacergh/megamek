@@ -40,6 +40,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import megamek.gateway.ViewModel.AttackView;
+import megamek.gateway.ViewModel.HitView;
 
 /**
  * Reads the attacks of one round out of the engine's own reports, so the board can draw fire lines and hit flashes.
@@ -87,6 +88,13 @@ final class AttackExtractor {
      */
     private static final Set<Integer> ENDS_ATTACK = Set.of(3900, 2275, 2280, 2310, 2315, 6280, 4000);
 
+    /** "N Armor remaining." / "(damaged)", and "L: N Armor remaining." (additive 0.10: the per-hit readout). */
+    private static final Set<Integer> ARMOR_REMAINING = Set.of(6085, 6086, 6096, 6097);
+    private static final int ARMOR_DESTROYED = 6090;
+    private static final int INTERNAL_REMAINING = 6100;
+    private static final int SECTION_DESTROYED = 6115;
+    private static final int INTERNAL_DAMAGE = 6070;
+
     private static final Pattern ENTITY_ID = Pattern.compile("data-entity-id='(\\d+)'");
     private static final Pattern NUMBER = Pattern.compile("-?\\d+");
     private static final Pattern TAKES_DAMAGE = Pattern.compile("takes (\\d+) damage to (?:Internal Structure of )?(.+?)\\.?$");
@@ -97,23 +105,31 @@ final class AttackExtractor {
     /** One report of a round: its message id, subject (-1 when unknown) and rendered HTML ({@code Report.text()}). */
     record Line(int messageId, int subject, String html) {}
 
+    /** The attacks and (additive 0.10) their hits, location by location, as the engine reported them. */
+    record Extracted(List<AttackView> attacks, List<HitView> hits) {}
+
     static List<AttackView> extract(int round, List<Line> lines) {
+        return extractAll(round, lines).attacks();
+    }
+
+    static Extracted extractAll(int round, List<Line> lines) {
         List<AttackView> attacks = new ArrayList<>();
+        List<HitView> hits = new ArrayList<>();
         int attacker = -1;
         String kind = "weapon";
         Builder current = null;
         for (Line line : lines) {
             int id = line.messageId();
             if (ENDS_ATTACK.contains(id)) {
-                current = finish(current, attacks);
+                current = finish(current, attacks, hits);
             } else if (WEAPON_ANNOUNCE.contains(id) || (id == PHYSICAL_ANNOUNCE)) {
-                current = finish(current, attacks);
+                current = finish(current, attacks, hits);
                 // "Weapons fire for <unit>": the unit's id is in its name's markup (and in the subject, server-side).
                 Integer named = firstEntityId(line.html());
                 attacker = (named != null) ? named : line.subject();
                 kind = (id == PHYSICAL_ANNOUNCE) ? "physical" : "weapon";
             } else if (WEAPON_ATTACK.contains(id) || PHYSICAL_ATTACK.contains(id)) {
-                current = finish(current, attacks);
+                current = finish(current, attacks, hits);
                 int by = (attacker >= 0) ? attacker : line.subject();
                 if (by < 0) {
                     // The attacker is hidden from this viewer: nothing to draw a line from.
@@ -136,8 +152,8 @@ final class AttackExtractor {
                 apply(current, line);
             }
         }
-        finish(current, attacks);
-        return attacks;
+        finish(current, attacks, hits);
+        return new Extracted(attacks, hits);
     }
 
     private static void apply(Builder attack, Line line) {
@@ -163,7 +179,26 @@ final class AttackExtractor {
             Integer transferred = firstNumber(plain(html));
             if (transferred != null) {
                 attack.damage -= transferred;
+                if (!attack.hits.isEmpty()) {
+                    attack.hits.getLast().damage -= transferred;
+                }
             }
+        } else if (ARMOR_REMAINING.contains(id) && !attack.hits.isEmpty()) {
+            // "N Armor remaining." (or "L: N Armor remaining." for a rear/second facing): the last number on the line.
+            Matcher m = NUMBER.matcher(plain(html));
+            Integer last = null;
+            while (m.find()) {
+                last = Integer.parseInt(m.group());
+            }
+            attack.hits.getLast().armorLeft = last;
+        } else if ((id == ARMOR_DESTROYED) && !attack.hits.isEmpty()) {
+            attack.hits.getLast().armorLeft = 0;
+            attack.hits.getLast().armorDestroyed = true;
+        } else if ((id == INTERNAL_REMAINING) && !attack.hits.isEmpty()) {
+            attack.hits.getLast().internalLeft = firstNumber(plain(html));
+        } else if ((id == SECTION_DESTROYED) && !attack.hits.isEmpty()) {
+            attack.hits.getLast().sectionDestroyed = true;
+            attack.hits.getLast().internalLeft = 0;
         } else if (DAMAGE.contains(id)) {
             String text = plain(html);
             Matcher takes = TAKES_DAMAGE.matcher(text);
@@ -171,6 +206,7 @@ final class AttackExtractor {
             if (takes.find()) {
                 attack.damage += Integer.parseInt(takes.group(1));
                 attack.locations.add(takes.group(2).strip());
+                attack.hits.add(new HitBuilder(takes.group(2).strip(), Integer.parseInt(takes.group(1)), id == INTERNAL_DAMAGE));
             } else if (hitFor.find()) {
                 attack.damage += Integer.parseInt(hitFor.group(1));
             }
@@ -196,11 +232,32 @@ final class AttackExtractor {
         }
     }
 
-    private static Builder finish(Builder attack, List<AttackView> into) {
+    private static Builder finish(Builder attack, List<AttackView> into, List<HitView> hits) {
         if (attack != null) {
             into.add(attack.build());
+            for (HitBuilder h : attack.hits) {
+                hits.add(new HitView(attack.round, attack.index, attack.targetId, h.location, h.damage, h.internal,
+                      h.armorLeft, h.internalLeft, h.armorDestroyed, h.sectionDestroyed));
+            }
         }
         return null;
+    }
+
+    /** One location's hit inside an attack (additive 0.10). */
+    private static final class HitBuilder {
+        final String location;
+        int damage;
+        final boolean internal;
+        Integer armorLeft;
+        Integer internalLeft;
+        boolean armorDestroyed;
+        boolean sectionDestroyed;
+
+        HitBuilder(String location, int damage, boolean internal) {
+            this.location = location;
+            this.damage = damage;
+            this.internal = internal;
+        }
     }
 
     private static Integer firstEntityId(String html) {
@@ -238,6 +295,7 @@ final class AttackExtractor {
         Boolean hit;
         int damage;
         final List<String> locations = new ArrayList<>();
+        final List<HitBuilder> hits = new ArrayList<>();
 
         Builder(int round, int index, String kind, int attackerId) {
             this.round = round;

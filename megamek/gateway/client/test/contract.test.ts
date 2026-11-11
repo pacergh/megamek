@@ -163,6 +163,8 @@ describe("Java wire-contract test (ViewModelBuilderTest.jsonMatchesTheDocumented
     "root.crits": "CritView",
     "root.events": "EventView",
     "root.minefields": "MinefieldView",
+    "root.hits": "HitView",
+    "root.heatRisks": "HeatRiskView",
     "root.initiative": "InitiativeView",
     "root.move": "Movement",
     "root.pilot": "Pilot",

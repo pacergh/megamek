@@ -40,6 +40,7 @@ import java.util.List;
 
 import megamek.gateway.AttackExtractor.Line;
 import megamek.gateway.ViewModel.AttackView;
+import megamek.gateway.ViewModel.HitView;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -158,5 +159,81 @@ class AttackExtractorTest {
         assertNull(attacks.getFirst().roll());
         assertNull(attacks.getFirst().hit());
         assertEquals(101, attacks.getFirst().targetId());
+    }
+
+    /**
+     * Play-UI readout (additive in 0.10): each hit carries the location, the damage and what the engine said was left
+     * there — "N Armor remaining", "Armor destroyed.", "N Internal Structure remaining.", "SECTION DESTROYED." — and the
+     * attack itself is unchanged.
+     */
+    @Test
+    void hitsCarryWhatTheEngineSaidWasLeft() {
+        AttackExtractor.Extracted fire = AttackExtractor.extractAll(3, List.of(
+              line(3100, 101, "<B>Weapons fire for " + unit(101, "Rifleman RFL-3N", "Red") + "</B>"),
+              line(3115, 101, "Large Laser at <B>" + unit(201, "Marauder MAD-3R", "Blue") + "</B>;"),
+              line(3150, 101, " needs 7,"),
+              line(3155, 101, "rolls 9 :"),
+              line(3390, 101, "<span class='success'><B>hits</B></span>."),
+              line(6065, 201, unit(201, "Marauder MAD-3R", "Blue") + " takes 8 damage to LA."),
+              line(6085, 201, " 4 Armor remaining."),
+              line(3115, 101, "Medium Laser at <B>" + unit(201, "Marauder MAD-3R", "Blue") + "</B>;"),
+              line(3150, 101, " needs 6,"),
+              line(3155, 101, "rolls 8 :"),
+              line(3390, 101, "<span class='success'><B>hits</B></span>."),
+              line(6065, 201, unit(201, "Marauder MAD-3R", "Blue") + " takes 5 damage to LA."),
+              line(6090, 201, " Armor destroyed."),
+              line(6100, 201, " <span class='info'>6 Internal Structure remaining.</span>"),
+              line(3115, 101, "AC/20 at <B>" + unit(201, "Marauder MAD-3R", "Blue") + "</B>;"),
+              line(3150, 101, " needs 8,"),
+              line(3155, 101, "rolls 11 :"),
+              line(3390, 101, "<span class='success'><B>hits</B></span>."),
+              line(6070, 201, unit(201, "Marauder MAD-3R", "Blue") + " takes 20 damage to Internal Structure of LA."),
+              line(6115, 201, " <span class='warning'>SECTION DESTROYED.</span>")));
+        assertEquals(3, fire.attacks().size());
+        assertEquals(List.of("LA"), fire.attacks().getFirst().locations());
+        assertEquals(8, fire.attacks().getFirst().damage());
+        assertEquals(List.of(
+              new HitView(3, 0, 201, "LA", 8, false, 4, null, false, false),
+              new HitView(3, 1, 201, "LA", 5, false, 0, 6, true, false),
+              new HitView(3, 2, 201, "LA", 20, true, null, 0, false, true)), fire.hits());
+        // The old entry point returns exactly the attacks it always did.
+        assertEquals(fire.attacks(), AttackExtractor.extract(3, List.of(
+              line(3100, 101, "<B>Weapons fire for " + unit(101, "Rifleman RFL-3N", "Red") + "</B>"),
+              line(3115, 101, "Large Laser at <B>" + unit(201, "Marauder MAD-3R", "Blue") + "</B>;"),
+              line(3150, 101, " needs 7,"),
+              line(3155, 101, "rolls 9 :"),
+              line(3390, 101, "<span class='success'><B>hits</B></span>."),
+              line(6065, 201, unit(201, "Marauder MAD-3R", "Blue") + " takes 8 damage to LA."),
+              line(6085, 201, " 4 Armor remaining."),
+              line(3115, 101, "Medium Laser at <B>" + unit(201, "Marauder MAD-3R", "Blue") + "</B>;"),
+              line(3150, 101, " needs 6,"),
+              line(3155, 101, "rolls 8 :"),
+              line(3390, 101, "<span class='success'><B>hits</B></span>."),
+              line(6065, 201, unit(201, "Marauder MAD-3R", "Blue") + " takes 5 damage to LA."),
+              line(6090, 201, " Armor destroyed."),
+              line(6100, 201, " <span class='info'>6 Internal Structure remaining.</span>"),
+              line(3115, 101, "AC/20 at <B>" + unit(201, "Marauder MAD-3R", "Blue") + "</B>;"),
+              line(3150, 101, " needs 8,"),
+              line(3155, 101, "rolls 11 :"),
+              line(3390, 101, "<span class='success'><B>hits</B></span>."),
+              line(6070, 201, unit(201, "Marauder MAD-3R", "Blue") + " takes 20 damage to Internal Structure of LA."),
+              line(6115, 201, " <span class='warning'>SECTION DESTROYED.</span>"))));
+    }
+
+    /** A transfer moves the reported damage on: the destroyed location's hit keeps only what it absorbed. */
+    @Test
+    void aTransferMovesTheHitsDamageOn() {
+        AttackExtractor.Extracted fire = AttackExtractor.extractAll(9, List.of(
+              line(3100, 101, "<B>Weapons fire for " + unit(101, "Rifleman RFL-3N", "Red") + "</B><br>"),
+              line(3115, 101, "Large Laser at <B>" + unit(201, "Marauder MAD-3R", "Blue") + "</B>;"),
+              line(3150, 101, " needs 7,"),
+              line(3155, 101, "rolls 7 :"),
+              line(3390, 101, "<span class='success'><B>hits</B></span>."),
+              line(6065, 201, unit(201, "Marauder MAD-3R", "Blue") + " takes 8 damage to LL."),
+              line(6130, 201, "8 damage transfers to LT."),
+              line(6065, 201, unit(201, "Marauder MAD-3R", "Blue") + " takes 8 damage to LT."),
+              line(6085, 201, " 2 Armor remaining.")));
+        assertEquals(List.of(new HitView(9, 0, 201, "LL", 0, false, null, null, false, false),
+              new HitView(9, 0, 201, "LT", 8, false, 2, null, false, false)), fire.hits());
     }
 }
