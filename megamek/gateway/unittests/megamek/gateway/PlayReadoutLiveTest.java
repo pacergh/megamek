@@ -126,6 +126,7 @@ class PlayReadoutLiveTest {
 
         List<JsonNode> withHits = new ArrayList<>();
         Map<Integer, Boolean> initiativeByRound = new HashMap<>();
+        List<String> phasesSeen = new ArrayList<>();
         long deadline = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(3);
         while (System.currentTimeMillis() < deadline) {
             String frame = frames.poll(5, TimeUnit.SECONDS);
@@ -138,18 +139,21 @@ class PlayReadoutLiveTest {
             }
             int round = node.get("round").asInt();
             String phase = node.get("phase").asText();
+            phasesSeen.add(round + ":" + phase);
             if (round >= 1 && ("movement".equals(phase) || "firing".equals(phase))) {
                 initiativeByRound.merge(round, node.has("initiative") && node.get("initiative").size() >= 2, Boolean::logicalOr);
             }
             if (node.has("hits")) {
                 withHits.add(node);
             }
-            if ("victory".equals(phase) || (withHits.size() >= 3 && initiativeByRound.size() >= 2)) {
+            // A victory frame only ends the watch once this game's turns were seen (a stale lobby/victory frame
+            // can arrive before the scenario starts).
+            if (("victory".equals(phase) && !initiativeByRound.isEmpty()) || (withHits.size() >= 3 && initiativeByRound.size() >= 2)) {
                 break;
             }
         }
 
-        assertFalse(initiativeByRound.isEmpty(), "expected turn phases");
+        assertFalse(initiativeByRound.isEmpty(), "expected turn phases, saw " + phasesSeen);
         initiativeByRound.forEach((round, seen) -> assertTrue(seen, "round " + round + " frames carry both sides' initiative"));
         assertFalse(withHits.isEmpty(), "the close duel lands hits");
         boolean sawArmorLeft = false;
