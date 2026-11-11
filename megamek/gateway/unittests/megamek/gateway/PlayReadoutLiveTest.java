@@ -140,7 +140,7 @@ class PlayReadoutLiveTest {
             int round = node.get("round").asInt();
             String phase = node.get("phase").asText();
             phasesSeen.add(round + ":" + phase);
-            if (round >= 1 && ("movement".equals(phase) || "firing".equals(phase))) {
+            if (round >= 0 && ("movement".equals(phase) || "firing".equals(phase))) {
                 initiativeByRound.merge(round, node.has("initiative") && node.get("initiative").size() >= 2, Boolean::logicalOr);
             }
             if (node.has("hits")) {
