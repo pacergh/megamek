@@ -1,0 +1,481 @@
+{
+  "contract": "s7.bout-result/4",
+  "boutId": "cmsample0bout0000000003",
+  "gameId": "00000000-0000-4000-8000-000000000003",
+  "endedAt": "2026-11-10T21:04:00Z",
+  "rounds": 8,
+  "outcome": {
+    "winner": "a",
+    "reason": "destroyed"
+  },
+  "units": [
+    {
+      "side": "a",
+      "externalId": 101,
+      "state": "damaged",
+      "armorRemaining": 92,
+      "armorMax": 169,
+      "internalRemaining": 83,
+      "internalMax": 91,
+      "pilot": {
+        "hits": 2,
+        "dead": false,
+        "ejected": false
+      },
+      "outRound": null,
+      "kills": 2,
+      "killedBy": null,
+      "damage": {
+        "locations": [
+          {
+            "loc": "HD",
+            "armor": 9,
+            "armorMax": 9,
+            "internal": 3,
+            "internalMax": 3,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "CT",
+            "armor": 14,
+            "armorMax": 26,
+            "rear": 5,
+            "rearMax": 5,
+            "internal": 16,
+            "internalMax": 16,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "RT",
+            "armor": 11,
+            "armorMax": 20,
+            "rear": 4,
+            "rearMax": 4,
+            "internal": 12,
+            "internalMax": 12,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "LT",
+            "armor": 20,
+            "armorMax": 20,
+            "rear": 4,
+            "rearMax": 4,
+            "internal": 12,
+            "internalMax": 12,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "RA",
+            "armor": 16,
+            "armorMax": 16,
+            "internal": 8,
+            "internalMax": 8,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "LA",
+            "armor": 0,
+            "armorMax": 16,
+            "internal": 5,
+            "internalMax": 8,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": [
+              {
+                "slot": 5,
+                "name": "Medium Laser",
+                "system": false
+              }
+            ]
+          },
+          {
+            "loc": "RL",
+            "armor": 20,
+            "armorMax": 20,
+            "internal": 12,
+            "internalMax": 12,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "LL",
+            "armor": 20,
+            "armorMax": 20,
+            "internal": 12,
+            "internalMax": 12,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          }
+        ],
+        "destroyedEquipment": [
+          {
+            "name": "Medium Laser",
+            "loc": "LA"
+          }
+        ]
+      }
+    },
+    {
+      "side": "a",
+      "externalId": 102,
+      "state": "destroyed",
+      "armorRemaining": 0,
+      "armorMax": 160,
+      "internalRemaining": 31,
+      "internalMax": 83,
+      "pilot": {
+        "hits": 1,
+        "dead": false,
+        "ejected": false
+      },
+      "outRound": 6,
+      "kills": 0,
+      "killedBy": 202,
+      "damage": {
+        "locations": [
+          {
+            "loc": "HD",
+            "armor": 0,
+            "armorMax": 9,
+            "internal": 3,
+            "internalMax": 3,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "CT",
+            "armor": 0,
+            "armorMax": 26,
+            "rear": 0,
+            "rearMax": 5,
+            "internal": 0,
+            "internalMax": 16,
+            "destroyed": true,
+            "blownOff": false,
+            "crits": [
+              {
+                "slot": 1,
+                "name": "Engine",
+                "system": true
+              },
+              {
+                "slot": 2,
+                "name": "Engine",
+                "system": true
+              },
+              {
+                "slot": 3,
+                "name": "Engine",
+                "system": true
+              }
+            ]
+          },
+          {
+            "loc": "RT",
+            "armor": 0,
+            "armorMax": 20,
+            "rear": 4,
+            "rearMax": 4,
+            "internal": 7,
+            "internalMax": 12,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "LT",
+            "armor": 0,
+            "armorMax": 20,
+            "rear": 4,
+            "rearMax": 4,
+            "internal": 12,
+            "internalMax": 12,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "RA",
+            "armor": 16,
+            "armorMax": 16,
+            "internal": 8,
+            "internalMax": 8,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "LA",
+            "armor": 16,
+            "armorMax": 16,
+            "internal": 8,
+            "internalMax": 8,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "RL",
+            "armor": 20,
+            "armorMax": 20,
+            "internal": 12,
+            "internalMax": 12,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "LL",
+            "armor": 20,
+            "armorMax": 20,
+            "internal": 12,
+            "internalMax": 12,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          }
+        ],
+        "destroyedEquipment": []
+      }
+    },
+    {
+      "side": "b",
+      "externalId": 201,
+      "state": "destroyed",
+      "armorRemaining": 12,
+      "armorMax": 152,
+      "internalRemaining": 40,
+      "internalMax": 91,
+      "pilot": {
+        "hits": 3,
+        "dead": false,
+        "ejected": false
+      },
+      "outRound": 5,
+      "kills": 0,
+      "killedBy": 101,
+      "damage": {
+        "locations": [
+          {
+            "loc": "HD",
+            "armor": 9,
+            "armorMax": 9,
+            "internal": 3,
+            "internalMax": 3,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "CT",
+            "armor": 26,
+            "armorMax": 26,
+            "rear": 5,
+            "rearMax": 5,
+            "internal": 16,
+            "internalMax": 16,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "RT",
+            "armor": 20,
+            "armorMax": 20,
+            "rear": 4,
+            "rearMax": 4,
+            "internal": 12,
+            "internalMax": 12,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "LT",
+            "armor": 20,
+            "armorMax": 20,
+            "rear": 4,
+            "rearMax": 4,
+            "internal": 12,
+            "internalMax": 12,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "RA",
+            "armor": 0,
+            "armorMax": 16,
+            "internal": 0,
+            "internalMax": 8,
+            "destroyed": true,
+            "blownOff": true,
+            "crits": []
+          },
+          {
+            "loc": "LA",
+            "armor": 16,
+            "armorMax": 16,
+            "internal": 8,
+            "internalMax": 8,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "RL",
+            "armor": 12,
+            "armorMax": 20,
+            "internal": 12,
+            "internalMax": 12,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "LL",
+            "armor": 20,
+            "armorMax": 20,
+            "internal": 12,
+            "internalMax": 12,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          }
+        ],
+        "destroyedEquipment": [
+          {
+            "name": "PPC",
+            "loc": "RA"
+          }
+        ]
+      }
+    },
+    {
+      "side": "b",
+      "externalId": 202,
+      "state": "damaged",
+      "armorRemaining": 40,
+      "armorMax": 160,
+      "internalRemaining": 70,
+      "internalMax": 83,
+      "pilot": {
+        "hits": 6,
+        "dead": true,
+        "ejected": false
+      },
+      "outRound": 8,
+      "kills": 1,
+      "killedBy": 101,
+      "damage": {
+        "locations": [
+          {
+            "loc": "HD",
+            "armor": 9,
+            "armorMax": 9,
+            "internal": 3,
+            "internalMax": 3,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "CT",
+            "armor": 26,
+            "armorMax": 26,
+            "rear": 5,
+            "rearMax": 5,
+            "internal": 16,
+            "internalMax": 16,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "RT",
+            "armor": 20,
+            "armorMax": 20,
+            "rear": 4,
+            "rearMax": 4,
+            "internal": 12,
+            "internalMax": 12,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "LT",
+            "armor": 6,
+            "armorMax": 20,
+            "rear": 4,
+            "rearMax": 4,
+            "internal": 12,
+            "internalMax": 12,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "RA",
+            "armor": 16,
+            "armorMax": 16,
+            "internal": 8,
+            "internalMax": 8,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "LA",
+            "armor": 16,
+            "armorMax": 16,
+            "internal": 8,
+            "internalMax": 8,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "RL",
+            "armor": 20,
+            "armorMax": 20,
+            "internal": 12,
+            "internalMax": 12,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          },
+          {
+            "loc": "LL",
+            "armor": 20,
+            "armorMax": 20,
+            "internal": 12,
+            "internalMax": 12,
+            "destroyed": false,
+            "blownOff": false,
+            "crits": []
+          }
+        ],
+        "destroyedEquipment": []
+      }
+    }
+  ],
+  "log": [
+    "Round 8: Ivo Brandt is killed in the cockpit.",
+    "All opposing forces have been destroyed or have left the field."
+  ]
+}

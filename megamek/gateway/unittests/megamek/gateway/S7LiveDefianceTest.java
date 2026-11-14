@@ -53,7 +53,7 @@ class S7LiveDefianceTest {
     @Timeout(value = 15, unit = TimeUnit.MINUTES)
     void aFourVersusFourAtDefianceArena() throws Exception {
         JsonNode result = S7LiveBouts.play(temp, "s7-live-4v4-defiance", 36, 25);
-        assertEquals("s7.bout-result/2", result.get("contract").asText());
+        assertEquals("s7.bout-result/4", result.get("contract").asText());
         assertEquals(8, result.get("units").size());
     }
 }

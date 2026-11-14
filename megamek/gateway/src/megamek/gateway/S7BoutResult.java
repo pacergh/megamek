@@ -46,8 +46,11 @@ import java.util.Set;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.annotation.Nullable;
+import megamek.common.CriticalSlot;
 import megamek.common.Player;
 import megamek.common.Report;
+import megamek.common.equipment.Mounted;
+import megamek.common.equipment.WeaponType;
 import megamek.common.game.Game;
 import megamek.common.interfaces.IEntityRemovalConditions;
 import megamek.common.units.Entity;
@@ -68,13 +71,25 @@ import megamek.gateway.ViewModel.UnitView;
  * a side id (a to l) or a draw.</p>
  *
  * <p>Field names and enums are the contract's. {@code salvage} is left out: the GM proposes it in the manager.</p>
+ *
+ * <p>Economy phase 1 (the campaign manager's Run L4): both now carry each 'Mek's damage by location, so the manager
+ * can track what is damaged until it is repaired, and so they are reported as the additive versions
+ * {@code s7.bout-result/3} (a duel: /1 plus {@code damage}) and {@code s7.bout-result/4} (a multi-unit bout: /2 plus
+ * {@code damage}). Every /1 and /2 field is unchanged; a unit that isn't a 'Mek carries no {@code damage}.</p>
  */
 public final class S7BoutResult {
 
-    public static final String CONTRACT = "s7.bout-result/1";
+    /** The duel's result before per-location damage (still accepted by the manager). */
+    public static final String CONTRACT_V1 = "s7.bout-result/1";
 
-    /** The multi-unit result, for an {@code s7.scenario-input/3} bout. */
-    public static final String CONTRACT_V2 = "s7.bout-result/2";
+    /** The multi-unit result before per-location damage, for an {@code s7.scenario-input/3} bout. */
+    public static final String CONTRACT_V2_PLAIN = "s7.bout-result/2";
+
+    /** A duel's result: /1 plus each unit's damage by location. */
+    public static final String CONTRACT = "s7.bout-result/3";
+
+    /** A multi-unit bout's result: /2 plus each unit's damage by location. */
+    public static final String CONTRACT_V2 = "s7.bout-result/4";
 
     /** At most this many log lines travel with the result (the contract allows 500). */
     static final int MAX_LOG_LINES = 200;
@@ -86,9 +101,28 @@ public final class S7BoutResult {
     /** {@code winner}: a, b or draw. {@code reason}: destroyed, ejected, surrender, forfeit, timeout or other. */
     public record Outcome(String winner, String reason) {}
 
-    /** {@code state}: intact, damaged or destroyed. */
+    /** {@code state}: intact, damaged or destroyed. {@code damage}: the 'Mek's locations (null for other units). */
     public record UnitResult(String side, int externalId, String state, int armorRemaining, int armorMax,
-          int internalRemaining, int internalMax, PilotResult pilot) {}
+          int internalRemaining, int internalMax, PilotResult pilot,
+          @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable UnitDamage damage) {}
+
+    /**
+     * One location at the end: armor (front, and rear where it has any) and internal structure left against the
+     * unit's full values, whether it is destroyed or blown off, and its critical slots hit (1-based).
+     */
+    public record LocationDamage(String loc, int armor, int armorMax,
+          @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Integer rear,
+          @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Integer rearMax, int internal, int internalMax,
+          boolean destroyed, boolean blownOff, List<Crit> crits) {}
+
+    /** A critical slot hit: its 1-based slot, what it holds, and whether that is a system (engine, gyro, ...). */
+    public record Crit(int slot, String name, boolean system) {}
+
+    /** A weapon destroyed, and the location it was mounted in. */
+    public record Equipment(String name, String loc) {}
+
+    /** A 'Mek's damage: every location, and the weapons destroyed. */
+    public record UnitDamage(List<LocationDamage> locations, List<Equipment> destroyedEquipment) {}
 
     /** {@code hits} as the engine counts them, 0-6 (6 = dead). */
     public record PilotResult(int hits, boolean dead, boolean ejected) {}
@@ -102,7 +136,7 @@ public final class S7BoutResult {
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record UnitResultV2(String side, int externalId, String state, int armorRemaining, int armorMax,
           int internalRemaining, int internalMax, PilotResult pilot, @Nullable Integer outRound, int kills,
-          @Nullable Integer killedBy) {}
+          @Nullable Integer killedBy, @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable UnitDamage damage) {}
 
     private S7BoutResult() {}
 
@@ -167,8 +201,49 @@ public final class S7BoutResult {
             int hits = (view.pilot() == null) ? 0 : Math.clamp(view.pilot().hits(), 0, 6);
             boolean dead = pilotDead();
             return new UnitResult(side, externalId, state(), view.armorRemaining(), view.armorMax(),
-                  view.internalRemaining(), view.internalMax(), new PilotResult(dead ? 6 : hits, dead, ejected()));
+                  view.internalRemaining(), view.internalMax(), new PilotResult(dead ? 6 : hits, dead, ejected()),
+                  damageOf(entity));
         }
+    }
+
+    /**
+     * A 'Mek's damage by location, from the engine's entity: each location's armor and structure left (an engine
+     * sentinel such as destroyed reads as 0), destroyed and blown-off locations, the critical slots hit, destroyed
+     * or missing there, and the weapons destroyed. Null for a unit that isn't a 'Mek.
+     */
+    static @Nullable UnitDamage damageOf(Entity entity) {
+        if (!(entity instanceof Mek mek)) {
+            return null;
+        }
+        List<LocationDamage> locations = new ArrayList<>();
+        for (int loc = 0; loc < mek.locations(); loc++) {
+            List<Crit> crits = new ArrayList<>();
+            for (int slot = 0; slot < mek.getNumberOfCriticalSlots(loc); slot++) {
+                CriticalSlot cs = mek.getCritical(loc, slot);
+                if ((cs == null) || !cs.isEverHittable() || !(cs.isHit() || cs.isDestroyed() || cs.isMissing())) {
+                    continue;
+                }
+                boolean system = cs.getType() == CriticalSlot.TYPE_SYSTEM;
+                String name = system ? mek.getSystemName(cs.getIndex())
+                      : (cs.getMount() == null) ? "Equipment" : cs.getMount().getName();
+                crits.add(new Crit(slot + 1, name, system));
+            }
+            boolean rear = mek.hasRearArmor(loc);
+            boolean blownOff = mek.isLocationBlownOff(loc);
+            locations.add(new LocationDamage(mek.getLocationAbbr(loc), Math.max(0, mek.getArmor(loc)),
+                  Math.max(0, mek.getOArmor(loc)), rear ? Math.max(0, mek.getArmor(loc, true)) : null,
+                  rear ? Math.max(0, mek.getOArmor(loc, true)) : null, Math.max(0, mek.getInternal(loc)),
+                  Math.max(0, mek.getOInternal(loc)), mek.isLocationTrulyDestroyed(loc) || blownOff, blownOff,
+                  List.copyOf(crits)));
+        }
+        List<Equipment> destroyed = new ArrayList<>();
+        for (Mounted<?> m : mek.getEquipment()) {
+            if ((m.getType() instanceof WeaponType) && (m.isDestroyed() || m.isHit() || m.isMissing())
+                  && (m.getLocation() >= 0)) {
+                destroyed.add(new Equipment(m.getName(), mek.getLocationAbbr(m.getLocation())));
+            }
+        }
+        return new UnitDamage(List.copyOf(locations), List.copyOf(destroyed));
     }
 
     /**
@@ -217,7 +292,7 @@ public final class S7BoutResult {
                   .count();
             units.add(new UnitResultV2(f.side(), f.entity().getId(), base.state(), base.armorRemaining(),
                   base.armorMax(), base.internalRemaining(), base.internalMax(), base.pilot(), outRound, kills,
-                  ids.contains(killer) ? killer : null));
+                  ids.contains(killer) ? killer : null, base.damage()));
         }
         return new DocumentV2(CONTRACT_V2, bout.boutId(), game.getUUIDString(), timestamp(endedAt), round,
               new Outcome(winner, reason(game, winner, finals)), units, log(game));

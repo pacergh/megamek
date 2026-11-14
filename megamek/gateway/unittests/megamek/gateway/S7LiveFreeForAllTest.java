@@ -55,7 +55,7 @@ class S7LiveFreeForAllTest {
     @Timeout(value = 15, unit = TimeUnit.MINUTES)
     void aSixWayFreeForAllAtDefianceArena() throws Exception {
         JsonNode result = S7LiveBouts.play(temp, "s7-live-ffa-defiance", 36, 25);
-        assertEquals("s7.bout-result/2", result.get("contract").asText());
+        assertEquals("s7.bout-result/4", result.get("contract").asText());
         Set<String> sides = new HashSet<>();
         result.get("units").forEach(u -> sides.add(u.get("side").asText()));
         assertEquals(Set.of("a", "b", "c", "d", "e", "f"), sides);

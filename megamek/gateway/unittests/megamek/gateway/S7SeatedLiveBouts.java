@@ -58,7 +58,7 @@ import megamek.gateway.LiveGameHarness.Player;
  * P4 + P5: a campaign bout with human seats played to its end on a real dedicated server. Each human is a browser on
  * its own join token ({@link SeatPilot}: deploys and acts only through its seat's commands); Princess flies every
  * other combatant; a third browser opens the watch link and follows the whole bout read-only (every command it tries
- * is refused). The result must come back signed as the right contract ({@code s7.bout-result/1} for a duel,
+ * is refused). The result must come back signed as the right contract ({@code s7.bout-result/3} for a duel,
  * {@code /2} for a team bout) with every combatant. Records go to build/gateway-s7-seats/ for the report.
  * {@code -Ps7SeatRounds=N} sets the turn limit (default 10). One live game per test class (S7*SeatsLiveTest).
  */
@@ -150,7 +150,7 @@ final class S7SeatedLiveBouts {
             S7ResultReporterTest.MockEndpoint.Request request = live.endpoint.received.getFirst();
             assertTrue(request.signatureValid());
             JsonNode result = MAPPER.readTree(request.body());
-            assertEquals(live.bout.isMultiUnit() ? "s7.bout-result/2" : "s7.bout-result/1",
+            assertEquals(live.bout.isMultiUnit() ? "s7.bout-result/4" : "s7.bout-result/3",
                   result.get("contract").asText());
             Set<Integer> ids = new HashSet<>();
             result.get("units").forEach(u -> ids.add(u.get("externalId").asInt()));

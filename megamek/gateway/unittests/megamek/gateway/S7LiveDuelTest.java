@@ -43,7 +43,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
-/** T1 live bout: a 1v1 at The Highmount on s7.scenario-input/2, answered with s7.bout-result/1 (see {@link S7LiveBouts}). */
+/** T1 live bout: a 1v1 at The Highmount on s7.scenario-input/2, answered with s7.bout-result/3 (see {@link S7LiveBouts}). */
 class S7LiveDuelTest {
 
     @TempDir
@@ -53,7 +53,7 @@ class S7LiveDuelTest {
     @Timeout(value = 12, unit = TimeUnit.MINUTES)
     void aDuelAtTheHighmountPlaysOnItsBoard() throws Exception {
         JsonNode result = S7LiveBouts.play(temp, "s7-live-1v1-highmount", 16, 17);
-        assertEquals("s7.bout-result/1", result.get("contract").asText());
+        assertEquals("s7.bout-result/3", result.get("contract").asText());
         assertEquals(2, result.get("units").size());
     }
 }

@@ -49,7 +49,7 @@ import megamek.logging.MMLogger;
 /**
  * A Solaris VII campaign bout in progress: watches the server's game and, the first time it enters the victory
  * phase, builds the result document there (on the thread changing the game, so the read is consistent) and hands it
- * to the {@link S7ResultReporter}: {@code s7.bout-result/1} for a duel, {@code s7.bout-result/2} for a multi-unit
+ * to the {@link S7ResultReporter}: {@code s7.bout-result/3} for a duel, {@code s7.bout-result/4} for a multi-unit
  * ({@code s7.scenario-input/3}) bout, for which it also notes, at the end of each round, the round each combatant went
  * out of the fight in. The engine's victory phase is the only trigger: the gateway never decides that a bout is over.
  */

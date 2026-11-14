@@ -71,7 +71,7 @@ import megamek.server.totalWarfare.TWGameManager;
  * byte-identical with its tests/fixtures), played on a real dedicated server with Princess flying every combatant:
  * a 1v1 at The Highmount ({@code /2}), a 2v2 at The Sortek, a 4v4 at Defiance Arena and a six-entrant free-for-all at
  * Defiance ({@code /3}). Each checks that every unit seats on its arena's board (ours), deploys in its side's zone,
- * carries its pilot line and SPAs, and that the result comes back as {@code s7.bout-result/2} per combatant ({@code /1}
+ * carries its pilot line and SPAs, and that the result comes back as {@code s7.bout-result/4} per combatant ({@code /3}
  * for the duel). The engine's game turn limit ends each one: {@code -Ps7LiveRounds=N} plays longer (default 5).
  * Every result is kept in build/gateway-s7-multi/ for the report. Each bout is its own test class (S7Live*Test): the
  * engine's static server instance makes live games in one JVM cross-talk, and Gradle forks a JVM per class.

@@ -63,7 +63,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * A whole campaign bout on a real dedicated server: the manager's generated scenario and its scenario-input sidecar,
- * Princess on both sides, the engine's turn limit, and the signed s7.bout-result/1 arriving at a mock of the manager's
+ * Princess on both sides, the engine's turn limit, and the signed s7.bout-result/3 arriving at a mock of the manager's
  * results endpoint. The body and signature it received are kept in build/gateway-s7/ so the manager's own verifier
  * can be run over them (see INTEGRATION-I2-REPORT.md).
  */
@@ -129,7 +129,7 @@ class S7BoutLiveTest {
         keepForTheManagersVerifier(request);
 
         JsonNode doc = new ObjectMapper().readTree(request.body());
-        assertEquals("s7.bout-result/1", doc.get("contract").asText());
+        assertEquals("s7.bout-result/3", doc.get("contract").asText());
         assertEquals(bout.boutId(), doc.get("boutId").asText());
         assertTrue(doc.get("rounds").asInt() <= ROUNDS, "the turn limit ends the bout: " + doc.get("rounds"));
         String winner = doc.get("outcome").get("winner").asText();

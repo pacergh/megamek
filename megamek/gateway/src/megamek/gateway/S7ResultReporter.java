@@ -57,7 +57,7 @@ import jakarta.annotation.Nullable;
 import megamek.logging.MMLogger;
 
 /**
- * Delivers a bout's {@code s7.bout-result/1} document: always written to a file (the GM can paste it into the
+ * Delivers a bout's {@code s7.bout-result/3} (or {@code /4}) document: always written to a file (the GM can paste it into the
  * manager), and POSTed to the manager's results endpoint when one is configured. The POST is signed the way the
  * manager verifies it: {@code X-S7-Signature: sha256=<hex HMAC-SHA256 of the raw body>} with the shared secret.
  *

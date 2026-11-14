@@ -45,6 +45,7 @@ import java.util.List;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import megamek.common.Player;
 import megamek.common.game.Game;
 import megamek.common.loaders.MekSummaryCache;
@@ -65,6 +66,9 @@ class S7MultiUnitTest {
     static final File TEAM_DIR = new File("gateway/scenarios/s7-sample-bout-v3-team");
     static final File FFA_DIR = new File("gateway/scenarios/s7-sample-bout-v3-ffa");
     static final File RESULT_V2 = new File("gateway/scenarios/s7-sample-bout-result-v2.json");
+
+    /** Economy phase 1: what the gateway writes now, /2 plus each unit's damage by location. */
+    static final File RESULT_V4 = new File("gateway/scenarios/s7-sample-bout-result-v4.json");
 
     @BeforeAll
     static void units() {
@@ -190,15 +194,30 @@ class S7MultiUnitTest {
 
     @Test
     void theResultSampleIsTheShapeTheGatewayWrites() throws Exception {
+        // Unknown fields fail; a missing one is allowed (rear armour is left out of a location that has none), and the
+        // round trip below proves every field the gateway writes is the sample's.
         ObjectMapper strict = new ObjectMapper()
-              .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-              .enable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES);
-        JsonNode sample = strict.readTree(RESULT_V2);
+              .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+        JsonNode sample = strict.readTree(RESULT_V4);
         S7BoutResult.DocumentV2 document = strict.treeToValue(sample, S7BoutResult.DocumentV2.class);
         assertEquals(S7BoutResult.CONTRACT_V2, document.contract());
+        assertEquals("s7.bout-result/4", document.contract());
         // what the gateway serializes is the sample, field for field (nulls written, not dropped)
         assertEquals(sample, strict.readTree(S7BoutResult.toJson(document)));
         assertNull(document.units().getFirst().outRound());
         assertEquals(202, document.units().get(1).killedBy());
+        S7BoutResult.UnitDamage damage = document.units().getFirst().damage();
+        assertEquals(8, damage.locations().size());
+        assertEquals("Medium Laser", damage.destroyedEquipment().getFirst().name());
+    }
+
+    @Test
+    void theOldResultSampleIsTheSameDocumentWithoutTheDamage() throws Exception {
+        // /4 is /2 plus damage: every /2 field is unchanged.
+        ObjectMapper mapper = new ObjectMapper();
+        ObjectNode v4 = (ObjectNode) mapper.readTree(RESULT_V4);
+        v4.put("contract", "s7.bout-result/2");
+        v4.withArray("units").forEach(u -> ((ObjectNode) u).remove("damage"));
+        assertEquals(mapper.readTree(RESULT_V2), v4);
     }
 }

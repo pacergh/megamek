@@ -73,7 +73,7 @@ import megamek.server.Server;
  *   --scenario-input F a Solaris VII campaign bout: the manager's s7.scenario-input/2 (or /1) document. Its pilot
  *                      line (edge, toughness, initiative, wound penalty) and, from /2, the pilots' special
  *                      abilities are applied to the loaded scenario, and the bout's
- *                      s7.bout-result/1 is reported at game end. Defaults to the scenario-input.json beside the
+ *                      s7.bout-result/3 (/4 for a multi-unit bout) is reported at game end. Defaults to the scenario-input.json beside the
  *                      --scenario file, when there is one; without --scenario, the document's own MMS is loaded
  *   --results-url URL  where to POST the bout result (default: env MEGAMEK_RESULTS_URL); signed with the env
  *                      MEGAMEK_GATEWAY_SECRET. Without both, the result is only written beside the document
@@ -359,7 +359,7 @@ public final class GatewayMain {
         return MMConstants.DEFAULT_PORT;
     }
 
-    /** Where a campaign bout's s7.bout-result/1 document is written, beside its scenario-input.json. */
+    /** Where a campaign bout's s7.bout-result/3 (or /4) document is written, beside its scenario-input.json. */
     static final String RESULT_FILE = "bout-result.json";
 
     private static final long LOOP_PAUSE_MILLIS = 8000;

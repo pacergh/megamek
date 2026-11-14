@@ -36,6 +36,7 @@ package megamek.gateway;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
@@ -43,6 +44,7 @@ import java.util.List;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import megamek.common.CriticalSlot;
 import megamek.common.Player;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
@@ -55,7 +57,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** The s7.bout-result/1 document built from the engine's end-of-game state, case by case. */
+/** The s7.bout-result/3 document (/1 plus per-location damage) built from the engine's end-of-game state, case by case. */
 class S7BoutResultTest {
 
     private static final Instant ENDED = Instant.parse("2026-11-08T21:15:30.123Z");
@@ -100,7 +102,7 @@ class S7BoutResultTest {
         sideWins(wolverine);
 
         S7BoutResult.Document doc = S7BoutResult.build(game, bout, ENDED);
-        assertEquals("s7.bout-result/1", doc.contract());
+        assertEquals("s7.bout-result/3", doc.contract());
         assertEquals("cmsample0bout0000000001", doc.boutId());
         assertEquals(game.getUUIDString(), doc.gameId());
         assertEquals("2026-11-08T21:15:30Z", doc.endedAt());
@@ -204,11 +206,52 @@ class S7BoutResultTest {
               iterate(json));
         assertEquals(List.of("winner", "reason"), iterate(json.get("outcome")));
         assertEquals(List.of("side", "externalId", "state", "armorRemaining", "armorMax", "internalRemaining",
-              "internalMax", "pilot"), iterate(json.get("units").get(0)));
+              "internalMax", "pilot", "damage"), iterate(json.get("units").get(0)));
+        assertEquals(List.of("locations", "destroyedEquipment"), iterate(json.get("units").get(0).get("damage")));
+        assertEquals(List.of("loc", "armor", "armorMax", "rear", "rearMax", "internal", "internalMax", "destroyed",
+              "blownOff", "crits"), iterate(json.get("units").get(0).get("damage").get("locations").get(1)));
+        // A location without rear armour leaves rear/rearMax out.
+        assertFalse(json.get("units").get(0).get("damage").get("locations").get(0).has("rear"));
         assertEquals(List.of("hits", "dead", "ejected"), iterate(json.get("units").get(0).get("pilot")));
         assertFalse(json.has("salvage"), "salvage is the GM's call in the manager");
         assertEquals("other", json.get("outcome").get("reason").asText());
         assertTrue(json.get("log").isArray());
+    }
+
+    @Test
+    void eachMeksDamageIsReportedByLocation() {
+        // Wolverine: armour off the left arm, structure off the right torso, a crit on the centre torso's engine.
+        int la = wolverine.getLocationFromAbbr("LA");
+        int rt = wolverine.getLocationFromAbbr("RT");
+        int ct = wolverine.getLocationFromAbbr("CT");
+        int laMax = wolverine.getOArmor(la);
+        wolverine.setArmor(laMax - 5, la);
+        wolverine.setInternal(wolverine.getOInternal(rt) - 2, rt);
+        wolverine.setArmor(wolverine.getOArmor(ct, true) - 1, ct, true);
+        int engineSlot = -1;
+        for (int slot = 0; slot < wolverine.getNumberOfCriticalSlots(ct); slot++) {
+            CriticalSlot cs = wolverine.getCritical(ct, slot);
+            if ((cs != null) && (cs.getType() == CriticalSlot.TYPE_SYSTEM) && (cs.getIndex() == Mek.SYSTEM_ENGINE)) {
+                cs.setHit(true);
+                engineSlot = slot;
+                break;
+            }
+        }
+        sideWins(wolverine);
+        S7BoutResult.UnitResult a = unit(S7BoutResult.build(game, bout, ENDED), "a");
+        S7BoutResult.UnitDamage damage = a.damage();
+        assertEquals(wolverine.locations(), damage.locations().size());
+        S7BoutResult.LocationDamage arm = damage.locations().stream().filter(l -> l.loc().equals("LA")).findFirst().orElseThrow();
+        assertEquals(laMax - 5, arm.armor());
+        assertEquals(laMax, arm.armorMax());
+        assertNull(arm.rear());
+        S7BoutResult.LocationDamage torso = damage.locations().stream().filter(l -> l.loc().equals("RT")).findFirst().orElseThrow();
+        assertEquals(torso.internalMax() - 2, torso.internal());
+        S7BoutResult.LocationDamage centre = damage.locations().stream().filter(l -> l.loc().equals("CT")).findFirst().orElseThrow();
+        assertEquals(centre.rearMax() - 1, centre.rear());
+        assertEquals(List.of(new S7BoutResult.Crit(engineSlot + 1, "Engine", true)), centre.crits());
+        assertFalse(centre.destroyed());
+        assertTrue(damage.destroyedEquipment().isEmpty());
     }
 
     private static List<String> iterate(JsonNode node) {
