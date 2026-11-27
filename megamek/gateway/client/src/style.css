@@ -430,6 +430,17 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .combat-readout { position: absolute; right: 10px; top: 26px; width: min(440px, calc(50% - 10px)); z-index: 6;
   padding: 6px 8px; border-radius: 6px; background: rgba(20, 24, 28, .9); border: 1px solid var(--line); font-size: 12px; }
 .combat-readout[hidden] { display: none; }
+/* U-R5: the readout folds down to its header so it stops covering the board. */
+.panel-toggle { display: flex; width: 100%; align-items: baseline; gap: 6px; padding: 0 0 4px; border: 0; background: none;
+  color: #cfe0ff; font: inherit; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; cursor: pointer; text-align: left; }
+.panel-toggle:hover .panel-title, .panel-toggle:focus-visible .panel-title { color: #fff; }
+.panel-toggle .panel-summary { color: #9aa5b1; font-weight: 400; text-transform: none; letter-spacing: 0; }
+.panel-toggle .panel-caret { margin-left: auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; padding: 2.5px;
+  transform: rotate(-135deg); transition: transform .12s ease; }
+.combat-readout.collapsed .panel-toggle .panel-caret { transform: rotate(45deg); }
+.combat-readout.collapsed .panel-body { display: none; }
+.combat-readout.collapsed { width: auto; max-width: min(440px, calc(50% - 10px)); }
+.combat-readout.collapsed .panel-toggle { padding-bottom: 0; }
 .combat-readout-inner { display: flex; flex-direction: column; gap: 4px; }
 .readout-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .readout-row > b { color: #cfe0ff; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }

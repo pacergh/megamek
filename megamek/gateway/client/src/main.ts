@@ -29,7 +29,8 @@ import { MineLayer, describeMines } from "./mineLayer";
 import { UnitPanel } from "./unitPanel";
 import { locationReadout } from "./readout/locations";
 import { initiativeSummary } from "./readout/turns";
-import { combatReadout } from "./readout/combat";
+import { combatReadout, initiativeRows } from "./readout/combat";
+import { collapsible } from "./readout/collapsible";
 import { AlertFeed, alertCard, eventStyle } from "./readout/alerts";
 import { KnownPlayers, victoryText } from "./victory";
 import { ReplayBuffer } from "./history";
@@ -116,7 +117,13 @@ const replayBanner = h("div", { class: "banner replay", hidden: true });
 // The start of each turn phase: round, phase and who won initiative, for a few seconds (0.8 gateways).
 const turnBanner = h("div", { class: "banner turn", hidden: true, role: "status" });
 // D3 (Solaris VII play UI): the combat readout up front — initiative, hits with armor left, heat warnings.
-const combatBar = h("div", { class: "combat-readout", hidden: true, role: "region", "aria-label": "Combat readout", "aria-live": "polite" });
+const combatBar = h("div", { class: "combat-readout", hidden: true, role: "region", "aria-label": "Combat readout" });
+// U-R5: the readout covers the board on a busy round, so it folds down to its
+// header and remembers that (localStorage, as the coach marks do).
+const combatPanel = collapsible(combatBar, { id: "combat-readout", title: "Combat readout", storage: localStore() });
+// The live region is the body, not the whole panel: the readout's changes are
+// worth announcing, the fold button's own label is not.
+combatPanel.body.setAttribute("aria-live", "polite");
 const boardWrap = h(
   "div",
   { class: "board-wrap" },
@@ -278,7 +285,11 @@ function render(state: StateFrame, replay = false): void {
   mines.update(shownBoardId === (state.boards[0]?.id ?? 0) ? state.minefields : undefined, state.players);
   const readout = combatReadout(state);
   combatBar.hidden = !readout;
-  replace(combatBar, readout);
+  replace(combatPanel.body, readout);
+  // Folded, the header still says who won initiative this round.
+  const init = initiativeRows(state);
+  const won = init.find((r) => r.won);
+  combatPanel.setSummary(won ? `Round ${state.round} · ${won.name}` : null);
   unitPanel.update(state);
   playersPanel.update(state);
   logPanel.update(state);
